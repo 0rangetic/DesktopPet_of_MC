@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Antigravity 对话导出</title>
+<style>
+:root{
+  --bg:#f6f7f9; --surface:#fff; --border:#e3e6ea; --text:#1f2328; --muted:#6b7280;
+  --accent:#2563eb; --accent-soft:#eff4ff; --danger:#dc2626; --ok:#059669;
+  --radius:10px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;font-size:14px}
+header{background:var(--surface);border-bottom:1px solid var(--border);padding:16px 24px;display:flex;align-items:center;gap:12px}
+h1{font-size:17px;margin:0;font-weight:600}
+.sub{color:var(--muted);font-size:12px;margin-left:auto}
+.wrap{display:grid;grid-template-columns:330px 1fr;gap:16px;padding:16px 24px;height:calc(100vh - 57px)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.panel h2{font-size:14px;margin:0;padding:14px 16px;border-bottom:1px solid var(--border);font-weight:600}
+.search{padding:12px 14px;border-bottom:1px solid var(--border)}
+.search input{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:7px;font-size:13px;outline:none}
+.search input:focus{border-color:var(--accent)}
+.list{overflow-y:auto;flex:1}
+.item{padding:12px 14px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .12s}
+.item:hover{background:var(--accent-soft)}
+.item.active{background:var(--accent-soft);border-left:3px solid var(--accent);padding-left:11px}
+.item .t{font-size:13px;font-weight:500;margin-bottom:4px}
+.item .m{font-size:11px;color:var(--muted)}
+.badge{display:inline-block;background:var(--bg);border:1px solid var(--border);border-radius:20px;padding:1px 7px;font-size:10px;margin-left:6px}
+.view{padding:0;overflow-y:auto;flex:1}
+.bar{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;position:sticky;top:0;background:var(--surface);z-index:2}
+.btn{border:1px solid var(--border);background:var(--surface);color:var(--text);padding:7px 13px;border-radius:7px;cursor:pointer;font-size:13px}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.primary:hover{opacity:.9}
+.btn:disabled{opacity:.45;cursor:default}
+.content{padding:20px 24px;line-height:1.7}
+.content h1{font-size:20px;margin:0 0 12px}
+.content h2{font-size:16px;margin:22px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.content h3{font-size:14px;margin:18px 0 6px;color:var(--accent)}
+.content ul{padding-left:20px;margin:8px 0}
+.content pre{background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:11px 13px;overflow-x:auto;font-size:12px;font-family:Consolas,Monaco,monospace;white-space:pre-wrap;word-break:break-all}
+.content blockquote{border-left:3px solid var(--accent);margin:10px 0;padding:6px 12px;color:var(--muted);background:var(--accent-soft)}
+.content code{background:var(--bg);padding:1px 5px;border-radius:4px;font-size:12px}
+.empty{display:flex;align-items:center;justify-content:center;height:100%;color:var(--muted);flex-direction:column;gap:8px}
+.meta{font-size:12px;color:var(--muted);line-height:1.9}
+.err{color:var(--danger)}
+.ok{color:var(--ok)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Antigravity 对话导出</h1>
+  <span class="sub">选一个对话 → 预览 → 导出给其他 agent</span>
+</header>
+<div class="wrap">
+  <div class="panel">
+    <h2>对话列表 <span id="count" class="badge">0</span></h2>
+    <div class="search"><input id="q" placeholder="搜索对话 ID…" autocomplete="off"></div>
+    <div class="list" id="list"></div>
+  </div>
+  <div class="panel">
+    <div class="bar">
+      <button class="btn primary" id="export" disabled>导出 Markdown</button>
+      <button class="btn" id="copy" disabled>复制全文</button>
+      <span id="status" style="margin-left:auto;color:var(--muted);font-size:12px"></span>
+    </div>
+    <div class="view" id="view">
+      <div class="empty"><div style="font-size:32px">←</div><div>从左边选一个对话</div></div>
+    </div>
+  </div>
+</div>
+<script>
+let current=null, currentText='';
+const $=id=>document.getElementById(id);
+function esc(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+function md(src){
+  const lines=src.split('\n');let out=[],inCode=false,code=[];
+  const inline=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>');
+  for(const raw of lines){
+    if(raw.startsWith('```')){
+      if(inCode){out.push('<pre>'+esc(code.join('\n'))+'</pre>');code=[];inCode=false;}
+      else inCode=true;
+      continue;
+    }
+    if(inCode){code.push(raw);continue;}
+    if(raw.startsWith('### '))out.push('<h3>'+inline(raw.slice(4))+'</h3>');
+    else if(raw.startsWith('## '))out.push('<h2>'+inline(raw.slice(3))+'</h2>');
+    else if(raw.startsWith('# '))out.push('<h1>'+inline(raw.slice(2))+'</h1>');
+    else if(raw.startsWith('> '))out.push('<blockquote>'+inline(raw.slice(2))+'</blockquote>');
+    else if(raw.startsWith('- '))out.push('<li>'+inline(raw.slice(2))+'</li>');
+    else if(raw.trim()==='---')out.push('<hr>');
+    else if(raw.trim())out.push('<p>'+inline(raw)+'</p>');
+  }
+  if(code.length)out.push('<pre>'+esc(code.join('\n'))+'</pre>');
+  return out.join('');
+}
+function fmtTime(ts){
+  const d=new Date(ts*1000);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+}
+async function load(q=''){
+  const r=await fetch('/api/conversations?q='+encodeURIComponent(q));
+  const d=await r.json();
+  $('count').textContent=d.items.length;
+  $('list').innerHTML=d.items.map(x=>
+    '<div class="item" data-id="'+x.id+'">'+
+      '<div class="t">'+fmtTime(x.mtime)+'<span class="badge">'+x.steps+' 步</span></div>'+
+      '<div class="m">'+x.id.slice(0,18)+'…</div>'+
+    '</div>').join('');
+  document.querySelectorAll('.item').forEach(el=>el.onclick=()=>open(el.dataset.id,el));
+}
+async function open(id,el){
+  document.querySelectorAll('.item').forEach(x=>x.classList.remove('active'));
+  el.classList.add('active');
+  $('status').textContent='加载中…';
+  const r=await fetch('/api/conversation/'+encodeURIComponent(id));
+  const d=await r.json();
+  if(d.error){$('status').textContent='失败';$('view').innerHTML='<div class="content err">'+esc(d.error)+'</div>';return;}
+  current=id;currentText=d.markdown;
+  $('view').innerHTML='<div class="content">'+md(d.markdown)+'</div>';
+  $('status').textContent='已加载 · '+d.markdown.length+' 字符';
+  $('export').disabled=false;$('copy').disabled=false;
+}
+$('q').oninput=e=>load(e.target.value);
+$('export').onclick=()=>{if(current)location.href='/api/download/'+encodeURIComponent(current);};
+$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(currentText);$('status').textContent='已复制';}
+  catch(e){$('status').textContent='复制失败，请手动选';}
+};
+load();
+</script>
+</body>
+</html>

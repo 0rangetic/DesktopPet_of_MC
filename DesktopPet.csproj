@@ -1,0 +1,61 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Platforms>x64</Platforms>
+    <Platform>x64</Platform>
+    <AssemblyName>DesktopPet</AssemblyName>
+    <RootNamespace>DesktopPet</RootNamespace>
+    <StartupObject>DesktopPet.Wpf.Program</StartupObject>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Version>1.9.0.5</Version>
+    <AssemblyVersion>1.9.0.5</AssemblyVersion>
+    <FileVersion>1.9.0.5</FileVersion>
+    <ProductVersion>1.9.0.5</ProductVersion>
+    <Product>音乐桌宠与番茄钟</Product>
+    <Description>独立音乐桌宠与番茄钟（支持 Minecraft 3D / 音频律动 / AI 歌曲锐评）。</Description>
+    <Copyright>Copyright © 2026</Copyright>
+    <OutputPath>bin\x64\Release\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- __srctest 是源码包自检用的源代码副本，不属于主工程；不排除会被 SDK 默认通配符纳入编译，导致类型/特性重复定义 -->
+    <Compile Remove="__srctest\**" />
+    <Page Remove="__srctest\**" />
+    <ApplicationDefinition Remove="__srctest\**" />
+    <EmbeddedResource Remove="__srctest\**" />
+    <None Remove="__srctest\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModernWpfUI" Version="0.9.6" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="NAudio.Core">
+      <HintPath>NAudio.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="NAudio.Wasapi">
+      <HintPath>NAudio.Wasapi.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Management" />
+    <Reference Include="System.Runtime" />
+    <Reference Include="System.Security" />
+    <Reference Include="System.Web" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Numerics" />
+    <Reference Include="WindowsFormsIntegration" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="app.ico" LogicalName="DesktopPet.AppIcon.ico" />
+  </ItemGroup>
+</Project>
+

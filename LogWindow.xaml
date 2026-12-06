@@ -1,0 +1,105 @@
+<Window x:Class="DesktopPet.Wpf.LogWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.modernwpf.com/2019"
+        ui:WindowHelper.UseModernWindowStyle="True"
+        Background="{DynamicResource SystemControlPageBackgroundChromeLowBrush}"
+        Title="运行日志 - 音乐桌宠与番茄钟"
+        Width="920"
+        Height="640"
+        MinWidth="640"
+        MinHeight="420"
+        WindowStartupLocation="CenterScreen">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 顶部标题与操作 -->
+        <Border Grid.Row="0"
+                Padding="18,12,18,10"
+                BorderThickness="0,0,0,1"
+                BorderBrush="{DynamicResource PetGlassCardBorderBrush}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="运行日志"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+                    <TextBlock x:Name="EnvironmentText"
+                               Margin="0,3,0,0"
+                               FontSize="11.5"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="RefreshButton" Content="🔄 刷新" Padding="12,5" Margin="0,0,8,0" Click="OnRefreshClick" />
+                    <Button x:Name="OpenFolderButton" Content="📂 打开文件夹" Padding="12,5" Margin="0,0,8,0" Click="OnOpenFolderClick" />
+                    <Button x:Name="CopyButton" Content="📋 复制全部" Padding="12,5" Margin="0,0,8,0" Click="OnCopyClick" />
+                    <Button x:Name="ClearButton" Content="🧹 清空" Padding="12,5" Click="OnClearClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 提示 -->
+        <Border Grid.Row="1" Padding="18,8" Background="{DynamicResource PetGlassCardBrush}">
+            <TextBlock FontSize="11.5"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"
+                       Text="把遇到的问题复现一次，然后点「复制全部」把这里的日志发给开发者即可定位。日志同时保存在本机，「打开文件夹」可取到原始文件。" />
+        </Border>
+
+        <!-- 日志正文 -->
+        <TextBox x:Name="LogBox"
+                 Grid.Row="2"
+                 Margin="14,10,14,0"
+                 IsReadOnly="True"
+                 IsReadOnlyCaretVisible="False"
+                 AcceptsReturn="True"
+                 TextWrapping="NoWrap"
+                 VerticalScrollBarVisibility="Auto"
+                 HorizontalScrollBarVisibility="Auto"
+                 FontFamily="Consolas, Microsoft YaHei UI"
+                 FontSize="12"
+                 Padding="8,6"
+                 BorderThickness="1"
+                 BorderBrush="{DynamicResource PetGlassCardBorderBrush}"
+                 Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+                 Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+
+        <!-- 底部状态 -->
+        <Grid Grid.Row="3" Margin="18,8,18,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="PathText"
+                       FontSize="11"
+                       VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox x:Name="AutoFollowCheck"
+                          Content="自动跟随最新"
+                          IsChecked="True"
+                          Margin="0,0,14,0"
+                          VerticalAlignment="Center"
+                          Checked="OnAutoFollowChanged"
+                          Unchecked="OnAutoFollowChanged" />
+                <CheckBox x:Name="AutoRefreshCheck"
+                          Content="每 2 秒刷新"
+                          IsChecked="True"
+                          VerticalAlignment="Center"
+                          Checked="OnAutoRefreshChanged"
+                          Unchecked="OnAutoRefreshChanged" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

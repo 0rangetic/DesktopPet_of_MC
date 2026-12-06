@@ -1,0 +1,209 @@
+# DesktopPet 研发交接与更新日志
+
+- **当前正式版本**：`1.9.0.5`（多人同框禁止关闭场景 + 访客超场景容量限制）
+- **正式发布文件**：`DesktopPet.exe`（502 KB / 2026-12-06 17:31:27）
+- **最近备份**：`backups\DesktopPet_v1.6.0.0_20261205_173151.exe`（**备份策略仍处于冻结状态**，目录内仍只有 v1.5.1.0 / v1.6.0.0 两份；1.7.x–1.9.0.0 全部未纳入备份。恢复常规策略需用户明确说「修好了」）
+- **下一步方向（用户已确认）**：按亲密度给自主动作加门槛——熟悉（≥30）才挥手 `Wave` / 坐下晃腿 `SitSwing`，亲近（≥70）才打盹 `Sleep`。这是补上「熟悉之后没有新东西」的关键一步，也是 v1.8.1.1 里留的那笔账。
+- **待用户实测（本机环境无法替代）**：① 1.9.0.0 右键「展开/收起场景」、多开拖近/右键「去找 TA 玩」→ 走近淡出合并同框 +「分开玩」、以及启动淡入上浮入场动画；② 1.8.2.1 自主动作（`Stretch` / `Think` / `Curious`）是否不再穿模；③ 1.8.1.1 初次见面招呼。
+- **更新时间**：2026-12-06 17:31
+
+---
+
+## 更新日志
+
+### v1.9.0.0 (2026-12-06) — 场景一键开关 + 多开走近合并同框 + 入场动画
+- 2026-12-06 17:31 antigravity：补充做客同框两条边界保护——有伙伴做客中禁止关闭场景，且按宿主 `.litematic` 盔甲架数量限制最大访客数（`ArmorStands.Count - 1`），满员时右键灰显「已满」、拖近弹提示不合并（版本 1.9.0.4 → 1.9.0.5）。改动 [DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs)、[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetController.cs)、[DesktopPet.csproj](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPet.csproj)。验证：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 514048 bytes / FileVersion=1.9.0.5。
+- 2026-12-06 17:26 antigravity：记录宿主做客前的 `McSceneEnabled` 状态，分开玩到只剩最后一人时自动恢复该状态（版本 1.9.0.3 → 1.9.0.4）。改动 [DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetController.cs) 与 [DesktopPet.csproj](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPet.csproj)。验证：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 513024 bytes / FileVersion=1.9.0.4。
+- 2026-12-06 17:21 antigravity：修复合并同框后右键「收起/展开场景」无效及旧静态槽位覆盖访客的问题，并将设置页「同框角色槽位」UI 归档隐藏留作后续 DLC（版本 1.9.0.2 → 1.9.0.3）。改动 [DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetController.cs)、[DesktopPetView.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml.cs)、[DesktopPet.csproj](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPet.csproj)。验证：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 512512 bytes / FileVersion=1.9.0.3。
+- 2026-12-06 17:07 antigravity：设置页同框角色槽位列表新增「清空」按钮并同步空位文案为「空气（不显示）」（版本 1.9.0.1 → 1.9.0.2）。改动 [DesktopPetView.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml.cs#L780-L920) 与 [DesktopPet.csproj](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPet.csproj)。验证：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 512512 bytes / FileVersion=1.9.0.2。
+- 2026-12-06 17:03 antigravity：将 Litematic 场景未配置的多余同框槽位默认改为空气，并把 `guest:*` 合体访客按顺序填入空位（版本 1.9.0.0 → 1.9.0.1）。改动 [MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/MinecraftSkinRenderer.cs#L478-L518) 与 [DesktopPet.csproj](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPet.csproj)。验证：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 512000 bytes / FileVersion=1.9.0.1。
+- **场景一键开关**：[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs) 右键菜单顶层新增「展开/收起场景」，经 `ToggleSceneRequested` → `TogglePetScene()` 切换当前桌宠 `McSceneEnabled`（同步首只全局开关）。
+- **多开靠近合并同框**：
+  - 两种触发：拖拽桌宠松手且中心距 `< 150px`（`DragFinished` → `HandlePetDragFinished`），或右键「🚶 去找 TA 玩」（`VisitPetRequested` → `StartMergeSequence`）。
+  - 过场与合体：`WalkToAndFadeOut()` 播 `Walk` 走近目标 → 轻弹跳淡出隐藏；[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetController.cs) 运行时记录 `mergedGuests`（不写盘，重启自动恢复独立），`BuildWindowConfig()` 将访客动态注入宿主 `MultiPetSlots` 并自动展开宿主场景，宿主弹跳气泡「欢迎来做客~」。
+  - 分开还原：宿主右键「👋 分开玩」→ `SplitGuest()` 移出访客槽位，访客在宿主旁 `Show()` 并播入场动画。
+- **启动入场动画**：`PlayEntranceAnimation()` 在 `OnLoaded`（及分开还原）时执行 0.55s 淡入 + 上浮 18 DIP 落位 + 果冻回弹，非安静/专注时段依 `PatIntensity` 播 `Wave` 或 `Curious` 并弹轻气泡。
+- 2026-12-06 16:57 antigravity：完成 `v1.9.0.0` 新功能并发布。改动 [DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs)、[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetController.cs)、[DesktopPet.csproj](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPet.csproj)。验证：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 511488 bytes / FileVersion=1.9.0.0；待用户实机测试。
+
+### v1.8.2.0 (2026-12-06) — 它开始自己找事做
+- 2026-12-06 16:39 antigravity：修复 `Stretch` / `Think` / `Curious` 自主动作穿模（bugfix，版本 1.8.2.0 → 1.8.2.1，备份冻结未动）。根因：`DrawSkinBox` 旋转顺序为 `RotY*RotX*RotZ`，右臂 `rz > 0` / 左臂 `rz < 0` 会向内插进躯干与头部，且 `bodyRoll != 0` 时头/臂 pivot 未联动导致肩颈错位。改动仅 [MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/MinecraftSkinRenderer.cs) 与 [DesktopPet.csproj](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPet.csproj)：`Stretch` 双臂 Z 轴符号反转为外展并移除 `tgtBodyRoll`、`Think` 右臂改微外展 `-0.08f` 并收温和、`Curious` 移除 `tgtBodyRoll` 并减小歪头与前抬角度。验证：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 503296 bytes / FileVersion=1.8.2.1，待用户实机观感确认。
+- **依据**：读了 Desktop Goose v0.31 的实现。`config.ini` 暴露了它的真实机制——`MinWanderingTimeSeconds=20` / `MaxWanderingTimeSeconds=40` / `FirstWanderTimeSeconds=20` / `AttackRandomly=False`（最烦的行为出厂关）；`ModMain.cs` 与 `GooseModdingAPI.dll` 的函数表（`ChooseRandomTask` / `SetTaskToRoaming` / `IsGooseAtTarget` / `ParametersTable`）说明它是**任务驱动**，不是随机播动画。结论：值得抄的是「有目标的主动 + 明确的冷却 + 最烦的默认关」，不是「捣乱」。
+- **新增 `TryIdleAct()`**：窗口每帧检查一次真实时钟，到点随机挑一个动作——`Curious` 东张西望 3 秒 / `Think` 发呆 4 秒 / `Stretch` 伸懒腰 4 秒；30% / 25% 概率配一句气泡。
+- **节奏**：首次 45 秒，之后每次间隔 **45–120 秒**随机（比 Goose 的 20–40 秒更疏，因为陪伴类软件不该每半分钟动一次）。用 `DateTime.UtcNow` 而非 `animPhase`——后者是 `+= 0.033` 的累加值，在 17 fps 下会比真实时间慢约一半。
+- **不打扰的判定**：番茄钟专注中 / 作息为安静时段 / 正在放歌 / 正在拖动 / AI 说话中 / 窗口不可见，一律跳过（错过就等下一轮，不补做）。
+- **复用现有接口**：只调 `PlayLifePose()` 与 `ShowLifeBubble()`，**零渲染改动、零新增姿态**。这两个方法本身已内含音乐与专注保护，形成双层过滤。
+- **发布**：1.8.1.1 → 1.8.2.0，build 0 警告 0 错误，exe 492 KB / 16:29:35。
+- **下一步（用户已确认方向）**：按亲密度加门槛——熟悉（≥30）才挥手（`Wave`）与坐下晃腿（`SitSwing`），亲近（≥70）才打盹（`Sleep`）。这一步才真正补上「熟悉之后有新东西」。
+
+- 2026-12-06 16:29 workbuddy：实现「自己找事做」第一版（新功能，版本 1.8.1.1 → 1.8.2.0）。依据 Desktop Goose v0.31 的三条机制（明确冷却、任务有目标、最烦的默认关），只抄调度不抄捣乱。改动仅 `DesktopPetWindow.xaml.cs` 单文件：新增 `nextIdleActUtc` 字段（`DateTime.UtcNow`，非 `animPhase`）、`TryIdleAct()` 方法、`OnLoaded` 设首次 45 秒、`OnAnimationTick` 在 `hiddenByFullscreen` 早退之后调用。动作只用现成 `Curious` / `Think` / `Stretch` + `PlayLifePose()` / `ShowLifeBubble()`，**零渲染改动、零新增姿态、零配置字段**。过滤：专注中 / 作息安静 / 放歌 / 拖动 / AI 说话 / 不可见 一律跳过，错过不补做。验证：`dotnet build -c Release -p:Platform=x64` 0 警告 0 错误；`build.ps1` 发布，根目录 exe 492 KB / 16:29:35，四处版本 1.8.2.0。**未验证**：45–120 秒的节奏手感和「自主动作是否可感知」只能实机看，本机无法替代；音乐/专注过滤只做了代码路径确认，未在放歌与番茄钟同时运行下实测。
+
+### v1.8.1.1 (2026-12-06) — 陌生期不该是冷淡期
+- **背景**：用户提出「陌生状态会不会造成流失」。判断：流失的根源不是「有关系成长」，而是**「陌生被做成了冷漠」**——用户摸一下，宠物没反应或像 bug，他立刻关掉，根本等不到第 3 天熟悉。
+- **姿态改判**：陌生阶段不再用 `McPetPose.Pat`（被摸、低头享受），改用 **`McPetPose.Curious`**（歪头 + 双手微抬 + 缓慢左右摆，`MinecraftSkinRenderer.cs:823`）。同样的成本，观感从「它躲了一下」变成「它在打量你」。新增 `patPose` 字段，姿态仲裁第 526 行改为按亲密度取值。
+- **时长**：`1.1 + intensity × 1.7` → **`1.4 + intensity × 1.4`**。陌生时 1.1 秒太短，容易让人以为没触发；现在陌生 1.4 秒、亲近 2.8 秒。
+- **台词改语气**：陌生档从「你、你是谁来着…」（像失忆式拒绝）改为「你好呀…你是？」「（有点好奇地打量你）」——**疑问是好奇，不是不认识你**。
+- **初次见面主动开口**：`OnLoaded` 后延迟 4 秒，若从未互动过（`PatCount==0 && ChatCount==0 && !Greeted`）弹一次「你好呀，我是刚搬来的…（摸摸头试试？）」。`Greeted` 落盘，只弹一次。这是防陌生期流失最直接的一招——让它先说话，而不是等用户来摸。
+- **发布**：1.8.1.0 → 1.8.1.1，build 0 警告 0 错误，exe 491 KB / 16:19:35。
+- **另一半风险（未解决，需记住）**：陌生期的问题可以用姿态和台词遮盖，但「熟悉之后没有新东西」盖不住。若 30→70 之间只有台词变化、没有主动行为变化，用户会在第 10 天觉得被骗。**主动行为（看你、往你那边挪）必须在后续 2–3 版内跟上，否则这条成长线是空头支票。**
+
+### v1.8.1.0 (2026-12-06) — 关系状态最小版
+- **范围**：只做「单只桌宠」的第一步——亲密度 + 心情，**只接摸头一处**，不改渲染、不改姿态系统、不做面板。
+- **新文件 `PetBondService.cs`**：状态存 `%LOCALAPPDATA%\DesktopPet\pet-bond.json`，按 `petId` 分块。**不复用 `pet-life.json`**——那个文件在 `Date != today` 时整体作废（当日气泡配额逻辑），亲密度塞进去等于每天清零。
+- **只存两个值**：`bond`（0–100，边际递减）、`mood`（0–1，向 0.5 衰减，时间常数 4 小时）。精力 / 无聊 / 专注**不存**，由作息与番茄钟现算。
+- **曲线实测**（脚本模拟，非实机）：单次摸头权重 2.4，`bond += 2.4 × (1 − bond/100)`。**熟悉（30）≈3 天、亲近（70）≈10 天、85 ≈16 天、95 ≈25 天**（按每天 5 次摸头计）。对话权重 6.0，一次对话约等于两次半摸头。
+- **表现**：`PatIntensity = bond×0.75 + mood×0.25` 映射到摸头时长 `1.1 + intensity×1.7` 秒与台词分档——陌生阶段短促冷淡（「唔…」「你、你是谁来着…」），亲近阶段停留更久（「再摸一会儿也可以哦」）。零渲染改动。
+- **刷新节奏**：`bondTimer` 1 分钟一次做心情回落，`DispatcherPriority.Background`，**不进渲染循环**。
+- **设置页**：一行只读「相处 N 天 · 熟悉」+「让它记得你」开关 +「重置当前桌宠关系」。开关关掉 → `PatIntensity` 恒返回 0.5、`Record` 不再累加，行为回到无状态。
+- **发布**：1.8.0.1 → 1.8.1.0，build 0 警告 0 错误，根目录 exe 490 KB / 16:16:04。
+- **未验证**：曲线是脚本模拟，**未在实机跑满 3 天**；「陌生阶段短促冷淡」的观感需要用户实摸确认。验证高亲密度表现的方法：临时把 `pet-bond.json` 里的 `bond` 改成 80 再重启。
+
+### v1.8.0.1 (2026-12-06) — 砍掉三级回退，自启动只写注册表
+- **起因**：用户指出「三级回退太离谱」。核查后认同：VPet 同样有开机启动开关（`Setting.StartUPBoot`，键名 `startboot`），落到系统层面就是注册表一条，没有回退链。三级回退（Run → .lnk → .vbs + 50 行 COM 反射）是我在本机测不通时用「堆兜底」掩盖不确定性，属过度设计。
+- **改动**：`AutoStartService.cs` 从 ~180 行砍到 ~85 行，只保留 HKCU Run 键的 `Enable/Disable/IsEnabled`；删除启动文件夹快捷方式与 VBS 分支。
+- **失败行为**：写入失败只记 WARN 并返回错误，设置页把开关**自动弹回未勾选**，让用户当场看见「没生效」，而不是悄悄换一套机制。
+- **发布**：1.8.0.0 → 1.8.0.1，build 0 警告 0 错误，根目录 exe 484 KB / 16:03:27。
+- **已验证（用户 16:09 实测）**：手动双击后勾选「开机自动启动」，开关保持勾选、未弹回，日志写入成功——**HKCU Run 键在本机真实可写**，此前失败纯属 Agent 沙箱降权所致。自启动功能确认可用。
+
+### v1.8.0.0 (2026-12-06) — 开机自启动 + 新增桌宠默认不带场景
+> **注**：本版的三级回退（Run → .lnk → .vbs）已在 v1.8.0.1 中移除，视为过度设计。以下原始记录保留以便追溯。
+- **性能基线实测**（见 `docs/specs/perf-baseline.md`）：6 只桌宠 141.7% 单核 / 322 MB，内存不随只数暴涨；**帧率被环境锁在 17 fps 且与负载无关**（主显示适配器为 MuMu Virtual Display，VRAM 0，WPF 走软件合成）；降分辨率到 680 仅省 13% CPU，**像素填充不是瓶颈**；隐藏后 CPU 降 92.5%（153.8%→11.5%），验证 v1.7.2.0 的停渲染修复有效。
+- **开机自启动**：新增 `AutoStartService.cs` + 配置字段 `AutoStart`（默认 **false**，不替用户决定）+ 设置页「行为」组开关。
+  - 写入方式三级回退：**HKCU Run 键 → 启动文件夹 `DesktopPet.lnk`（COM 反射）→ 启动文件夹 `DesktopPet.vbs`（无窗口）**。企业/校园电脑与部分安全软件会把 Run 键锁成只读，回退链路为这类环境准备。
+  - `--autostart` 启动延迟 **10 秒**才创建窗口（避开开机争抢磁盘/CPU），并设 `ShowActivated = false` 不抢焦点；此模式下 `Enabled=false` 也不弹设置窗。
+  - **退出语义**：托盘「退出」= 移除 Run 项 / 删除启动文件夹残留，本次开机不再拉起；`AutoStart` 偏好保留，下次手动启动时启动流程会重新写回，不会变成「退出后再也起不来」。
+  - 每次启动按 `config.AutoStart` 校正一次注册表路径（用户搬动安装目录后自动修好）。
+- **新增桌宠默认不带场景**：`SpawnNewPet` 的 `McSceneEnabled` 由「继承上一只」改为 `false`。这是「场景默认只跟一只」的落地方式——能力未削减，用户仍可在设置页对任意一只手动开启。
+- **已验证**：`--autostart` 延迟 10 秒生效（15:57:29 启动 → 15:57:39 创建窗口）；build 0 警告 0 错误。
+- **未验证项（如实记录）**：注册表 / 启动文件夹的实际写入在本机 Agent 环境被安全策略拦截（`Run` 键 ACL 含 `NT AUTHORITY\RESTRICTED: ReadKey`，COM 与启动文件夹写入同样被拦），**三级回退只在编译与逻辑层面确认，未取得写入成功的实证**。需用户手动双击 exe 并在设置页勾选后，看日志 `[自启动]` 那一行判定走的是哪一级。
+- **发布**：1.7.2.2 → 1.8.0.0，根目录 exe 485 KB / 15:58:02。
+
+### v1.7.2.2 (2026-12-06) — 关掉自动隐藏时同步停掉全屏轮询
+- **背景**：用户只有单屏，认为不需要「全屏自动隐藏」，希望它是可开关的——该开关**本来就有**（设置页「全屏应用/游戏时自动隐藏」，`HideOnFullscreen`，默认 true），无需新增 UI。
+- **改动**：新增 `SyncPresenceTimer()`，`ApplyConfig` 与 `OnLoaded` 都走它。`HideOnFullscreen=false` 时连 `presenceTimer` 一起 `Stop()`，不再每 900ms 调一次 `GetForegroundWindow`；重新打开时恢复轮询，并顺手把此前被全屏隐藏的窗口放回（`hiddenByUser` 为真时不动）。
+- **未验证项（如实记录）**：`v1.7.2.0` 的「按显示器判定全屏」只有单屏环境，**无法实机验证副屏/负坐标屏分支**；代码路径已审，但不算已验证。等有第二块屏再补测。
+- **发布**：1.7.2.1 → 1.7.2.2，build 0 警告 0 错误，根目录 exe 480 KB / 13:43:05。
+
+
+### v1.7.2.1 (2026-12-06) — 热键被占用时自动退让
+- **实测反馈**：用户报「全局热键未生效」，查 `logs\desktop-pet-20261206.log:21` 为 `[WARN] [热键] Ctrl+Alt+P 注册失败（可能已被其他程序占用）`——机制本身正常，是组合键被系统里其他程序占走了。
+- **改为候选列表**：`Ctrl+Alt+P → Ctrl+Alt+H → Ctrl+Alt+D → Ctrl+Alt+Shift+P`，逐个尝试，首个成功即生效，其余失败写 WARN 说明被占用；全部失败才判定热键不可用（托盘菜单仍可隐藏）。
+- **加 `MOD_NOREPEAT`**（0x4000），避免按住不放重复触发。
+- **可见性**：托盘图标提示文本追加实际生效的组合（`音乐桌宠与番茄钟（Ctrl+Alt+H 隐藏/恢复）`），日志也记录一行「全局热键已注册：X」；热键触发时气泡回执带实际组合。
+- **发布**：1.7.2.0 → 1.7.2.1，build 0 警告 0 错误，根目录 exe 480 KB / 13:32:02。
+- **实测确认**：本机 `Ctrl+Alt+P` 被占用、退让到 `Ctrl+Alt+H` 后热键生效（用户 13:33 确认）。此后启动日志里每次都会有一条「Ctrl+Alt+P 注册失败」的 WARN，属正常退让，不是故障。
+
+
+### v1.7.2.0 (2026-12-06) — 不碍事三件套（依据真实用户吐槽）
+- **隐藏即停渲染**：`DesktopPetWindow` 订阅 `IsVisibleChanged`，不可见（托盘/热键/全屏）时 `animTimer.Stop()`，恢复可见立即 `Start()`。此前定时器常驻 33ms，窗口 `Visibility.Hidden` 后仍全速渲染——正是 VPet #451「挂后台把前台游戏挤崩」和「浪费电脑性能」那类反馈。
+- **全屏检测按显示器判定**：原判据 `PrimaryScreenWidth/Height` + `rc.Left<=2 && rc.Top<=2` 只认主屏原点，副屏全屏不会隐藏（对应 Desktop Mate 那条多屏 + 任务栏差评）。改用 `MonitorFromWindow` + `GetMonitorInfo`，判断前台窗口是否铺满**它所在那台显示器**的 `rcMonitor`，保留主屏回退。
+- **检测与渲染解耦**：新增 `presenceTimer`（900ms）专管全屏轮询，从 `OnAnimationTick` 移出——否则「隐藏即停渲染」会让全屏状态再也检测不到，桌宠永远回不来。
+- **全局热键 Ctrl+Alt+P**：`DesktopPetController` 用 HWND_MESSAGE 消息专用窗口注册 `RegisterHotKey`，不依赖任何桌宠窗口（全部隐藏时仍有效）；注册失败只写 WARN 不阻断启动。托盘消息回执「已隐藏/已恢复全部桌宠」。
+- **状态互斥**：新增 `hiddenByUser` 标记 + `SetHiddenByUser()`。`CheckFullscreenHide` 在用户主动隐藏时直接返回（否则全屏结束会把热键隐藏的桌宠弹回来）；`SyncActiveWindow` 不再对主动隐藏的窗口强制 `Show()`；`SetPetEnabled(true)` 时清除该标记。
+- **发布**：1.7.1.1 → 1.7.2.0（新功能涨次版本号），build 0 警告 0 错误，根目录 exe 480 KB / 12:50:03。
+- **待实测**（需实机，无法静态验证）：① 隐藏后任务管理器 CPU 是否归零、恢复是否无跳帧；② 副屏全屏是否隐藏、退出是否恢复；③ Ctrl+Alt+P 在普通窗口/全屏游戏下是否都生效；④ 热键隐藏后进出全屏，桌宠不应被自动弹出。
+
+
+### v1.7.1.1 (2026-12-06) — 回滚 1.7.1.0 的场景独立缩放
+- **撤回原因**：用户实测「不行」。设计判断失误——把缩放锚点放在「角色脚下地面」并只压缩场景层，导致场景朝脚底收缩、角色不变，观感是「巨人站在缩小地砖上」，比原版更怪。且用户指出**整体等比缩放本来就由滚轮 `UserZoom` 提供**，这一层是重复能力。
+- **回滚范围**（逐处撤销，`grep SceneScreenScale|SceneScaleSlider|sceneLayerActive` 已确认为空）：`MinecraftSkinRenderer`（属性/字段/每帧 anchor/`Project()` 分支全删）、`DesktopPetConfig`（字段、`Normalize()` 夹紧、Save/Load 键）、`DesktopPetWindow`（传值）、`DesktopPetView.xaml(.cs)`（滑杆与 `OnSceneScaleChanged`）、`README.md`。
+- **发布**：1.7.1.0 → 1.7.1.1（回滚按补丁号递增，版本号不回退），build 0 警告 0 错误，根目录 exe 476 KB / 12:39:58；二进制内已无「场景占屏」文案与相关字段。
+- **归档**：`backups\DesktopPet_v1.7.1.0_20261206_1232_scene-scale-archive.exe` 保留该次尝试，供以后重新评估。
+- **结论（写给以后）**：投影缩放这条线不该按「场景层单独缩放」做。若要解决大投影占屏，只有两条可行方向——① 按 litematic 包围盒自动取景（整体等比，靠 `UserZoom`/窗口尺寸配合）；② 场景折叠/紧凑模式（`McSceneEnabled` 已有开关可复用）。**不要再做分层缩放。**
+
+### v1.7.1.0 (2026-12-06) — 场景占屏独立缩放【已撤回，见 v1.7.1.1】
+- **渲染层**：`MinecraftSkinRenderer` 新增 `SceneScreenScale`（0.5–1.2）。场景层单独做二维缩放，锚点取「角色脚下地面」（世界原点投影），角色与多盔甲架保持原尺寸——解决「大投影必须拉大窗口才放得下、拉大后又占满屏幕」的结构问题。实现为 `Project()` 内 `sceneLayerActive` 分支 + 每帧只算一次 anchor，不改相机常数。
+- **配置**：`DesktopPetConfig.McSceneScreenScale`（默认 `1.0`）；`Normalize()` 夹紧 0.5–1.2 并处理 NaN/Infinity；Save/Load 新键 `McSceneScreenScale`，旧配置缺键自动回退 1.0（已核对现有 `desktop-pet.json` 确无此键，向后兼容）。
+- **窗口/UI**：`DesktopPetWindow.ApplyConfig` 把值传给渲染器（滑杆实时生效）；设置页场景行新增「场景占屏：」滑杆 + 百分比，`OnSceneScaleChanged` 走 `CommitConfig`，`SyncFromConfig` 回填。
+- **发布**：1.7.0.1 → 1.7.1.0（新功能，涨次版本号），build 0 警告 0 错误，根目录 exe 478 KB / 12:32:23。
+- **已知取舍**：场景压缩后角色相对显大（解耦的必然结果，靠滑杆找平衡）；场景层用 `camCenter`、角色层用 `camCenter - worldOffset`，两套取景中心仍未统一，偏轴 litematic 可能轻微错位，留待后续统一。
+
+
+### v1.7.0.1 (2026-12-05) — 文案清理与配置健壮性修复
+- **设置页文案**：`DesktopPetView.xaml` 产品介绍去掉已删除的 Live2D / VPet 差分宣传，改为「以 Minecraft 3D 角色为核心：支持自定义皮肤、Litematic 投影场景、同框多角色、音乐律动与专注番茄钟」。
+- **程序元数据**：`DesktopPet.csproj` 的 `Product` / `Description` / `Copyright` 三处 UTF-8 乱码修复（URL 编码被按 Latin-1 解码所致），文件属性正常显示中文产品名与版权。
+- **多桌宠槽位清洗**：`DesktopPetConfig.cs` 新增 `NormalizeMultiPetSlots()`，配置级槽位与 `PetProfile.MultiPetSlots` 共用（剔除空槽位/空 SlotKey、按 SlotKey 去重、`SanitizeMinecraftSkinPath` 清洗、`PoseOverride` 兜底 `follow`）；`Save()` 与启动加载都会 `Normalize()`，写入即生效。
+- **构建修复**：`DesktopPet.csproj` 排除 `__srctest\**`（Compile / Page / ApplicationDefinition / EmbeddedResource / None），此前 SDK 默认通配符把源码包自检副本一并编入，根目录构建报 738 个 CS0579/CS0111。
+- **文档**：`README.md` 音频律动与曲目感知改为实际支持的多播放器范围、文件表去掉「网易云进程」表述、新增「内置 Minecraft 资源（不在源码包内）」小节；`DesktopPetAudioMeter.cs` 类注释同步。
+- **发布**：1.7.0.0 → 1.7.0.1（补丁号，四处版本同步），build 0 警告 0 错误，根目录 exe 已覆盖（476 KB）；备份按修复期约定冻结，未新增/清理。待用户实测设置页文案、文件属性与多桌宠槽位。
+
+- 2026-12-05 22:50 workbuddy：发布 1.7.0.1（文案/元数据/配置/构建修复）。`build.ps1` 编译 0 警告 0 错误并覆盖根目录 exe；核对 FileVersion=1.7.0.1、ProductName=音乐桌宠与番茄钟、说明与版权中文正确、根目录仅一个 `DesktopPet.exe`（476 KB，22:50:22）；`backups\` 保持 v1.5.1.0 / v1.6.0.0 两份未动；原运行中的桌宠（pid 49900）已被 build 关闭，需用户手动重开。**待办**：源码包 `DesktopPet_Source_v1.7.0.0.zip` 与发布包 `DesktopPet_v1.7.0.0.zip` 尚未按 1.7.0.1 重新打包。
+
+
+- 2026-12-05 22:47 workbuddy：多桌宠嵌套槽位皮肤路径清洗 + README 资源说明（配置健壮性修复，版本未动 1.7.0.0）。`DesktopPetConfig.cs` 新增 `NormalizeMultiPetSlots()`（剔除空槽位与空 SlotKey、按 SlotKey 去重、`SanitizeMinecraftSkinPath` 清洗皮肤路径、`PoseOverride` 兜底 `follow`），配置级槽位原内联去重块改为调用它，`PetProfile.MultiPetSlots` 由裸 `Clone()` 改为走同一函数——旧版本残留在嵌套槽位的普通图片/差分层路径不再被原样保留（此前渲染端有 `File.Exists` 兜底不致崩溃，但会当皮肤贴图用导致错误 UV）。验证：`dotnet build -c Release -p:Platform=x64` 0 警告 0 错误；`Save()` 与启动加载均调用 `Normalize()`，写入即生效；读取现有 `desktop-pet.json` 核对，4 个槽位（SlotKey 1/2/3/4）皮肤均指向仍存在的 `D:\Edge_Download\*.png`，本次清洗不会误删。`README.md` 新增「6. 内置 Minecraft 资源（不在源码包内）」小节（assets 只在发布包、build.ps1 不复制），并修正文件表里 `DesktopPetAudioMeter.cs` 的「网易云进程」表述。根目录正式 exe 与 `backups\` 仍未动。
+
+- 2026-12-05 22:38 workbuddy：修复根目录构建被 `__srctest\` 阻断（构建配置修复，不改业务逻辑，版本未动 1.7.0.0）。`DesktopPet.csproj` 新增 ItemGroup，对 `__srctest\**` 执行 `Compile` / `Page` / `ApplicationDefinition` / `EmbeddedResource` / `None` 五项排除——保留源码包自检副本的同时让主工程正常编译（此前 SDK 默认通配符把副本一并编入，报 738 个 CS0579/CS0111 重复定义）。验证：`dotnet build -c Release -p:Platform=x64` 与 `-t:Rebuild` 均 0 警告 0 错误；产物 `bin\x64\Release\DesktopPet.exe`（477 KB）版本资源 ProductName=音乐桌宠与番茄钟、说明与版权中文正常、FileVersion 仍 1.7.0.0；`obj\x64\Release\__srctest` 已空，确认副本未参与编译。根目录正式 `DesktopPet.exe` 与 `backups\` 仍未动，待版本递增后统一发布。
+
+- 2026-12-05 22:12 workbuddy：P0 文案清理（纯文档/元数据修复，不改功能，版本未动 1.7.0.0）。改动 `DesktopPetView.xaml` 设置页产品介绍——去掉已删除的 Live2D / VPet 差分宣传，改为「以 Minecraft 3D 角色为核心：支持自定义皮肤、Litematic 投影场景、同框多角色、音乐律动与专注番茄钟」；`DesktopPet.csproj` 修复 `Product` / `Description` / `Copyright` 三处 UTF-8 乱码（URL 编码被按 Latin-1 解码所致），现正确显示「音乐桌宠与番茄钟」；`README.md` 第 10 行音频律动改为实际支持的 9 个播放器范围、第 43 行曲目感知去掉「网易云专属」表述；`DesktopPetAudioMeter.cs` 类注释同步为多播放器。验证：根目录 `__srctest\` 自检副本会被 SDK 默认通配符卷入编译（738 个重复定义错误），故将纯源码复制到临时目录编译，结果 0 警告 0 错误，产物版本资源 ProductName=音乐桌宠与番茄钟、说明与版权中文正确、FileVersion 仍 1.7.0.0；根目录 exe 未覆盖，`backups\` 未动。**遗留**：`__srctest\` 导致 build.ps1 当前无法在根目录构建，待用户决定处理方式（加编译排除项或移出项目目录）。
+
+### v1.7.0.0 (2026-12-05) — 运行日志与一键反馈（分发定位问题）
+- **统一日志**：新增 `DesktopPetLogger.cs`。日志优先写入**程序目录** `logs\desktop-pet-yyyyMMdd.log`（绿色版分发时就在 exe 旁边，方便让用户打包发回），程序目录不可写（如装在 Program Files）时回退 `%LOCALAPPDATA%\DesktopPet\logs`；单文件超过 2 MB 自动轮转为 `.1`，只保留 7 天。
+- **记录内容**：`[INFO]/[WARN]/[ERROR]` 三级。启动环境（版本 / OS / x64 / .NET）、程序与配置目录、控制器就绪、桌宠窗口创建、切歌、任务完成/失败、AI 请求失败（含堆栈，API Key 已脱敏）、歌词诊断。
+- **崩溃捕获**：`App.xaml.cs` 订阅 `DispatcherUnhandledException`、`AppDomain.UnhandledException`、`TaskScheduler.UnobservedTaskException`，崩溃写盘并只弹一次提示（可直接打开日志），避免分发后“无声闪退”。
+- **日志窗口**：新增 `LogWindow.xaml(.cs)`，显示日志尾部 800 行，支持每 2 秒自动刷新、自动跟随最新、手动刷新、复制全部（附环境信息与文件路径）、打开日志文件夹、清空；刷新时保护用户已选中的文本，文件未变化不重复读盘。
+- **三个入口**：托盘菜单「📜 查看运行日志 / 📂 打开日志文件夹」；设置窗口顶栏「📜 运行日志」按钮；`DesktopPet.exe --logs` 应急模式（跳过单实例检查，只开日志窗口，主程序运行中也能单独打开）。
+- **健壮性**：单只桌宠窗口创建失败不再中断整次启动，写 ERROR 并向托盘报“部分失败”。
+- **发布**：1.6.0.0 → 1.7.0.0，四处版本同步；build 0 警告 0 错误；发布前备份 v1.6.0.0，发布后清理 v1.4.0.0，备份保留 v1.5.1.0 / v1.6.0.0。待用户实测三个入口与崩溃提示。
+
+- 2026-12-05 17:41 workbuddy：新增运行日志功能（新功能，版本 1.6.0.0 → 1.7.0.0）。接手时发现前一会话残留 `desktoppet-release` 锁（持有 pid 已退出）、1.6.0.0 已发布但源码刚停写；经用户确认在原代码上继续。改动 `App.xaml.cs`（全局崩溃捕获、托盘两项、--logs 模式）、`DesktopPetController.cs`（启动/切歌/建窗失败埋点）、`DesktopPetAiService.cs`（AI 失败与歌词诊断入主日志）；新增 `DesktopPetLogger.cs`、`LogWindow.xaml(.cs)`；`SettingsWindow.xaml(.cs)` 加日志按钮。验证：dotnet build 0 警告 0 错误；`--logs` 模式窗口正常打开、正式版根目录 `logs\desktop-pet-20261205.log` 正常写入中文；正常模式启动日志完整记录两只桌宠创建与切歌。注意：`logs\` 目录由程序自动生成，打包分发时不必带。
+
+### v1.6.0.0 (2026-12-05) — 生活作息表与随机事件
+- **新增 `DesktopPetLife.cs`**：`LifeActivities`（睡觉/起床/学习/吃饭/放松/玩耍/犯困七类，含默认姿态与静默判定）、`LifeBlockConfig`（起止分钟 + 活动 + 姿态）、`PetLifeService`（20 秒 tick 的作息调度 + 低频随机事件）。
+- **配置层**：`DesktopPetConfig.cs` 新增 `LifeScheduleEnabled` / `LifeEventFrequency`(low|mid|high) / `LifeBlocks`；`Normalize()` 校验时间归一到 0-1439、姿态非法回退 `auto`、按开始时间排序、空表回退内置学生党模板（8 段，含 23:00→00:30 跨零点）；Load/Save 双向持久化。
+- **调度规则**：睡觉/犯困时段完全静默；专注中只放无声小动作、不弹气泡；音乐律动期间不打断舞步；随机事件只由第一只可见桌宠出声（多开不群聊）；低/中/高三档分别控制投放间隔与每日气泡配额（10/20/36）。
+- **姿态仲裁**：`DesktopPetWindow.xaml.cs` 在音乐之后、兜底之前插入「随机事件姿态 → 作息时段姿态」两层，修掉了原来「没音乐没专注就永远睡觉」的写死逻辑（`!LifeScheduleEnabled` 时仍保留旧的睡觉行为）。
+- **设置界面**：`DesktopPetView.xaml(.cs)` 新增「生活作息与随机事件」卡片：启用开关、事件频率下拉、当前时段实时显示、逐行编辑（开始/结束时间、活动、姿态、说明、删除）、添加时段、恢复默认作息。
+- **运行时状态**：`%LOCALAPPDATA%\DesktopPet\pet-life.json` 独立存放当日气泡计数与各事件上次触发时间，跨天自动清零，避免污染主配置、也避免多开互相覆盖。
+- **发布**：发布前备份 v1.5.1.0（17:26:55），四处版本同步升到 1.6.0.0，build 0 警告 0 错误；冒烟测试确认设置窗可正常创建与渲染；发布后清理最旧备份，最终保留 v1.4.0.0 / v1.5.1.0 两份。待用户实测作息切换与事件频率手感。
+
+- 2026-12-05 17:45 workbuddy：实现生活作息表 + 随机事件（新功能，版本 1.5.1.0 → 1.6.0.0）。改动前备份 v1.5.1.0。新增 `DesktopPetLife.cs`；改 `DesktopPetConfig.cs`（配置字段/归一化/读写）、`DesktopPetController.cs`（服务托管、主宠路由、作息上下文）、`DesktopPetWindow.xaml.cs`（姿态仲裁插入两层 + 气泡/小动作入口）、`DesktopPetView.xaml(.cs)`（作息编辑卡片）。验证：dotnet build 0 警告 0 错误；临时置 Enabled=false 启动，设置窗标题正常出现且进程存活，确认 XAML 与代码后台无异常，随后恢复原配置并重启桌宠。备份已恢复常规策略（保留两份）。
+
+### 架构精简（Minecraft 3D 唯一渲染后端）
+- **彻底移除 Live2D 与 WebView2**：删除 `DesktopPetLive2DWindow.cs`、`Microsoft.Web.WebView2.*.dll`、`WebView2Loader.dll` 及 `DesktopPet.csproj` 相关引用。
+- **彻底移除普通图片/差分图模式**：删除 `DesktopPetView.xaml(.cs)` 中的渲染模式切换、Live2D 导入及普通图片/VPet 文件夹导入残留。
+- **Controller 与配置精简**：`DesktopPetController.cs` 统一仅管理 `minecraftWindow`；`DesktopPetConfig.cs` 移除 `RenderMode` 与 `ResolveLive2DModelJson`，并在 `Normalize()` 中对主配置、角色预设及多桌宠槽位的 `SkinPath` 执行 Minecraft 皮肤 PNG 合法性校验与幂等迁移。
+
+### v1.2.0.0 (2026-12-05) — 内置 MC 方块材质与投影预设（开箱即用）
+- **随包内置资源**：在程序目录下打包 `assets\block\`（1112 个方块贴图）与 `assets\schematics\`（7 个 `.litematic` 投影预设）。
+- **脱敏默认回退**：`DesktopPetConfig.cs` 的 `Normalize()` 使用 `AppDomain.CurrentDomain.BaseDirectory` 相对路径，在未选择外部目录或路径失效时自动回退至内置 `assets\block` 与 `assets\schematics`（默认 `67.litematic`），无硬编码本机路径或 API 密钥。
+
+### v1.1.0.0 (2026-12-05) — 剥离工具箱残留与主流播放器通用化改造
+- **彻底清理网易云工具箱残留**：
+  - 全局命名空间由 `NeteaseToolbox` / `NeteaseToolbox.Wpf` 重构为 `DesktopPet` / `DesktopPet.Wpf`（同步更新 `DesktopPet.csproj` 与全部 `.cs` / `.xaml`）。
+  - 移除 `DesktopPetConfig.cs` 对 `%LOCALAPPDATA%\NeteaseToolbox\desktop-pet.json` 的旧配置迁移逻辑。
+  - 移除 `DesktopPetAiService.cs` 对 `%LOCALAPPDATA%\NeteaseToolbox\Profile\portrait-ai.json` 的回退读取。
+  - 资源键 `ToolboxGlassCardBrush` / `ToolboxGlassCardBorderBrush` 重命名为 `PetGlassCardBrush` / `PetGlassCardBorderBrush`。
+- **独立 AI 配置界面**：
+  - 在 `DesktopPetView.xaml`「AI 陪听对话与人设」卡片中新增接口地址、模型名称、API Key（DPAPI 加密）及保存按钮，独立存储于 `%LOCALAPPDATA%\DesktopPet\ai-config.json`。
+- **主流音乐播放器通用化（优先兼容 QQ音乐）**：
+  - `DesktopPetAudioMeter.cs`：`FindMusicPlayerPid` 按优先级自动匹配 `QQMusic`（QQ音乐）、`cloudmusic`（网易云音乐）、`KuGou`（酷狗音乐）进程捕获音频流。
+  - `NetEaseTransport.cs`：`FindSession` 优先匹配 `qqmusic` / `cloudmusic` / `kugou` 的 Windows SMTC 会话，并支持回退到系统当前活跃媒体会话。
+  - 全面通用化 `DesktopPetWindow.xaml`、`DesktopPetView.xaml`、`DesktopPetView.xaml.cs`、`DesktopPetWindow.xaml.cs`、`PomodoroTimerService.cs`、`ProcessAudioCapture.cs` 中的“网易云”强绑定文案。
+
+- 2026-12-05 16:30 workbuddy：接手多开 bug 修复（备份冻结、版本号不变）。改动前状态：源码/exe 最后构建 15:16，版本 1.2.0.0，备份 2 份未动；修复目标为多开后模型全同且设置改不动。
+- 2026-12-05 16:30 workbuddy 验证：`DesktopPetView.xaml.cs` 设置改为按选中宠物读写（皮肤/投影/槽位/红石灯/信标色/人设/预设），并镜像到全局作新宠物默认值；`DesktopPetController.cs` 重置位置改为每只宠物独立错峰。build.ps1 成功，0 警告 0 错误；根目录 exe 仍 1.2.0.0，备份 2 份未动，待用户确认修复结果。
+- 2026-12-05 16:43 workbuddy：继续修用户反馈的对话广播与重名问题。改动前：AI 对话/锐评对所有可见窗口广播并共用全局人设；召唤命名只按数量生成，现有两只均叫“桌宠 2”。
+- 2026-12-05 16:47 workbuddy 验证：`DesktopPetController.cs` 的 AI 对话/锐评改为按发起窗口的宠物 ID 定向思考、气泡与回复，并使用该宠物人设；托盘全局锐评保持广播。`SpawnNewPet` 与 `Normalize()` 改为生成/修正不重复名称。首次 build 因并行工具正在写 `PomodoroTimerService.cs` 报缺 using，待其写完后重试成功（0 警告 0 错误）。根目录 exe 已覆盖，四处版本现为 1.3.0.0；并行工具新增了 v1.2.0.0 备份，修复期未清理，待用户确认后恢复备份策略。
+- 2026-12-05 16:52 workbuddy 发布 v1.3.1.0：用户确认前述 bug 已修好，恢复正式发布流程。默认编号从 1 开始；`Normalize()` 把“桌宠 N / 主桌宠”重排为连续编号（自定义名称不变），`SpawnNewPet` 从 1 起找空位。发布前备份 v1.3.0.0（16:50:50），四处版本同步升到 1.3.1.0，build 0 警告 0 错误；发布后清理旧备份，最终仅保留 v1.2.0.0 与 v1.3.0.0 两份。
+- 2026-12-05 16:42 workbuddy：接手 Antigravity 未完成的歌词定位 bug（备份冻结延续、版本号不变）。实测网易云 search/lyric 接口正常返回完整 LRC，排除歌词源问题。修复 `NetEaseTransport.cs`：① 取消 `EndTime>0` 硬前提，播放器只报 Position 时也能定位；② 媒体属性偶发空结果时复用最近 20 秒有效标题，避免 TrackKey 抖动重置 fallback 时钟；③ `Unknown` 状态不再误判为暂停/恢复；④ 外推补偿限制在 15 秒内防止跳到歌尾。构建成功 0 警告 0 错误，根目录 exe 覆盖为 1.2.0.0，备份 2 份未动，待用户实测确认。
+- 2026-12-05 16:49 workbuddy：用户反馈"歌词错乱但看不到 AI 实际收到哪句"，新增歌词提取诊断输出。`DesktopPetLyricProvider.cs` 的 `GetCurrentLyricSnippet` 记录曲目/状态/时间轴/进度/总长/歌词行数/命中行号/选中原文/注入AI文本到 `LastDiagnostic`；`DesktopPetAiService.cs` 新增 `LyricDiagnostic` 事件并在锐评拼 prompt 时触发；`DesktopPetController.cs` 订阅并写入 UI 消息记录（"歌词提取诊断"）。构建时并行工具将版本升至 1.3.0.0（含其对话定向修复），本次诊断随新版 exe 一起发布；根目录 exe 已覆盖，备份 3 份（含并行工具新增 v1.2.0.0），修复期未清理。待用户实测。
+- 2026-12-05 17:00 workbuddy：用户反馈看不到 UI 消息记录，改用日志文件诊断：`DesktopPetAiService.cs` 新增 `LyricDiagnosticLogPath`（`%LOCALAPPDATA%\DesktopPet\lyric-diagnostic.log`）与 `AppendLyricDiagnosticLog`，每次锐评以"时间戳 + 诊断"追加一行。实测《蹴っ飛ばした毛布》两个搜索 ID（1394538522/1399789327）歌词内容一致、`[01:06.093]`/`[01:33.157]` 时间戳正确解析，歌词源与解析均排除。构建成功 0 警告 0 错误，根目录 exe 覆盖为 1.3.1.0（并行工具递增），诊断代码已含。待用户再触发一次锐评后读取日志定位。
+- 2026-12-05 17:21 workbuddy：修用户反馈的拖曳位移放大 bug（备份冻结中）。根因：`DesktopPetWindow.xaml.cs` 拖曳用 `PointToScreen`（物理像素）差值直接赋给 `Left/Top`（DIP），PerMonitorV2 下 125%/150% 缩放会把位移放大同样倍数，桌宠跑得比鼠标快并冲出屏幕。改法：新增 `GetCursorDipPoint()`（`GetCursorPos` ÷ `VisualTreeHelper.GetDpi` 缩放），拖曳改为 DIP 增量步进 `Left += stepX`，跨不同缩放比显示器时不跳变；移除多余的 `dragStartWindow`。build 0 警告 0 错误，根目录 exe 升级到 1.5.1.0，备份仍为 2 份未动（修复期冻结）。
+
+### v1.3.1.0 (2026-12-05) — 学生党多模式番茄钟节奏（接手 Antigravity 未完成对话）
+- **配置层**：`DesktopPetConfig.cs` 新增 `PomodoroPreset` / `CustomPomodoroSteps`（含 `PomodoroPresetMode`、`PomodoroStepConfig`），`Normalize()` 校验并回退 classic，Load/Save 双向持久化；旧配置无新字段时幂等回退经典 25/5。
+- **状态机**：`PomodoroTimerService.cs` 重写为循环步骤队列（`PomodoroStepBuilder` + `currentSteps` / `currentStepIndex`），支持 classic / progressive(10→3→15→3→25→15) / campus45 / deep52 / custom 五套节奏；休息结束自动走队列下一步；`switch_after_song` 完成后归队而非写死 `StartBreak`；新增 `ExtendFocus(5)` 心流顺延（同步 `remaining`/`totalDuration`/`phaseStartRemaining` 三字段）；快照新增 `StepLabel` 显示在胶囊；破冰首步完成弹鼓励气泡。
+- **UI**：`DesktopPetView.xaml(.cs)` 加节奏下拉、自定义序列输入（F/S/L + 分钟）、+5min 顺延按钮；`DesktopPetWindow.xaml.cs` 右键菜单加"专注节奏"子菜单与顺延项；`DesktopPetController.cs` 暴露 `PomodoroPresetChangeRequested` 并持久化。
+- **发布**：并行工具期间版本推进到 1.3.1.0（四处一致），exe 已包含本次全部改动（16:52 构建，0 警告 0 错误）；备份保留最近两份（v1.2.0.0 / v1.3.0.0），更旧的 v1.0/v1.1 已清理。
+- 2026-12-05 16:52 workbuddy：按用户批准的 Antigravity+Gemini 合并方案完成五套节奏、心流顺延与步骤队列，构建发布成功；多开配置克隆路径与 `switch_after_song` 队列归位已核对，待用户实测各模式流转。
+
+### v1.4.0.0 (2026-12-05) — 锐评下调当前歌词权重
+- **用户确认**：诊断日志显示进度 45.9s 命中 `[43.2s]どうか今、ふたりに愛を`，选中原文与注入 AI 文本一致，歌词定位 bug 已修好；用户提出希望锐评不要过度围绕当前这句歌词。
+- **prompt 改动**：`DesktopPetAiService.cs` 锐评分支把歌词从"当前唱到的歌词"降级为"此刻飘过的一句歌词（仅供顺带参考，不必围绕它展开）"；指令由"请优先结合这句歌词或我的听歌习惯"改为"主要结合这首歌的整体气质、歌名和听歌习惯；歌词只作轻量参考，不要围绕它逐句解读"。system 上下文音频参考说明由"优先以歌名和歌词为准"改为"仅作背景参考"。
+- **注入行数不变**：仍按进度取命中行前后共 4 句，保留歌词定位修复成果，仅降低其在生成中的指令权重。
+- **发布**：发布前备份 v1.3.1.0（17:04:30），四处版本同步升到 1.4.0.0，build 0 警告 0 错误；发布后清理最旧备份，最终仅保留 v1.3.0.0 / v1.3.1.0 两份。待用户实测锐评是否不再机械围绕当前歌词。
+
+### v1.5.0.0 (2026-12-05) — 锐评去公式化：场景化接话 + 视角轮换
+- **用户反馈**：v1.4.0.0 降歌词权重后锐评"太公式化、没人味"。根因：指令式 prompt（"请锐评一句"）让模型进入交作业模式；抽走歌词后抽象素材（整体气质/听歌习惯）没有具体抓手，只能产出套话；prompt 结构固定 + 历史累积导致输出趋同。
+- **prompt 改动**：`DesktopPetAiService.cs` 锐评请求改为场景化括号 —— "（我们正一起听《X》，刚好唱到「…」；…）"，歌词从"解读对象"回归"情绪线索"；加入 `CommentAngles` 四条切入视角（对歌词即时反应 / 歌名联想 / 听歌习惯玩笑 / 自言自语）按次轮换；指令改成"你是陪我听歌的桌宠，不是点评员……像平时聊天那样随口说一句，口语化、带点你自己的小情绪"。无歌词分支也统一为场景化构造。
+- **采样参数**：`temperature` 0.85→1.1，新增 `top_p` 0.92、`presence_penalty` 0.4，提升多样性并抑制历史重复。
+- **发布**：发布前备份 v1.4.0.0（17:11:43），四处版本同步升到 1.5.0.0，build 0 警告 0 错误；发布后清理最旧备份，最终仅保留 v1.3.1.0 / v1.4.0.0 两份。待用户实测锐评是否摆脱公式化。
