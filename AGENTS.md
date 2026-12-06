@@ -16,6 +16,7 @@
   （它会自动 `dotnet build`、关闭正在运行的桌宠、把新 exe 覆盖到根目录）
 - 单独构建：`dotnet build DesktopPet.csproj -c Release -p:Platform=x64`
 - 版本号位置：`DesktopPet.csproj` 里的 `Version` / `AssemblyVersion` / `FileVersion` / `ProductVersion` **四处必须一起改**
+- 回滚基线：`git log --oneline` 看历史，`git diff` 看未提交改动；每次发布后提交一次，提交信息写清版本号与验证结果
 
 ## 发布与备份约定
 
@@ -39,7 +40,9 @@
 
 ## 防打架约定（三个工具共用同一目录时必读）
 
-本项目**不是 git 仓库**，没有 worktree 隔离，所以靠以下规矩防互相覆盖：
+本项目**已是 git 仓库**（2026-12-06 初始化，首个提交 `c33ef96` 为 v1.9.0.5 基线）。
+`bin/` `obj/` `logs/` `backups/` `*.zip` `__srctest/` 已在 `.gitignore` 中忽略，不要提交。
+git 只作**回滚与留痕**，仍然靠以下规矩防两个工具互相覆盖：
 
 - **一次只让一个 agent 写代码**。同一时刻只能有一个工具在改源码。换工具前，先让前一个停下，别两个一起改同一批文件。
 - **动共享文件前先抢锁**。要改 `DesktopPet.exe`、`backups\`、`handoff.md` 这些所有工具都会碰的文件，先抢全局锁，做完立刻释放：

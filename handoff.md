@@ -2,7 +2,8 @@
 
 - **当前正式版本**：`1.9.0.5`（多人同框禁止关闭场景 + 访客超场景容量限制）
 - **正式发布文件**：`DesktopPet.exe`（502 KB / 2026-12-06 17:31:27）
-- **最近备份**：`backups\DesktopPet_v1.6.0.0_20261205_173151.exe`（**备份策略仍处于冻结状态**，目录内仍只有 v1.5.1.0 / v1.6.0.0 两份；1.7.x–1.9.0.0 全部未纳入备份。恢复常规策略需用户明确说「修好了」）
+- **最近备份**：`backups\DesktopPet_v1.9.0.5_20261206_2040.exe`（2026-12-06 20:40 由 workbuddy 补入）。目录内现为 4 份：v1.5.1.0 / v1.6.0.0 / v1.7.1.0（回滚归档）/ v1.9.0.5。**冻结状态尚未正式解除**——按约定需用户明确说「修好了」才恢复「只留两份」的清理，清理前不要删任何一份。
+- **版本控制**：项目已于 2026-12-06 20:39 初始化为 git 仓库，首个提交 `c33ef96` 为 v1.9.0.5 基线（1170 个文件）。`bin/ obj/ logs/ backups/ *.zip __srctest/` 已忽略。
 - **下一步方向（用户已确认）**：按亲密度给自主动作加门槛——熟悉（≥30）才挥手 `Wave` / 坐下晃腿 `SitSwing`，亲近（≥70）才打盹 `Sleep`。这是补上「熟悉之后没有新东西」的关键一步，也是 v1.8.1.1 里留的那笔账。
 - **待用户实测（本机环境无法替代）**：① 1.9.0.0 右键「展开/收起场景」、多开拖近/右键「去找 TA 玩」→ 走近淡出合并同框 +「分开玩」、以及启动淡入上浮入场动画；② 1.8.2.1 自主动作（`Stretch` / `Think` / `Curious`）是否不再穿模；③ 1.8.1.1 初次见面招呼。
 - **更新时间**：2026-12-06 17:31
@@ -10,6 +11,16 @@
 ---
 
 ## 更新日志
+
+### 工程基建与发布准备（2026-12-06 20:40）— 不涨版本号
+> 用户决定「全停新功能」，转入优化 / 打包 / 拍视频收尾。本轮**未改业务代码、未改版本号、未动 backups 清理**。
+
+- **git 基线**：`git init` + 首次提交 `c33ef96`（1170 文件，3.5 MB）。此前项目无版本控制，任何一次错误的覆盖都不可恢复，这是收尾阶段必须补的第一件事。`.gitignore` 排除 `bin/ obj/ logs/ backups/ *.zip __srctest/`。
+- **发布包**：`DesktopPet_v1.9.0.5.zip`（1,343,146 字节 / 1131 条目）= exe + config + 4 个依赖 dll + System.ValueTuple.dll + README + app.ico + `assets\`。用系统 `tar.exe -a` 打包（`Compress-Archive` 会独占读文件，用户开着程序时必失败）。`tar -t` 完整性通过。
+- **备份**：补 `DesktopPet_v1.9.0.5_20261206_2040.exe`（514048 字节，与根目录正式版一致）。
+- **文档修正**：README 热键说明补「被占用时自动退让到 Ctrl+Alt+H/D，以托盘提示为准」。依据是日志 22 条 `[WARN] [热键] Ctrl+Alt+P 注册失败`——原文案会让新用户按 P 无反应。
+- **新增** `docs/launch/2026-12-06-发布物料.md`：定位三选一、75 秒分镜表、录制避坑（桌面清空个人文件、音乐版权）、标题/简介/标签、发布前检查清单。
+- **代办**：① 用户确认后可清理 backups 至两份；② README 之外的首次体验问题（AI Key 缺省、SMTC `总长=0`）尚未处理，等用户定优先级。
 
 ### v1.9.0.0 (2026-12-06) — 场景一键开关 + 多开走近合并同框 + 入场动画
 - 2026-12-06 17:31 antigravity：补充做客同框两条边界保护——有伙伴做客中禁止关闭场景，且按宿主 `.litematic` 盔甲架数量限制最大访客数（`ArmorStands.Count - 1`），满员时右键灰显「已满」、拖近弹提示不合并（版本 1.9.0.4 → 1.9.0.5）。改动 [DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs)、[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetController.cs)、[DesktopPet.csproj](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPet.csproj)。验证：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 514048 bytes / FileVersion=1.9.0.5。
