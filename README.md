@@ -1,109 +1,105 @@
-# 音乐桌宠与番茄钟（DesktopPet）
+# DesktopPet of MC
 
-独立运行的 Windows 桌面音乐伴侣与专注工具（从「网易云工具箱」剥离独立）。无需启动工具箱主程序，即可独立运行并与网易云音乐客户端保持轻度联动。
+**把你的 Minecraft 微缩小屋和角色搬上 Windows 桌面——会随时间日出日落、入夜亮灯、听歌律动的 3D 生态箱桌宠。**
 
----
-
-## 核心特性
-
-- **Minecraft 3D 舞台模式**：纯 C# `1024×1024` 软渲染器，支持 64×64 / 128×128 皮肤加载、多盔甲架同框、`.litematic` 投影解析（含半砖/楼梯/灯笼/门等真实方块几何、红石灯频谱、信标光柱）及多种互动动作。滚轮可整体缩放视角。
-- **播放器进程音频律动**：通过 WASAPI 进程回环捕获正在运行的音乐播放器音频（512 点 FFT），已适配 QQ音乐 / 网易云 / 酷狗 / 酷我 / Spotify / Apple Music / 洛雪 / foobar2000 / MusicBee，驱动主歌/副歌 Drop 演出编排与红石频谱灯。
-- **专注番茄钟与“本曲播完自动切歌”**：内置专注/短休/长休计时器，支持专注结束时暂停或等待当前曲目播完后自动切到指定网易云歌曲/本地音频。
-- **AI 陪听与“锐评当前歌曲”**：结合当前曲目、LRC 实时歌词切片、切歌/循环轨迹与音频氛围摘要，对正在听的歌进行简短锐评与对话。
-- **主题与专辑色同步**：设置窗支持跟随 Windows 深/浅色模式与手动切换，并支持将设置页强调色（Accent Color）实时同步为当前专辑封面主色（与 3D 信标同源）。
-- **不碍事三件套**：`Ctrl+Alt+P` 一键隐藏/恢复全部桌宠（全局热键，全屏游戏中也生效；**该组合被其他程序占用时会自动退让到 `Ctrl+Alt+H` → `Ctrl+Alt+D` → `Ctrl+Alt+Shift+P`，实际生效的组合以托盘图标提示和日志 `[热键]` 行为准**）；桌宠隐藏或全屏应用占屏时**停止渲染**，后台不空烧 CPU；全屏检测按**前台窗口所在显示器**判定，副屏、负坐标屏同样会正确隐藏。
+<p align="center">
+  <img src="screenshots/hero-sakura-balcony.jpg" alt="DesktopPet of MC 多人樱花露台实机效果" width="760" />
+</p>
 
 ---
 
-## 快速运行与构建
+## 核心特色
 
-### 运行方式
-- 直接双击根目录的 `DesktopPet.exe` 启动（**请勿运行 `obj\` 目录下的中间产物**）。
-- 程序采用单实例互斥体（`Local\DesktopPetStandaloneMutex`），启动后常驻系统托盘：
-  - **双击托盘图标**：打开「桌宠与番茄钟」设置窗口（关闭窗口时最小化隐藏到托盘，不会退出程序）。
-  - **右键托盘图标**：支持 **开启/隐藏桌宠**、**立即锐评当前歌曲**、**打开设置与番茄钟**、**退出桌宠**。
+- **不只是孤零零的小人**：直接导入任意 `.litematic` 建筑投影，把你的 MC 小屋、露台、庭院变成透明悬浮在桌面上的 3D 微缩生态箱。
+- **会呼吸的真实昼夜光影**：自动跟随现实时间在白天、黄昏、夜晚间平滑切换——入夜后室外铺上冷蓝月光，屋内灯笼与火把亮起温暖灯火（不穿墙溢光）。
+- **建筑与音乐实时联动**：捕获播放器音频节拍，让场景里的红石灯与信标光柱随旋律流转；大建筑底座稳如磐石，小舞台保留手办级弹性律动。
+- **多开串门同框**：支持同时养多只不同皮肤的桌宠，拖近或右键「去找 TA 玩」即可走进同一间小屋同框互动。
 
-### 构建命令
-环境要求：.NET Framework 4.8 SDK / `dotnet` CLI（`x64`）。
+---
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+## 功能展示
+
+### 1. 3D Minecraft 微缩场景
+- **自由导入 `.litematic`**：支持任意尺寸的 Litematica 投影文件，自动居中并匹配相机视角；支持左右拖拽 360° 旋转与滚轮缩放。
+- **盔甲架精准站位**：自动识别投影中的盔甲架作为角色锚点（支持命名牌 `1` / `2` / `3` 多角色槽位）。
+- **生态光影预览**：右键「🌤 生态光影」可随时在「跟随时间 / 白天 / 黄昏 / 夜晚」之间切换预览。
+
+### 2. 音乐互动与律动
+- **系统音频捕获**：实时捕获桌面音乐节拍与频谱能量（优先匹配网易云音乐播放状态与歌词）。
+- **红石灯 & 信标联动**：支持波浪流水、频谱柱、闪烁等多种红石灯模式与可调信标光柱，角色也会随音乐节拍切换舞蹈姿态。
+
+### 3. AI 陪听与关系陪伴
+- **可接任意 OpenAI 兼容接口**：右键输入即可聊天，支持「立即锐评当前歌曲」结合正在唱的歌词随口吐槽。
+- **跨重启记忆 & 亲密度**：自动提炼长期记忆摘要并记录相处天数、亲密度与心情，相处越久语气越熟稔。
+
+### 4. 轻量番茄钟与日程作息
+- 内置经典 / 深度 / 自定义番茄钟节奏与作息时间表，专注时段自动收起喧闹动作，静静陪你学习或工作。
+
+---
+
+## 截图与演示
+
+| 白昼自然光（L 型半开放木屋） | 夜晚双光源（室外冷月光 + 室内暖灯火） |
+| :---: | :---: |
+| <img src="screenshots/cabin-day.jpg" alt="白昼木屋实机截图" width="380" /> | <img src="screenshots/cabin-night.jpg" alt="夜晚木屋双光源实机截图" width="380" /> |
+
+> **欢迎补充更多场景**：你可以用 `assets/schematics/` 下的示例投影，或者用自己的存档导出任意建筑放进桌面。
+
+---
+
+## 获取与运行（从源码构建）
+
+> 目前项目尚未发布预编译 Release 安装包，请按以下方式从源码构建运行。
+
+### 1. 克隆仓库
+```bash
+git clone https://github.com/0rangetic/DesktopPet_of_MC.git
+cd DesktopPet_of_MC
 ```
 
-`build.ps1` 会自动完成：
-1. 调用 `dotnet build DesktopPet.csproj -c Release -p:Platform=x64` 编译。
-2. 终止运行中的 `DesktopPet` 进程，并将 `DesktopPet.exe` 及 `ModernWpf*.dll`、`System.ValueTuple.dll` 复制到项目根目录。
-3. 对根目录与 `bin\x64\Release\` 下的 `DesktopPet.exe` 执行 `icacls ... /setintegritylevel Medium`，避免沙箱构建继承 Low 完整性级别导致无法读写 `%LOCALAPPDATA%`。
+### 2. 准备依赖与构建
+确保本机已安装 **.NET SDK**（支持构建 `.NET Framework 4.8` / `x64` 目标），在项目根目录运行：
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
+```
+构建成功后，根目录会生成 `DesktopPet.exe`，双击即可启动。
 
 ---
 
-## 与网易云音乐 / 工具箱的轻度联动
+## 配置与使用说明
 
-本程序与「网易云工具箱」之间**零 IPC / 零进程依赖**，即使完全关闭工具箱也能正常联动：
-
-1. **曲目、进度与专辑色感知**：通过 `NetEaseTransport.cs` 直接读取 Windows SMTC（System Media Transport Controls）获取当前播放器的歌名、歌手、播放状态、时间轴及专辑封面主色（优先 QQ音乐 / 网易云 / 酷狗）；切歌/播放控制同样通过 SMTC 触发，网易云另支持 `orpheus://` 协议直连。
-2. **实时歌词切片**：`DesktopPetLyricProvider.cs` 按歌名与歌手直接请求网易云公开 LRC 歌词接口（2.5 秒短超时 + 24 首 LRU 内存缓存）。
-3. **AI 配置双层回退**：`DesktopPetAiService.cs` 按以下顺序读取 OpenAI 兼容接口配置：
-   - **优先**读取独立配置：`%LOCALAPPDATA%\DesktopPet\ai-config.json`
-   - **回退**只读复用工具箱配置：`%LOCALAPPDATA%\NeteaseToolbox\Profile\portrait-ai.json`（保留 `CurrentUser` 作用域的 DPAPI 密钥解密）
-4. **旧配置自动迁移**：首次启动时若 `%LOCALAPPDATA%\DesktopPet\desktop-pet.json` 不存在，而旧目录 `%LOCALAPPDATA%\NeteaseToolbox\desktop-pet.json` 存在，会自动将其复制迁移到新目录（不删除旧文件）。
-
----
-
-## 目录与核心文件结构
-
-### 1. 项目与独立外壳
-| 文件 | 职责 |
-| :--- | :--- |
-| `DesktopPet.csproj` | SDK 风格工程文件（`net48` / `x64` / WPF + WinForms / `ModernWpfUI 0.9.6`） |
-| `build.ps1` | Release 构建、根目录部署与 `Medium` 完整性级别设置脚本 |
-| `App.xaml` / `App.xaml.cs` | 应用入口、单实例互斥体、系统托盘图标与右键菜单、主题与专辑色同步 |
-| `SettingsWindow.xaml(.cs)` | 独立设置窗口壳，顶部提供主题色下拉选择与深/浅色切换按钮，内嵌 `DesktopPetView` |
-
-### 2. 控制与配置
-| 文件 | 职责 |
-| :--- | :--- |
-| `DesktopPetController.cs` | 核心控制器：生命周期、切歌轨迹追踪、音频/番茄钟协调、AI 对话与锐评调度 |
-| `DesktopPetConfig.cs` | 配置模型（含 `UiAccentMode`、`MultiPetSlots` 等）与 `.tmp` 原子保存 / `.bak` 恢复 |
-| `DesktopPetView.xaml(.cs)` | 「桌宠与番茄钟」完整设置面板 UI |
-
-### 3. 渲染与音频
-| 文件 | 职责 |
-| :--- | :--- |
-| `DesktopPetWindow.xaml(.cs)` | Minecraft 3D 透明置顶悬浮窗、鼠标拖拽/缩放/旋转、摸头/气泡/右键菜单 |
-| `MinecraftSkinRenderer.cs` | Minecraft 3D 人物与场景 Z-Buffer 软渲染引擎 |
-| `MinecraftBlockGeometry.cs` | 16 类非完整方块真实几何构建与缓存 |
-| `LitematicParser.cs` | `.litematic` NBT 投影解析与多盔甲架提取 |
-| `DesktopPetAudioMeter.cs` | 多播放器进程 WASAPI 音频捕获与 512 点 FFT 节拍/段落分析 |
-| `ProcessAudioCapture.cs` | Windows 进程音频环回底层封装 |
-
-### 4. AI 陪听、番茄钟与网易云通信
-| 文件 | 职责 |
-| :--- | :--- |
-| `DesktopPetAiService.cs` | OpenAI 兼容接口对话与“锐评当前歌曲”实现 |
-| `DesktopPetLyricProvider.cs` | 网易云公开歌词拉取与当前进度 LRC 切片 |
-| `PomodoroTimerService.cs` | 番茄钟状态机与“本曲播完自动切歌”调度 |
-| `NetEaseTransport.cs` | Windows SMTC 曲目/时间轴/专辑主色读取与播放控制 |
-| `SongNavigation.cs` | `orpheus://` 协议唤醒网易云播放指定歌曲 |
-
-### 5. 本地依赖 DLL
-- `NAudio.Core.dll`、`NAudio.Wasapi.dll`
-
-### 6. 内置 Minecraft 资源（不在源码包内）
-- `assets\block\`（1112 张方块贴图）与 `assets\schematics\`（7 个 `.litematic` 投影预设）**只随发布包 `DesktopPet_v*.zip` 提供**，源码包 `DesktopPet_Source_v*.zip` 不含这两套资源。
-- `build.ps1` 只负责编译与同步 exe/dll，**不会复制 `assets\`**。单独解压源码包构建出的程序没有内置方块与场景，需要先从发布包取回 `assets\` 放到程序目录，才能获得完整的内置场景体验。
+1. **Minecraft 角色皮肤**：在设置面板选择任意标准 64×64 或 64×32 `.png` 皮肤文件，支持双层外层与纤细（Slim）手臂。
+2. **方块材质与模型（重要）**：
+   - 本仓库不包含 Mojang 原版方块贴图资产。
+   - 请从你自己的 Minecraft 客户端资源中提取 `block/*.png` 贴图，放入程序同级 `assets\block\` 目录（或在设置页指定你的材质包 `block` 文件夹）。
+   - 若同时在同级放置原版 `blockstates\` 与 `models\block\` JSON 目录，渲染器会自动启用全量原版非完整方块模型解析。
+3. **投影文件（`.litematic`）**：在设置页选择 `.litematic` 文件或放入 `assets\schematics\`；建议在投影中放置至少 1 个盔甲架（多开同框可用命名牌 `1`、`2`、`3` 区分站位）。
+4. **音乐捕获与歌词**：播放音乐时打开软件即可自动识别音频能量；配合网易云音乐可读取当前曲目与实时歌词。
+5. **AI 陪听配置**：在设置面板「AI 陪听与聊天」填写你的 OpenAI 兼容接口地址、模型名与 API Key（密钥通过 Windows DPAPI 加密保存在本地 `%LOCALAPPDATA%\DesktopPet\ai-config.json`，不会写入项目目录）。
+6. **光影实时调参（可选）**：首次渲染场景后会在 `%LOCALAPPDATA%\DesktopPet\lighting-tune.json` 生成光影参数文件，保存修改后 1 秒内热重载生效。
 
 ---
 
-## 本地数据与配置路径
+## 系统要求与已知限制
 
-- **桌宠主配置**：`%LOCALAPPDATA%\DesktopPet\desktop-pet.json`（含 `.bak` 自动备份）
-- **独立 AI 接口配置（可选）**：`%LOCALAPPDATA%\DesktopPet\ai-config.json`（结构与工具箱 `portrait-ai.json` 兼容，支持 `url`、`model`、`api_key` 或 DPAPI 加密字段 `secret`）
+- **系统要求**：Windows 10 / Windows 11（64 位），.NET Framework 4.8。
+- **已知限制**：
+  - 暂不支持部分纯方块实体（如床、画、展示框、旗帜、头颅）的完整原版模型，遇到时会退回为简化的占位几何。
+  - 超大型投影（上万方块）在纯 CPU 软件光栅下会明显拉低帧率，建议日常桌面使用 **6×6×6 ~ 12×10×12** 左右的微缩建筑。
+
+<details>
+<summary>技术实现说明（面向开发者）</summary>
+
+- **技术栈**：C# / WPF / .NET Framework 4.8（x64），无重型第三方 3D 引擎依赖。
+- **3D 渲染**：自研 2× SSAA 软件光栅器，支持透视背面剔除、半透明 Alpha 混合、3D BFS 不穿墙体素光照传播与 Voxel AO 角落阴影。
+- **投影与模型**：纯 C# GZip + NBT `.litematic` 解析器，支持内置几何回退与可选的原版 `blockstates` + `models/block` JSON 继承解析。
+- **音频分析**：基于 `NAudio` WASAPI 环回捕获与实时能量/节拍脉冲检测。
+
+</details>
 
 ---
 
-## 后续修订与开发注意事项
+## 开源协议与声明
 
-1. **命名空间现状**：为保持从原项目平滑迁移，C# 代码暂保留 `NeteaseToolbox` / `NeteaseToolbox.Wpf` 命名空间，程序集输出名已独立为 `DesktopPet`。后续如需重构命名空间，需同步修改 `App.xaml`、`SettingsWindow.xaml`、`DesktopPetView.xaml`、`DesktopPetWindow.xaml` 的 `x:Class` 与 `DesktopPet.csproj` 的 `StartupObject`。
-2. **编译后请务必运行 `build.ps1`**：直接 `dotnet build` 只会输出到 `bin\x64\Release\`，不会自动同步根目录 `DesktopPet.exe` 或修正文件完整性级别（Low 权限会导致运行时异常）。
-3. **保持低耦合边界**：请勿引入对「网易云工具箱」主进程或源码的强依赖；如需扩展联动能力，优先通过 SMTC、本地只读配置或轻量命名事件实现。
+- 本项目源码按 **MIT License** 开源分享。
+- **非官方声明**：本项目为独立的 Minecraft 粉丝向开源桌面工具，与 Mojang AB 或 Microsoft 无任何关联；请在遵守 Minecraft EULA 的前提下使用你自己的本地资源包与皮肤文件。
