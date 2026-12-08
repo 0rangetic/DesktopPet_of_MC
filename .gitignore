@@ -1,0 +1,23 @@
+# 构建产物
+bin/
+obj/
+__srctest/
+
+# 运行期生成
+logs/
+*.log
+
+# 备份与旧分发包（体积大、非源码）
+backups/
+*.zip
+
+# 编辑器与系统
+.vs/
+*.user
+*.suo
+Thumbs.db
+desktop.ini
+
+# Agent 运行痕迹（保留 memory 与 skills 文档）
+.workbuddy/tmp/
+.tmp/
