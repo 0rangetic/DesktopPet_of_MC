@@ -83,7 +83,7 @@ namespace DesktopPet.Wpf
     /// </summary>
     internal static class LitematicParser
     {
-        public const int MaxDimension = 6;
+        public const int MaxDimension = 64;
 
         public static LitematicModel Load(string filePath, out string error)
         {
@@ -151,11 +151,6 @@ namespace DesktopPet.Wpf
 
                     int sx = GetInt(sz, "x"), sy = GetInt(sz, "y"), szz = GetInt(sz, "z");
                     int ax = Math.Abs(sx), ay = Math.Abs(sy), az = Math.Abs(szz);
-                    if (ax > MaxDimension || ay > MaxDimension || az > MaxDimension)
-                    {
-                        error = "投影尺寸为 " + ax + "×" + ay + "×" + az + "，超过 " + MaxDimension + "×" + MaxDimension + "×" + MaxDimension + " 上限，请裁剪后再导入。";
-                        return null;
-                    }
 
                     int px = pos != null ? GetInt(pos, "x") : 0;
                     int py = pos != null ? GetInt(pos, "y") : 0;
@@ -277,12 +272,6 @@ namespace DesktopPet.Wpf
                 model.SizeY = Math.Max(model.SizeY, maxY - minY + 1);
                 model.SizeZ = Math.Max(model.SizeZ, maxZ - minZ + 1);
 
-                if (model.SizeX > MaxDimension || model.SizeY > MaxDimension || model.SizeZ > MaxDimension)
-                {
-                    error = "投影总包围盒为 " + model.SizeX + "×" + model.SizeY + "×" + model.SizeZ + "，超过 " + MaxDimension + "×" + MaxDimension + "×" + MaxDimension + " 上限。";
-                    return null;
-                }
-
                 if (rawStands.Count > 0)
                 {
                     // 排序：纯数字命名牌按整数升序排前面，其余按出现顺序排后面
@@ -402,7 +391,8 @@ namespace DesktopPet.Wpf
                 n.EndsWith("_trapdoor") || n.EndsWith("_fence") || n.EndsWith("_fence_gate") ||
                 n.EndsWith("_wall") || n.EndsWith("_button") || n.EndsWith("_pressure_plate") ||
                 n.EndsWith("_sign") || n.EndsWith("_wall_sign") || n.EndsWith("_hanging_sign") ||
-                n.EndsWith("lever") || n.EndsWith("torch") || n.EndsWith("lantern"))
+                n.EndsWith("lever") || n.EndsWith("torch") || n.EndsWith("lantern") ||
+                n.EndsWith("grindstone") || n.EndsWith("candle") || n.EndsWith("fire") || n.Contains("chest"))
                 return false;
             if (n.Contains("glass") || n.Contains("leaves") || n.Contains("ice") || n.Contains("water") ||
                 n.Contains("lava") || n.Contains("iron_bars") || n.Contains("pane") || n.Contains("bars") ||

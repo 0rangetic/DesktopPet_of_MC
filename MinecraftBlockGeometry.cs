@@ -76,7 +76,7 @@ namespace DesktopPet.Wpf
             string n = blockName.ToLowerInvariant();
             return n.Contains("sea_lantern") || n.Contains("glowstone") || n.Contains("lantern") ||
                    n.Contains("froglight") || n.Contains("shroomlight") || n.Contains("end_rod") ||
-                   n.Contains("torch");
+                   n.Contains("torch") || n.Contains("lava");
         }
 
         private static string StripNamespace(string name)
@@ -283,6 +283,98 @@ namespace DesktopPet.Wpf
                 return new BlockGeometryResult
                 {
                     Parts = BuildLanternParts(block),
+                    IsFullCube = false,
+                    IsTransparent = false,
+                    IsEmissive = true
+                };
+            }
+
+            // 17. 砂轮 (Grindstone)
+            if (id == "grindstone")
+            {
+                return new BlockGeometryResult
+                {
+                    Parts = BuildGrindstoneParts(block),
+                    IsFullCube = false,
+                    IsTransparent = false,
+                    IsEmissive = false
+                };
+            }
+
+            // 18. 流体 (Water / Lava)
+            if (id == "water" || id == "lava")
+            {
+                bool sameAbove = model != null && model.BlockLookup != null &&
+                    model.BlockLookup.TryGetValue(LitematicModel.PackCoord(block.X, block.Y + 1, block.Z), out var aboveBlk) &&
+                    StripNamespace(aboveBlk.Name) == id;
+                float fh = sameAbove ? 1.0f : 0.875f;
+                return new BlockGeometryResult
+                {
+                    Parts = new[] { Box(0.5f, fh * 0.5f, 0.5f, 1f, fh, 1f) },
+                    IsFullCube = false,
+                    IsTransparent = id == "water",
+                    IsEmissive = id == "lava"
+                };
+            }
+
+            // 19. 箱子 (Chest / Trapped Chest / Ender Chest)
+            if (id == "chest" || id == "trapped_chest" || id == "ender_chest")
+            {
+                const float p = 1f / 16f;
+                return new BlockGeometryResult
+                {
+                    Parts = new[] { Box(0.5f, 7 * p, 0.5f, 14 * p, 14 * p, 14 * p) },
+                    IsFullCube = false,
+                    IsTransparent = false,
+                    IsEmissive = false
+                };
+            }
+
+            // 20. 蜡烛 (Candle / *_candle)
+            if (id == "candle" || id.EndsWith("_candle"))
+            {
+                const float p = 1f / 16f;
+                int count = 1;
+                int.TryParse(block.GetProp("candles", "1"), out count);
+                if (count < 1) count = 1;
+                if (count > 4) count = 4;
+                bool lit = string.Equals(block.GetProp("lit", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                var cParts = new List<BlockBoxPart>(count);
+                if (count == 1)
+                {
+                    cParts.Add(Box(0.5f, 3 * p, 0.5f, 2 * p, 6 * p, 2 * p));
+                }
+                else if (count == 2)
+                {
+                    cParts.Add(Box(6 * p, 3 * p, 8 * p, 2 * p, 6 * p, 2 * p));
+                    cParts.Add(Box(10 * p, 2.5f * p, 7 * p, 2 * p, 5 * p, 2 * p));
+                }
+                else
+                {
+                    cParts.Add(Box(6 * p, 3 * p, 6 * p, 2 * p, 6 * p, 2 * p));
+                    cParts.Add(Box(10 * p, 2.5f * p, 6 * p, 2 * p, 5 * p, 2 * p));
+                    cParts.Add(Box(6 * p, 2 * p, 10 * p, 2 * p, 4 * p, 2 * p));
+                    if (count >= 4) cParts.Add(Box(10 * p, 3 * p, 10 * p, 2 * p, 6 * p, 2 * p));
+                }
+                return new BlockGeometryResult
+                {
+                    Parts = cParts.ToArray(),
+                    IsFullCube = false,
+                    IsTransparent = false,
+                    IsEmissive = lit
+                };
+            }
+
+            // 21. 火焰 (Fire / Soul Fire)
+            if (id == "fire" || id == "soul_fire")
+            {
+                return new BlockGeometryResult
+                {
+                    Parts = new[]
+                    {
+                        Box(0.5f, 0.45f, 0.5f, 0.9f, 0.9f, 0.06f),
+                        Box(0.5f, 0.45f, 0.5f, 0.06f, 0.9f, 0.9f)
+                    },
                     IsFullCube = false,
                     IsTransparent = false,
                     IsEmissive = true
@@ -549,6 +641,40 @@ namespace DesktopPet.Wpf
             {
                 RotatePart(0.5f, 0.5f, 14.5f * p, 6 * p, 8 * p, 3 * p, rot),
                 RotatePartWithTilt(0.5f, 0.5f, 9.5f * p, 2 * p, 2 * p, 10 * p, rot, tilt, 0f)
+            };
+        }
+
+        private static BlockBoxPart[] BuildGrindstoneParts(LitematicBlock block)
+        {
+            const float p = 1f / 16f;
+            int rot = FacingToSteps(block.GetProp("facing", "north").ToLowerInvariant());
+            string face = block.GetProp("face", "floor").ToLowerInvariant();
+            if (face == "wall")
+            {
+                // 贴墙砂轮：轮盘居中，支架向墙面(+Z)伸出
+                return new[]
+                {
+                    RotatePart(2.5f * p, 0.5f, 11 * p, 2 * p, 7 * p, 10 * p, rot),
+                    RotatePart(13.5f * p, 0.5f, 11 * p, 2 * p, 7 * p, 10 * p, rot),
+                    RotatePart(0.5f, 0.5f, 6 * p, 8 * p, 12 * p, 12 * p, rot)
+                };
+            }
+            if (face == "ceiling")
+            {
+                // 挂顶砂轮
+                return new[]
+                {
+                    RotatePart(2.5f * p, 11 * p, 0.5f, 2 * p, 10 * p, 7 * p, rot),
+                    RotatePart(13.5f * p, 11 * p, 0.5f, 2 * p, 10 * p, 7 * p, rot),
+                    RotatePart(0.5f, 6 * p, 0.5f, 8 * p, 12 * p, 12 * p, rot)
+                };
+            }
+            // 落地砂轮（默认）
+            return new[]
+            {
+                RotatePart(2.5f * p, 5 * p, 0.5f, 2 * p, 10 * p, 7 * p, rot),
+                RotatePart(13.5f * p, 5 * p, 0.5f, 2 * p, 10 * p, 7 * p, rot),
+                RotatePart(0.5f, 10 * p, 0.5f, 8 * p, 12 * p, 12 * p, rot)
             };
         }
 

@@ -102,6 +102,7 @@ namespace DesktopPet.Wpf
         private bool movedDuringDrag;
         private bool isOrbiting;
         private bool movedDuringOrbit;
+        private Point orbitStartScreen;
         private Point orbitLastScreen;
         private bool hiddenByFullscreen;
         private bool hiddenByUser;
@@ -114,6 +115,7 @@ namespace DesktopPet.Wpf
         public event Action OpenSettingsRequested;
         public event Action ToggleClickThroughRequested;
         public event Action ToggleSceneRequested;
+        public event Action<string> LightingModeChanged;
         public event Action<string> VisitPetRequested;
         public event Action<string> SplitGuestRequested;
         public event Action HidePetRequested;
@@ -155,6 +157,11 @@ namespace DesktopPet.Wpf
             presenceTimer.Tick += delegate { CheckFullscreenHide(); };
 
             IsVisibleChanged += OnIsVisibleChanged;
+            RootCanvas.LostMouseCapture += delegate
+            {
+                isDragging = false;
+                isOrbiting = false;
+            };
 
             Loaded += OnLoaded;
             Closed += OnClosed;
@@ -263,6 +270,7 @@ namespace DesktopPet.Wpf
 
             ApplyWindowStyles();
             mcRenderer.SceneEnabled = config.McSceneEnabled;
+            mcRenderer.LightingMode = string.IsNullOrWhiteSpace(config.McLightingMode) ? "auto" : config.McLightingMode;
             mcRenderer.ScenePreset = config.McScenePreset;
             mcRenderer.BeaconColor = config.McBeaconColor;
             mcRenderer.RedstoneLampMode = config.McRedstoneLampMode;
@@ -482,16 +490,25 @@ namespace DesktopPet.Wpf
             int section = (config.AudioReactive && audioMeter != null) ? audioMeter.SectionState : 0;
 
             double beatScaleFactor = currentPomodoroPhase == PomodoroPhase.Focus ? 0.35 : 1.0;
+            bool steadyScene = mcRenderer.IsLargeScene;
 
-            if (beat > 0.22f) springVelY -= beat * 1.45 * beatScaleFactor;
-            double targetY = 1.0 + Math.Sin(animPhase * 2.4) * 0.014;
-            double accel = (targetY - springScaleY) * 130.0 - springVelY * 12.5;
-            springVelY += accel * dt;
-            springScaleY = Math.Max(0.84, Math.Min(1.14, springScaleY + springVelY * dt));
+            if (steadyScene)
+            {
+                springVelY = 0;
+                springScaleY = 1.0;
+            }
+            else
+            {
+                if (beat > 0.22f) springVelY -= beat * 1.45 * beatScaleFactor;
+                double targetY = 1.0 + Math.Sin(animPhase * 2.4) * 0.014;
+                double accel = (targetY - springScaleY) * 130.0 - springVelY * 12.5;
+                springVelY += accel * dt;
+                springScaleY = Math.Max(0.84, Math.Min(1.14, springScaleY + springVelY * dt));
+            }
             double scaleX = 1.0 + (1.0 - springScaleY) * 0.50;
 
             if (!isDragging) dragSwingAngle *= 0.84;
-            double swayAmp = musicPlaying ? (1.5 + energy * 4.2) * beatScaleFactor : 0.6;
+            double swayAmp = steadyScene ? 0.0 : (musicPlaying ? (1.5 + energy * 4.2) * beatScaleFactor : 0.6);
             double angle = isDragging ? dragSwingAngle : (Math.Sin(animPhase * 3.8) * swayAmp + dragSwingAngle);
 
             PetScaleTransform.ScaleX = scaleX;
@@ -638,15 +655,23 @@ namespace DesktopPet.Wpf
         {
             if (isOrbiting)
             {
-                Point current = PointToScreen(e.GetPosition(this));
-                double dx = current.X - orbitLastScreen.X;
-                double dy = current.Y - orbitLastScreen.Y;
-                if (Math.Abs(dx) > 1 || Math.Abs(dy) > 1)
+                Point current = GetCursorDipPoint();
+                double totalDx = current.X - orbitStartScreen.X;
+                double totalDy = current.Y - orbitStartScreen.Y;
+                if (!movedDuringOrbit && (Math.Abs(totalDx) > 5 || Math.Abs(totalDy) > 5))
                 {
-                    if (Math.Abs(dx) > 3 || Math.Abs(dy) > 3) movedDuringOrbit = true;
-                    orbitLastScreen = current;
-                    mcRenderer.UserYawOffset += (float)(dx * 0.015);
-                    mcRenderer.UserPitchOffset = Math.Max(-0.65f, Math.Min(0.55f, mcRenderer.UserPitchOffset + (float)(dy * 0.010)));
+                    movedDuringOrbit = true;
+                }
+                if (movedDuringOrbit)
+                {
+                    double dx = current.X - orbitLastScreen.X;
+                    double dy = current.Y - orbitLastScreen.Y;
+                    if (Math.Abs(dx) > 0.5 || Math.Abs(dy) > 0.5)
+                    {
+                        orbitLastScreen = current;
+                        mcRenderer.UserYawOffset += (float)(dx * 0.020);
+                        mcRenderer.UserPitchOffset = Math.Max(-0.65f, Math.Min(0.55f, mcRenderer.UserPitchOffset + (float)(dy * 0.014)));
+                    }
                 }
                 return;
             }
@@ -677,7 +702,7 @@ namespace DesktopPet.Wpf
         private Point GetCursorDipPoint()
         {
             POINT pt;
-            if (!GetCursorPos(out pt)) return dragLastScreen;
+            if (!GetCursorPos(out pt)) return isOrbiting ? orbitLastScreen : dragLastScreen;
             DpiScale dpi = VisualTreeHelper.GetDpi(this);
             if (dpi.DpiScaleX <= 0 || dpi.DpiScaleY <= 0) return new Point(pt.X, pt.Y);
             return new Point(pt.X / dpi.DpiScaleX, pt.Y / dpi.DpiScaleY);
@@ -802,8 +827,10 @@ namespace DesktopPet.Wpf
             if (config.ClickThrough) return;
             isOrbiting = true;
             movedDuringOrbit = false;
-            orbitLastScreen = PointToScreen(e.GetPosition(this));
+            orbitStartScreen = GetCursorDipPoint();
+            orbitLastScreen = orbitStartScreen;
             RootCanvas.CaptureMouse();
+            e.Handled = true;
         }
 
         private void OnPetMouseRightButtonUp(object sender, MouseButtonEventArgs e)
@@ -811,11 +838,19 @@ namespace DesktopPet.Wpf
             if (isOrbiting)
             {
                 isOrbiting = false;
-                RootCanvas.ReleaseMouseCapture();
-                if (movedDuringOrbit) return;
+                if (RootCanvas.IsMouseCaptured) RootCanvas.ReleaseMouseCapture();
+                if (movedDuringOrbit)
+                {
+                    e.Handled = true;
+                    return;
+                }
             }
             if (config.ClickThrough) return;
-            var menu = new ContextMenu();
+            var menu = new ContextMenu
+            {
+                PlacementTarget = RootCanvas,
+                Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint
+            };
 
             var mergedGuests = GetMergedGuests != null ? GetMergedGuests() : null;
             bool hasGuests = mergedGuests != null && mergedGuests.Count > 0;
@@ -829,6 +864,29 @@ namespace DesktopPet.Wpf
             };
             toggleSceneItem.Click += delegate { ToggleSceneRequested?.Invoke(); };
             menu.Items.Add(toggleSceneItem);
+
+            var lightMenu = new MenuItem { Header = "🌤 生态光影" };
+            string curLightMode = string.IsNullOrWhiteSpace(config.McLightingMode) ? "auto" : config.McLightingMode.Trim().ToLowerInvariant();
+            var lightModes = new[]
+            {
+                Tuple.Create("auto", "跟随时间"),
+                Tuple.Create("day", "白天"),
+                Tuple.Create("sunset", "黄昏"),
+                Tuple.Create("night", "夜晚")
+            };
+            foreach (var lm in lightModes)
+            {
+                string modeKey = lm.Item1;
+                var lmItem = new MenuItem
+                {
+                    Header = lm.Item2,
+                    IsCheckable = true,
+                    IsChecked = string.Equals(curLightMode, modeKey, StringComparison.OrdinalIgnoreCase)
+                };
+                lmItem.Click += delegate { LightingModeChanged?.Invoke(modeKey); };
+                lightMenu.Items.Add(lmItem);
+            }
+            menu.Items.Add(lightMenu);
 
             var visitTargets = GetVisitTargets != null ? GetVisitTargets() : null;
             if (visitTargets != null && visitTargets.Count > 0)
@@ -912,7 +970,7 @@ namespace DesktopPet.Wpf
             var pomoItem = new MenuItem
             {
                 Header = currentPomodoroPhase == PomodoroPhase.Idle
-                    ? "🍅 开始专注 (" + pomodoro.GetFirstFocusMinutes() + " 分钟)"
+                    ? "🍅 开始专注 (" + (pomodoro != null ? pomodoro.GetFirstFocusMinutes() : 25) + " 分钟)"
                     : "⏹ 停止/重置番茄钟"
             };
             pomoItem.Click += delegate
@@ -991,7 +1049,9 @@ namespace DesktopPet.Wpf
             hideItem.Click += delegate { HidePetRequested?.Invoke(); };
             menu.Items.Add(hideItem);
 
+            Activate();
             menu.IsOpen = true;
+            e.Handled = true;
         }
 
         private void AddPoseMenuItem(MenuItem parent, string header, McPetPose? pose)

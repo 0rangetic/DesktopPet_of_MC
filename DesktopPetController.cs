@@ -726,6 +726,12 @@ namespace DesktopPet.Wpf
                             ReportTask?.Invoke("音乐桌宠", "完成", updated.ClickThrough ? "已开启鼠标穿透，可在「桌宠与番茄钟」页面关闭。" : "已关闭鼠标穿透。");
                         };
                         win.ToggleSceneRequested += () => TogglePetScene(capturedId);
+                        win.LightingModeChanged += mode =>
+                        {
+                            var updated = config.Clone();
+                            updated.McLightingMode = string.IsNullOrWhiteSpace(mode) ? "auto" : mode.Trim().ToLowerInvariant();
+                            ApplyConfig(updated, false);
+                        };
                         win.VisitPetRequested += targetId => StartMergeSequence(capturedId, targetId);
                         win.SplitGuestRequested += guestId => SplitGuest(guestId);
                         win.GetVisitTargets = () => GetVisitTargetsFor(capturedId);

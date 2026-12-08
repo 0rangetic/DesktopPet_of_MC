@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
+using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -125,11 +127,18 @@ namespace DesktopPet.Wpf
             public bool IsLantern;
             public bool IsEmissive;
             public bool IsFullCube;
+            public bool IsFluid;
+            public bool IsFire;
+            public bool IsSoulFire;
             public bool IsTransparent;
             public int LampOrderIndex;
-            public byte VisibleFaceMask; // bit 0..5: Front, Back, Right, Left, Top, Bottom
+            public byte VisibleFaceMask; // bit 0..5: Front(+Z), Back(-Z), Right(+X), Left(-X), Top(+Y), Bottom(-Y)
+            public byte FrontFaceBit;    // bit 0..3 matching Facing (+Z=1, -Z=2, +X=4, -X=8)
+            public bool IsIndoor;
+            public float BlockLightLevel;
+            public float AoFactor;
             public BlockBoxPart[] Parts;
-            public Tex2D Top, Bottom, Side;
+            public Tex2D Top, Bottom, Side, Front;
         }
 
         private sealed class CachedLitematicScene
@@ -140,6 +149,7 @@ namespace DesktopPet.Wpf
             public CachedSceneBlock[] TransparentBlocks;
             public int LampCount;
             public int MinLampX, MaxLampX, MinLampY, MaxLampY, MinLampZ, MaxLampZ;
+            public float BoundsCenterX, BoundsCenterY, BoundsCenterZ, BoundsRadius;
             public Tex2D LampOnTex, LampOffTex;
             public Tex2D BeaconObsidianTex, BeaconCoreTex, BeaconGlassTex;
             public Tex2D LanternCapTex;
@@ -206,6 +216,9 @@ namespace DesktopPet.Wpf
         // 方块材质库与 Litematica 投影
         private string loadedBlockDir;
         private readonly Dictionary<string, Tex2D> blockTexCache = new Dictionary<string, Tex2D>(StringComparer.OrdinalIgnoreCase);
+        private readonly MinecraftBlockModelLoader jsonModelLoader = new MinecraftBlockModelLoader();
+        private Tex2D[] fireFrames;
+        private Tex2D[] soulFireFrames;
         private LitematicModel loadedLitematic;
         private string loadedLitematicPath;
         private CachedLitematicScene cachedScene;
@@ -238,7 +251,229 @@ namespace DesktopPet.Wpf
         public bool HasSkin { get { return skinTex != null; } }
         public bool SceneEnabled { get; set; } = true;
         public string ScenePreset { get; set; } = "auto";
+        public string LightingMode { get; set; } = "auto";
+        public bool IsLargeScene
+        {
+            get
+            {
+                return SceneEnabled && loadedLitematic != null &&
+                    (loadedLitematic.SizeX > 6 || loadedLitematic.SizeY > 6 || loadedLitematic.SizeZ > 6);
+            }
+        }
         public string BeaconColor { get; set; } = "cyan";
+
+        private sealed class LightingTuneParams
+        {
+            public float NightOutdoorR = 0.42f;
+            public float NightOutdoorG = 0.50f;
+            public float NightOutdoorB = 0.72f;
+            public float NightIndoorR = 0.46f;
+            public float NightIndoorG = 0.42f;
+            public float NightIndoorB = 0.40f;
+            public float SunsetOutdoorR = 1.08f;
+            public float SunsetOutdoorG = 0.78f;
+            public float SunsetOutdoorB = 0.58f;
+            public float SunsetIndoorR = 0.90f;
+            public float SunsetIndoorG = 0.80f;
+            public float SunsetIndoorB = 0.70f;
+            public float DayIndoorScale = 0.92f;
+            public float BlockLightRadius = 5.0f;
+            public float BlockLightR = 1.15f;
+            public float BlockLightG = 0.88f;
+            public float BlockLightB = 0.52f;
+            public float BlockLightStrength = 0.95f;
+            public float EmissiveMinBright = 1.08f;
+            public float PetMinBrightness = 0.62f;
+        }
+
+        private readonly LightingTuneParams lightingTune = new LightingTuneParams();
+        private DateTime lastTunePollUtc = DateTime.MinValue;
+        private DateTime lastTuneWriteUtc = DateTime.MinValue;
+        private float curLightR = 1f, curLightG = 1f, curLightB = 1f;
+
+        private static string LightingTunePath
+        {
+            get
+            {
+                return Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    @"DesktopPet\lighting-tune.json");
+            }
+        }
+
+        private void PollLightingTune()
+        {
+            var now = DateTime.UtcNow;
+            if ((now - lastTunePollUtc).TotalSeconds < 1.0) return;
+            lastTunePollUtc = now;
+
+            try
+            {
+                string path = LightingTunePath;
+                if (!File.Exists(path))
+                {
+                    string dir = Path.GetDirectoryName(path);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    var defaults = new Dictionary<string, object>
+                    {
+                        { "NightOutdoorR", lightingTune.NightOutdoorR },
+                        { "NightOutdoorG", lightingTune.NightOutdoorG },
+                        { "NightOutdoorB", lightingTune.NightOutdoorB },
+                        { "NightIndoorR", lightingTune.NightIndoorR },
+                        { "NightIndoorG", lightingTune.NightIndoorG },
+                        { "NightIndoorB", lightingTune.NightIndoorB },
+                        { "SunsetOutdoorR", lightingTune.SunsetOutdoorR },
+                        { "SunsetOutdoorG", lightingTune.SunsetOutdoorG },
+                        { "SunsetOutdoorB", lightingTune.SunsetOutdoorB },
+                        { "SunsetIndoorR", lightingTune.SunsetIndoorR },
+                        { "SunsetIndoorG", lightingTune.SunsetIndoorG },
+                        { "SunsetIndoorB", lightingTune.SunsetIndoorB },
+                        { "DayIndoorScale", lightingTune.DayIndoorScale },
+                        { "BlockLightRadius", lightingTune.BlockLightRadius },
+                        { "BlockLightR", lightingTune.BlockLightR },
+                        { "BlockLightG", lightingTune.BlockLightG },
+                        { "BlockLightB", lightingTune.BlockLightB },
+                        { "BlockLightStrength", lightingTune.BlockLightStrength },
+                        { "EmissiveMinBright", lightingTune.EmissiveMinBright },
+                        { "PetMinBrightness", lightingTune.PetMinBrightness }
+                    };
+                    File.WriteAllText(path, new JavaScriptSerializer().Serialize(defaults), new UTF8Encoding(false));
+                    lastTuneWriteUtc = File.GetLastWriteTimeUtc(path);
+                    return;
+                }
+
+                var writeUtc = File.GetLastWriteTimeUtc(path);
+                if (writeUtc == lastTuneWriteUtc) return;
+                lastTuneWriteUtc = writeUtc;
+
+                string json = File.ReadAllText(path, Encoding.UTF8);
+                var dict = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;
+                if (dict == null) return;
+
+                lightingTune.NightOutdoorR = ReadTuneFloat(dict, "NightOutdoorR", lightingTune.NightOutdoorR);
+                lightingTune.NightOutdoorG = ReadTuneFloat(dict, "NightOutdoorG", lightingTune.NightOutdoorG);
+                lightingTune.NightOutdoorB = ReadTuneFloat(dict, "NightOutdoorB", lightingTune.NightOutdoorB);
+                lightingTune.NightIndoorR = ReadTuneFloat(dict, "NightIndoorR", lightingTune.NightIndoorR);
+                lightingTune.NightIndoorG = ReadTuneFloat(dict, "NightIndoorG", lightingTune.NightIndoorG);
+                lightingTune.NightIndoorB = ReadTuneFloat(dict, "NightIndoorB", lightingTune.NightIndoorB);
+                lightingTune.SunsetOutdoorR = ReadTuneFloat(dict, "SunsetOutdoorR", lightingTune.SunsetOutdoorR);
+                lightingTune.SunsetOutdoorG = ReadTuneFloat(dict, "SunsetOutdoorG", lightingTune.SunsetOutdoorG);
+                lightingTune.SunsetOutdoorB = ReadTuneFloat(dict, "SunsetOutdoorB", lightingTune.SunsetOutdoorB);
+                lightingTune.SunsetIndoorR = ReadTuneFloat(dict, "SunsetIndoorR", lightingTune.SunsetIndoorR);
+                lightingTune.SunsetIndoorG = ReadTuneFloat(dict, "SunsetIndoorG", lightingTune.SunsetIndoorG);
+                lightingTune.SunsetIndoorB = ReadTuneFloat(dict, "SunsetIndoorB", lightingTune.SunsetIndoorB);
+                lightingTune.DayIndoorScale = ReadTuneFloat(dict, "DayIndoorScale", lightingTune.DayIndoorScale);
+                lightingTune.BlockLightRadius = Math.Max(0.5f, ReadTuneFloat(dict, "BlockLightRadius", lightingTune.BlockLightRadius));
+                lightingTune.BlockLightR = ReadTuneFloat(dict, "BlockLightR", lightingTune.BlockLightR);
+                lightingTune.BlockLightG = ReadTuneFloat(dict, "BlockLightG", lightingTune.BlockLightG);
+                lightingTune.BlockLightB = ReadTuneFloat(dict, "BlockLightB", lightingTune.BlockLightB);
+                lightingTune.BlockLightStrength = ReadTuneFloat(dict, "BlockLightStrength", lightingTune.BlockLightStrength);
+                lightingTune.EmissiveMinBright = ReadTuneFloat(dict, "EmissiveMinBright", lightingTune.EmissiveMinBright);
+                lightingTune.PetMinBrightness = ReadTuneFloat(dict, "PetMinBrightness", lightingTune.PetMinBrightness);
+            }
+            catch { }
+        }
+
+        private static float ReadTuneFloat(Dictionary<string, object> dict, string key, float fallback)
+        {
+            object val;
+            if (!dict.TryGetValue(key, out val) || val == null) return fallback;
+            try { return Convert.ToSingle(val, System.Globalization.CultureInfo.InvariantCulture); }
+            catch { return fallback; }
+        }
+
+        private void ResolveTimeOfDayWeights(out float dayW, out float sunsetW, out float nightW)
+        {
+            string mode = (LightingMode ?? "auto").Trim().ToLowerInvariant();
+            if (mode == "day") { dayW = 1f; sunsetW = 0f; nightW = 0f; return; }
+            if (mode == "sunset") { dayW = 0f; sunsetW = 1f; nightW = 0f; return; }
+            if (mode == "night") { dayW = 0f; sunsetW = 0f; nightW = 1f; return; }
+
+            double h = DateTime.Now.TimeOfDay.TotalHours;
+            if (h >= 8.5 && h < 16.5) { dayW = 1f; sunsetW = 0f; nightW = 0f; }
+            else if (h >= 16.5 && h < 18.0)
+            {
+                float t = (float)((h - 16.5) / 1.5);
+                dayW = 1f - t; sunsetW = t; nightW = 0f;
+            }
+            else if (h >= 18.0 && h < 19.5)
+            {
+                float t = (float)((h - 18.0) / 1.5);
+                dayW = 0f; sunsetW = 1f - t; nightW = t;
+            }
+            else if (h >= 5.5 && h < 7.0)
+            {
+                float t = (float)((h - 5.5) / 1.5);
+                dayW = 0f; sunsetW = t; nightW = 1f - t;
+            }
+            else if (h >= 7.0 && h < 8.5)
+            {
+                float t = (float)((h - 7.0) / 1.5);
+                dayW = t; sunsetW = 1f - t; nightW = 0f;
+            }
+            else { dayW = 0f; sunsetW = 0f; nightW = 1f; }
+        }
+
+        private void ApplyBlockLightTint(CachedSceneBlock cb, bool emissiveNow, float dayW, float sunsetW, float nightW)
+        {
+            float baseDay = cb.IsIndoor ? lightingTune.DayIndoorScale : 1f;
+            float sR = cb.IsIndoor ? lightingTune.SunsetIndoorR : lightingTune.SunsetOutdoorR;
+            float sG = cb.IsIndoor ? lightingTune.SunsetIndoorG : lightingTune.SunsetOutdoorG;
+            float sB = cb.IsIndoor ? lightingTune.SunsetIndoorB : lightingTune.SunsetOutdoorB;
+            float nR = cb.IsIndoor ? lightingTune.NightIndoorR : lightingTune.NightOutdoorR;
+            float nG = cb.IsIndoor ? lightingTune.NightIndoorG : lightingTune.NightOutdoorG;
+            float nB = cb.IsIndoor ? lightingTune.NightIndoorB : lightingTune.NightOutdoorB;
+
+            float r = dayW * baseDay + sunsetW * sR + nightW * nR;
+            float g = dayW * baseDay + sunsetW * sG + nightW * nG;
+            float b = dayW * baseDay + sunsetW * sB + nightW * nB;
+
+            if (cb.BlockLightLevel > 0.001f)
+            {
+                float warmW = Math.Min(1f, (nightW + sunsetW * 0.5f) * lightingTune.BlockLightStrength * cb.BlockLightLevel);
+                r = r + (lightingTune.BlockLightR - r) * warmW;
+                g = g + (lightingTune.BlockLightG - g) * warmW;
+                b = b + (lightingTune.BlockLightB - b) * warmW;
+            }
+
+            if (emissiveNow)
+            {
+                float minE = lightingTune.EmissiveMinBright;
+                if (r < minE) r = minE;
+                if (g < minE) g = minE;
+                if (b < minE) b = minE;
+            }
+            else
+            {
+                r *= cb.AoFactor;
+                g *= cb.AoFactor;
+                b *= cb.AoFactor;
+            }
+
+            curLightR = r;
+            curLightG = g;
+            curLightB = b;
+        }
+
+        private void ApplyPetLightTint()
+        {
+            if (!SceneEnabled)
+            {
+                curLightR = curLightG = curLightB = 1f;
+                return;
+            }
+            PollLightingTune();
+            float dayW, sunsetW, nightW;
+            ResolveTimeOfDayWeights(out dayW, out sunsetW, out nightW);
+            float r = dayW + sunsetW * lightingTune.SunsetOutdoorR + nightW * lightingTune.NightOutdoorR;
+            float g = dayW + sunsetW * lightingTune.SunsetOutdoorG + nightW * lightingTune.NightOutdoorG;
+            float b = dayW + sunsetW * lightingTune.SunsetOutdoorB + nightW * lightingTune.NightOutdoorB;
+
+            float floor = lightingTune.PetMinBrightness;
+            curLightR = Math.Max(floor, r);
+            curLightG = Math.Max(floor, g);
+            curLightB = Math.Max(floor, b);
+        }
         public string RedstoneLampMode { get; set; } = "wave";
         public bool AlbumColorSync { get; set; } = true;
         public bool HasAlbumAccent { get; private set; }
@@ -379,7 +614,10 @@ namespace DesktopPet.Wpf
             string normalized = (dir ?? "").Trim();
             if (string.Equals(normalized, loadedBlockDir, StringComparison.OrdinalIgnoreCase)) return;
             loadedBlockDir = normalized;
+            jsonModelLoader.SetAssetRootFromBlockTextureDir(loadedBlockDir);
             blockTexCache.Clear();
+            fireFrames = null;
+            soulFireFrames = null;
             cachedScene = null;
         }
 
@@ -442,16 +680,23 @@ namespace DesktopPet.Wpf
             for (int i = 0; i < ssZBuf.Length; i++) ssZBuf[i] = -1e9f;
 
             bool isLitematic = SceneEnabled && string.Equals(ScenePreset, "litematic", StringComparison.OrdinalIgnoreCase) && loadedLitematic != null;
+            if (isLitematic && (cachedScene == null || !ReferenceEquals(cachedScene.Model, loadedLitematic) || !string.Equals(cachedScene.BlockDir, loadedBlockDir ?? "", StringComparison.OrdinalIgnoreCase)))
+            {
+                cachedScene = BuildLitematicSceneCache(loadedLitematic);
+            }
             float basePitch = isLitematic ? 0.34f : 0.22f;
             float pitch = Math.Max(-0.65f, Math.Min(0.95f, basePitch + UserPitchOffset));
             Mat3 camRot = Mat3.Mul(Mat3.RotX(pitch), Mat3.RotY(curCamYaw + UserYawOffset));
-            Vec3 camCenter = isLitematic ? new Vec3(0f, 8.0f, 0f) : new Vec3(0f, 14.5f, 0f);
+            Vec3 camCenter = (isLitematic && cachedScene != null)
+                ? new Vec3(cachedScene.BoundsCenterX, cachedScene.BoundsCenterY, cachedScene.BoundsCenterZ)
+                : new Vec3(0f, 14.5f, 0f);
 
             // 1. 渲染 MC 迷你场景（拖拽拎起时隐藏底座，营造被拎离地面的立体感）
             if (SceneEnabled && pose != McPetPose.Drag)
             {
                 RenderMiniScene(pose, t, energy, beat, spectrumBands, camRot, camCenter);
             }
+            ApplyPetLightTint();
 
             // 2. 渲染 3D 角色（支持单角色或多盔甲架同框）
             if (isLitematic && loadedLitematic != null && loadedLitematic.ArmorStands != null && loadedLitematic.ArmorStands.Count > 1)
@@ -596,10 +841,15 @@ namespace DesktopPet.Wpf
                 Mat3 charCamRot = Math.Abs(totalCharYaw) > 1e-4f
                     ? Mat3.Mul(camRot, Mat3.RotY(totalCharYaw))
                     : camRot;
+                Vec3 charCamCenter = Math.Abs(totalCharYaw) > 1e-4f
+                    ? Mat3.RotY(-totalCharYaw).Transform(camCenter)
+                    : camCenter;
                 DrawCharacterParts(mainPoseState.HeadPitch, mainPoseState.HeadYaw, mainPoseState.HeadRoll,
                     mainPoseState.RArmX, mainPoseState.RArmZ, mainPoseState.LArmX, mainPoseState.LArmZ,
-                    mainPoseState.RLegX, mainPoseState.LLegX, mainPoseState.BodyY, mainPoseState.BodyRoll, charCamRot, camCenter);
+                    mainPoseState.RLegX, mainPoseState.LLegX, mainPoseState.BodyY, mainPoseState.BodyRoll, charCamRot, charCamCenter);
             }
+
+            curLightR = curLightG = curLightB = 1f;
 
             // 3. 直接输出原生 1024x1024 帧缓冲
             bitmap.WritePixels(new Int32Rect(0, 0, OutW, OutH), ssBgra, OutW * 4, 0);
@@ -1079,13 +1329,31 @@ namespace DesktopPet.Wpf
             float ax = model.AnchorX, ay = model.AnchorY, az = model.AnchorZ;
 
             var lamps = new List<LitematicBlock>();
+            var lightMap = new Dictionary<long, int>(model.Blocks.Count * 2);
+            var bfsQueue = new Queue<long>();
+            int minBX = int.MaxValue, maxBX = int.MinValue;
+            int minBY = int.MaxValue, maxBY = int.MinValue;
+            int minBZ = int.MaxValue, maxBZ = int.MinValue;
             int minLampX = int.MaxValue, maxLampX = int.MinValue;
             int minLampY = int.MaxValue, maxLampY = int.MinValue;
             int minLampZ = int.MaxValue, maxLampZ = int.MinValue;
 
             foreach (var blk in model.Blocks)
             {
-                if (blk.Name.EndsWith("redstone_lamp", StringComparison.OrdinalIgnoreCase))
+                if (blk.X < minBX) minBX = blk.X; if (blk.X > maxBX) maxBX = blk.X;
+                if (blk.Y < minBY) minBY = blk.Y; if (blk.Y > maxBY) maxBY = blk.Y;
+                if (blk.Z < minBZ) minBZ = blk.Z; if (blk.Z > maxBZ) maxBZ = blk.Z;
+                bool isLamp = blk.Name.EndsWith("redstone_lamp", StringComparison.OrdinalIgnoreCase);
+                bool isBeacon = blk.Name.EndsWith("beacon", StringComparison.OrdinalIgnoreCase);
+                bool isLantern = !isBeacon && !isLamp && blk.Name.EndsWith("lantern", StringComparison.OrdinalIgnoreCase) && !blk.Name.EndsWith("sea_lantern", StringComparison.OrdinalIgnoreCase);
+                if (isLamp || isBeacon || isLantern || IsBfsLightSource(blk))
+                {
+                    long key = LitematicModel.PackCoord(blk.X, blk.Y, blk.Z);
+                    lightMap[key] = 14;
+                    bfsQueue.Enqueue(key);
+                }
+
+                if (isLamp)
                 {
                     lamps.Add(blk);
                     if (blk.X < minLampX) minLampX = blk.X; if (blk.X > maxLampX) maxLampX = blk.X;
@@ -1093,6 +1361,41 @@ namespace DesktopPet.Wpf
                     if (blk.Z < minLampZ) minLampZ = blk.Z; if (blk.Z > maxLampZ) maxLampZ = blk.Z;
                 }
             }
+
+            // 3D BFS 体素光照传播：遇不透明实体墙阻断，不穿墙溢光
+            int[] dx6 = { 1, -1, 0, 0, 0, 0 };
+            int[] dy6 = { 0, 0, 1, -1, 0, 0 };
+            int[] dz6 = { 0, 0, 0, 0, 1, -1 };
+            while (bfsQueue.Count > 0)
+            {
+                long curKey = bfsQueue.Dequeue();
+                int curLvl = lightMap[curKey];
+                if (curLvl <= 2) continue;
+
+                int cx = (int)(curKey >> 32) - 32768;
+                int cy = (int)((curKey >> 16) & 0xFFFF) - 32768;
+                int cz = (int)(curKey & 0xFFFF) - 32768;
+                int nextLvl = curLvl - 2;
+
+                for (int d = 0; d < 6; d++)
+                {
+                    int nx = cx + dx6[d];
+                    int ny = cy + dy6[d];
+                    int nz = cz + dz6[d];
+                    if (nx < minBX - 1 || nx > maxBX + 1 ||
+                        ny < minBY - 1 || ny > maxBY + 1 ||
+                        nz < minBZ - 1 || nz > maxBZ + 1) continue;
+
+                    long nKey = LitematicModel.PackCoord(nx, ny, nz);
+                    int oldLvl;
+                    if (lightMap.TryGetValue(nKey, out oldLvl) && oldLvl >= nextLvl) continue;
+                    lightMap[nKey] = nextLvl;
+                    // 只穿过非实心方块继续传播（实心墙面可被照亮，但不会穿墙）
+                    if (!model.SolidLookup.Contains(nKey))
+                        bfsQueue.Enqueue(nKey);
+                }
+            }
+            int maxY = maxBY;
 
             var lampOrder = new Dictionary<long, int>(lamps.Count);
             if (lamps.Count > 0)
@@ -1111,6 +1414,9 @@ namespace DesktopPet.Wpf
 
             var opaqueList = new List<CachedSceneBlock>(model.Blocks.Count);
             var transparentList = new List<CachedSceneBlock>();
+            float minWX = float.MaxValue, maxWX = float.MinValue;
+            float minWY = float.MaxValue, maxWY = float.MinValue;
+            float minWZ = float.MaxValue, maxWZ = float.MinValue;
             for (int i = 0; i < model.Blocks.Count; i++)
             {
                 var b = model.Blocks[i];
@@ -1124,32 +1430,91 @@ namespace DesktopPet.Wpf
                 float cx = baseX + B * 0.5f;
                 float cz = baseZ + B * 0.5f;
 
-                var geom = (!isBeacon && !isLamp)
-                    ? MinecraftBlockGeometry.Resolve(b, model)
-                    : new BlockGeometryResult { IsFullCube = true };
+                string shortId = (b.Name ?? "").Replace("minecraft:", "").Trim().ToLowerInvariant();
+                bool isFluid = shortId == "water" || shortId == "lava";
+
+                BlockGeometryResult geom;
+                string jsonPrimaryTex = null;
+                if (isBeacon || isLamp)
+                {
+                    geom = new BlockGeometryResult { IsFullCube = true };
+                }
+                else if (!isFluid && jsonModelLoader.TryResolve(b, out geom, out jsonPrimaryTex))
+                {
+                    // 已由 MC 原版 blockstates + models JSON 解析
+                }
+                else
+                {
+                    geom = MinecraftBlockGeometry.Resolve(b, model);
+                }
 
                 float h = LitematicParser.GetBlockHeight(b) * B;
                 float cy = baseY + h * 0.5f;
 
-                Tex2D top = null, bot = null, side = null;
+                if (baseX < minWX) minWX = baseX;
+                if (baseX + B > maxWX) maxWX = baseX + B;
+                if (baseY < minWY) minWY = baseY;
+                if (baseY + h > maxWY) maxWY = baseY + h;
+                if (baseZ < minWZ) minWZ = baseZ;
+                if (baseZ + B > maxWZ) maxWZ = baseZ + B;
+
+                Tex2D top = null, bot = null, side = null, front = null;
+                byte frontFaceBit = 0;
                 if (!isBeacon && !isLamp)
                 {
-                    ResolveBlockTextures(b, out top, out bot, out side);
+                    ResolveBlockTextures(b, out top, out bot, out side, out front, out frontFaceBit);
+                    if (!string.IsNullOrEmpty(jsonPrimaryTex) && TryBlockFileExists(jsonPrimaryTex))
+                    {
+                        var jTex = GetBlockTex(jsonPrimaryTex, 165, 175, 185);
+                        if (top == null) top = jTex;
+                        if (bot == null) bot = jTex;
+                        if (side == null) side = jTex;
+                    }
+                }
+
+                if (isFluid)
+                {
+                    bool sameAbove = model.BlockLookup != null &&
+                        model.BlockLookup.TryGetValue(LitematicModel.PackCoord(b.X, b.Y + 1, b.Z), out var ab) &&
+                        (ab.Name ?? "").Replace("minecraft:", "").Trim().ToLowerInvariant() == shortId;
+                    h = (sameAbove ? 1.0f : 0.875f) * B;
+                    cy = baseY + h * 0.5f;
                 }
 
                 byte faceMask = 0x3F;
-                if (!isBeacon && geom.IsFullCube && LitematicParser.IsFullOpaqueCube(b))
+                if (!isBeacon && ((geom.IsFullCube && LitematicParser.IsFullOpaqueCube(b)) || isFluid))
                 {
-                    if (model.SolidLookup.Contains(LitematicModel.PackCoord(b.X, b.Y, b.Z + 1))) faceMask &= unchecked((byte)~1);
-                    if (model.SolidLookup.Contains(LitematicModel.PackCoord(b.X, b.Y, b.Z - 1))) faceMask &= unchecked((byte)~2);
-                    if (model.SolidLookup.Contains(LitematicModel.PackCoord(b.X + 1, b.Y, b.Z))) faceMask &= unchecked((byte)~4);
-                    if (model.SolidLookup.Contains(LitematicModel.PackCoord(b.X - 1, b.Y, b.Z))) faceMask &= unchecked((byte)~8);
-                    if (model.SolidLookup.Contains(LitematicModel.PackCoord(b.X, b.Y + 1, b.Z))) faceMask &= unchecked((byte)~16);
-                    if (model.SolidLookup.Contains(LitematicModel.PackCoord(b.X, b.Y - 1, b.Z))) faceMask &= unchecked((byte)~32);
+                    if (IsOccludingForFace(model, b.X, b.Y, b.Z + 1, isFluid ? shortId : null)) faceMask &= unchecked((byte)~1);
+                    if (IsOccludingForFace(model, b.X, b.Y, b.Z - 1, isFluid ? shortId : null)) faceMask &= unchecked((byte)~2);
+                    if (IsOccludingForFace(model, b.X + 1, b.Y, b.Z, isFluid ? shortId : null)) faceMask &= unchecked((byte)~4);
+                    if (IsOccludingForFace(model, b.X - 1, b.Y, b.Z, isFluid ? shortId : null)) faceMask &= unchecked((byte)~8);
+                    if (IsOccludingForFace(model, b.X, b.Y + 1, b.Z, isFluid ? shortId : null)) faceMask &= unchecked((byte)~16);
+                    if (IsOccludingForFace(model, b.X, b.Y - 1, b.Z, isFluid ? shortId : null)) faceMask &= unchecked((byte)~32);
                 }
 
                 int orderIdx = 0;
                 if (isLamp) lampOrder.TryGetValue(LitematicModel.PackCoord(b.X, b.Y, b.Z), out orderIdx);
+
+                bool isIndoor = false;
+                for (int yy = b.Y + 1; yy <= maxY; yy++)
+                {
+                    if (model.SolidLookup.Contains(LitematicModel.PackCoord(b.X, yy, b.Z)))
+                    {
+                        isIndoor = true;
+                        break;
+                    }
+                }
+
+                int lv;
+                float blockLightLevel = lightMap.TryGetValue(LitematicModel.PackCoord(b.X, b.Y, b.Z), out lv)
+                    ? (lv / 14f) : 0f;
+
+                int overhangs = 0;
+                if (model.SolidLookup.Contains(LitematicModel.PackCoord(b.X + 1, b.Y + 1, b.Z))) overhangs++;
+                if (model.SolidLookup.Contains(LitematicModel.PackCoord(b.X - 1, b.Y + 1, b.Z))) overhangs++;
+                if (model.SolidLookup.Contains(LitematicModel.PackCoord(b.X, b.Y + 1, b.Z + 1))) overhangs++;
+                if (model.SolidLookup.Contains(LitematicModel.PackCoord(b.X, b.Y + 1, b.Z - 1))) overhangs++;
+                float aoFactor = Math.Max(0.72f, 1.0f - overhangs * 0.065f);
 
                 var item = new CachedSceneBlock
                 {
@@ -1166,21 +1531,41 @@ namespace DesktopPet.Wpf
                     IsBeacon = isBeacon,
                     IsRedstoneLamp = isLamp,
                     IsLantern = isLantern,
-                    IsEmissive = geom.IsEmissive || IsEmissiveBlock(b.Name),
+                    IsEmissive = geom.IsEmissive || IsBlockLitEmissive(b),
                     IsFullCube = geom.IsFullCube,
+                    IsFluid = isFluid,
+                    IsFire = shortId == "fire",
+                    IsSoulFire = shortId == "soul_fire",
                     IsTransparent = geom.IsTransparent,
                     LampOrderIndex = orderIdx,
                     VisibleFaceMask = faceMask,
+                    FrontFaceBit = frontFaceBit,
+                    IsIndoor = isIndoor,
+                    BlockLightLevel = blockLightLevel,
+                    AoFactor = aoFactor,
                     Parts = geom.Parts,
                     Top = top,
                     Bottom = bot,
-                    Side = side
+                    Side = side,
+                    Front = front
                 };
 
                 if (item.IsTransparent)
                     transparentList.Add(item);
                 else
                     opaqueList.Add(item);
+            }
+
+            float bcX = minWX < float.MaxValue ? (minWX + maxWX) * 0.5f : 0f;
+            float bcY = minWY < float.MaxValue ? (minWY + maxWY) * 0.5f : 8f;
+            float bcZ = minWZ < float.MaxValue ? (minWZ + maxWZ) * 0.5f : 0f;
+            float bRad = 40f;
+            if (minWX < float.MaxValue)
+            {
+                float spanX = maxWX - minWX;
+                float spanY = maxWY - minWY;
+                float spanZ = maxWZ - minWZ;
+                bRad = 0.5f * (float)Math.Sqrt(spanX * spanX + spanY * spanY + spanZ * spanZ);
             }
 
             return new CachedLitematicScene
@@ -1196,6 +1581,10 @@ namespace DesktopPet.Wpf
                 MaxLampY = maxLampY,
                 MinLampZ = minLampZ,
                 MaxLampZ = maxLampZ,
+                BoundsCenterX = bcX,
+                BoundsCenterY = bcY,
+                BoundsCenterZ = bcZ,
+                BoundsRadius = bRad,
                 LampOnTex = GetBlockTex("redstone_lamp_on", 235, 195, 115),
                 LampOffTex = GetBlockTex("redstone_lamp", 110, 72, 42),
                 BeaconObsidianTex = GetBlockTex("obsidian", 24, 18, 36),
@@ -1229,9 +1618,13 @@ namespace DesktopPet.Wpf
             }
 
             bool isMeterMode = string.Equals(RedstoneLampMode, "meter", StringComparison.OrdinalIgnoreCase);
+            PollLightingTune();
+            float dayW, sunsetW, nightW;
+            ResolveTimeOfDayWeights(out dayW, out sunsetW, out nightW);
 
-            RenderCachedBlockList(scene.OpaqueBlocks, scene, model, time, energy, beat, spectrumBands, isMeterMode, identity, camRot, camCenter);
-            RenderCachedBlockList(scene.TransparentBlocks, scene, model, time, energy, beat, spectrumBands, isMeterMode, identity, camRot, camCenter);
+            RenderCachedBlockList(scene.OpaqueBlocks, scene, model, time, energy, beat, spectrumBands, isMeterMode, dayW, sunsetW, nightW, identity, camRot, camCenter);
+            RenderCachedBlockList(scene.TransparentBlocks, scene, model, time, energy, beat, spectrumBands, isMeterMode, dayW, sunsetW, nightW, identity, camRot, camCenter);
+            curLightR = curLightG = curLightB = 1f;
 
             // 最后渲染信标旋转光柱（半透明双层光柱，随鼓点微脉动）
             for (int i = 0; i < reusableBeaconBeams.Count; i++)
@@ -1257,6 +1650,9 @@ namespace DesktopPet.Wpf
             float beat,
             float[] spectrumBands,
             bool isMeterMode,
+            float dayW,
+            float sunsetW,
+            float nightW,
             Mat3 identity,
             Mat3 camRot,
             Vec3 camCenter)
@@ -1270,6 +1666,7 @@ namespace DesktopPet.Wpf
                 // 信标三层原版复合结构：黑曜石底座 + 内部信标核心 + 外层玻璃罩 + 记录冲天光柱
                 if (cb.IsBeacon)
                 {
+                    ApplyBlockLightTint(cb, true, dayW, sunsetW, nightW);
                     DrawTexturedBlock(new SceneBlock { Center = new Vec3(cb.CenterX, cb.BaseY + B * 0.09375f, cb.CenterZ), Size = new Vec3(B * 0.75f, B * 0.1875f, B * 0.75f), Top = scene.BeaconObsidianTex, Bottom = scene.BeaconObsidianTex, Side = scene.BeaconObsidianTex }, identity, camRot, camCenter);
                     DrawTexturedBlock(new SceneBlock { Center = new Vec3(cb.CenterX, cb.BaseY + B * 0.50f, cb.CenterZ), Size = new Vec3(B * 0.625f, B * 0.625f, B * 0.625f), Top = scene.BeaconCoreTex, Bottom = scene.BeaconCoreTex, Side = scene.BeaconCoreTex }, identity, camRot, camCenter, emissive: true);
                     DrawTexturedBlock(new SceneBlock { Center = new Vec3(cb.CenterX, cb.BaseY + B * 0.50f, cb.CenterZ), Size = new Vec3(B, B, B), Top = scene.BeaconGlassTex, Bottom = scene.BeaconGlassTex, Side = scene.BeaconGlassTex }, identity, camRot, camCenter);
@@ -1280,7 +1677,7 @@ namespace DesktopPet.Wpf
                     continue;
                 }
 
-                if (cb.IsFullCube && cb.VisibleFaceMask == 0) continue;
+                if ((cb.IsFullCube || cb.IsFluid) && cb.VisibleFaceMask == 0) continue;
 
                 Tex2D top, bot, side;
                 bool emissive = cb.IsEmissive;
@@ -1328,6 +1725,12 @@ namespace DesktopPet.Wpf
                         }
                     }
                 }
+                else if (cb.IsFire || cb.IsSoulFire)
+                {
+                    var frames = GetFireFrames(cb.IsSoulFire);
+                    int idx = Math.Abs((int)(time * 16f)) % frames.Length;
+                    top = bot = side = frames[idx];
+                }
                 else
                 {
                     top = cb.Top;
@@ -1335,7 +1738,9 @@ namespace DesktopPet.Wpf
                     side = cb.Side;
                 }
 
-                if (!cb.IsFullCube && cb.Parts != null && cb.Parts.Length > 0)
+                ApplyBlockLightTint(cb, emissive || cb.IsLantern, dayW, sunsetW, nightW);
+
+                if (!cb.IsFullCube && !cb.IsFluid && cb.Parts != null && cb.Parts.Length > 0)
                 {
                     for (int pi = 0; pi < cb.Parts.Length; pi++)
                     {
@@ -1373,10 +1778,15 @@ namespace DesktopPet.Wpf
                 float sf = (emissive ? 1.06f : 0.96f) * glowBoost, sb = (emissive ? 1.04f : 0.80f) * glowBoost;
                 float sr = (emissive ? 1.05f : 0.88f) * glowBoost, sl = (emissive ? 1.05f : 0.85f) * glowBoost;
                 float st = (emissive ? 1.08f : 1.04f) * glowBoost, sbot = (emissive ? 1.00f : 0.70f) * glowBoost;
-                if ((mask & 1) != 0) DrawFullTexQuad(new Vec3(-hw, hh, hd), new Vec3(hw, hh, hd), new Vec3(hw, -hh, hd), new Vec3(-hw, -hh, hd), side, sf, identity, p, camRot, camCenter);
-                if ((mask & 2) != 0) DrawFullTexQuad(new Vec3(hw, hh, -hd), new Vec3(-hw, hh, -hd), new Vec3(-hw, -hh, -hd), new Vec3(hw, -hh, -hd), side, sb, identity, p, camRot, camCenter);
-                if ((mask & 4) != 0) DrawFullTexQuad(new Vec3(hw, hh, hd), new Vec3(hw, hh, -hd), new Vec3(hw, -hh, -hd), new Vec3(hw, -hh, hd), side, sr, identity, p, camRot, camCenter);
-                if ((mask & 8) != 0) DrawFullTexQuad(new Vec3(-hw, hh, -hd), new Vec3(-hw, hh, hd), new Vec3(-hw, -hh, hd), new Vec3(-hw, -hh, -hd), side, sl, identity, p, camRot, camCenter);
+                byte fbit = cb.FrontFaceBit;
+                Tex2D texF = (fbit == 1 && cb.Front != null) ? cb.Front : side;
+                Tex2D texB = (fbit == 2 && cb.Front != null) ? cb.Front : side;
+                Tex2D texR = (fbit == 4 && cb.Front != null) ? cb.Front : side;
+                Tex2D texL = (fbit == 8 && cb.Front != null) ? cb.Front : side;
+                if ((mask & 1) != 0) DrawFullTexQuad(new Vec3(-hw, hh, hd), new Vec3(hw, hh, hd), new Vec3(hw, -hh, hd), new Vec3(-hw, -hh, hd), texF, sf, identity, p, camRot, camCenter);
+                if ((mask & 2) != 0) DrawFullTexQuad(new Vec3(hw, hh, -hd), new Vec3(-hw, hh, -hd), new Vec3(-hw, -hh, -hd), new Vec3(hw, -hh, -hd), texB, sb, identity, p, camRot, camCenter);
+                if ((mask & 4) != 0) DrawFullTexQuad(new Vec3(hw, hh, hd), new Vec3(hw, hh, -hd), new Vec3(hw, -hh, -hd), new Vec3(hw, -hh, hd), texR, sr, identity, p, camRot, camCenter);
+                if ((mask & 8) != 0) DrawFullTexQuad(new Vec3(-hw, hh, -hd), new Vec3(-hw, hh, hd), new Vec3(-hw, -hh, hd), new Vec3(-hw, -hh, -hd), texL, sl, identity, p, camRot, camCenter);
                 if ((mask & 16) != 0) DrawFullTexQuad(new Vec3(-hw, hh, -hd), new Vec3(hw, hh, -hd), new Vec3(hw, hh, hd), new Vec3(-hw, hh, hd), top, st, identity, p, camRot, camCenter);
                 if ((mask & 32) != 0) DrawFullTexQuad(new Vec3(-hw, -hh, hd), new Vec3(hw, -hh, hd), new Vec3(hw, -hh, -hd), new Vec3(-hw, -hh, -hd), bot, sbot, identity, p, camRot, camCenter);
             }
@@ -1553,6 +1963,31 @@ namespace DesktopPet.Wpf
             }
         }
 
+        private static bool IsBfsLightSource(LitematicBlock blk)
+        {
+            if (blk == null || string.IsNullOrEmpty(blk.Name)) return false;
+            string id = blk.Name.Replace("minecraft:", "").Trim().ToLowerInvariant();
+            if (id == "furnace" || id == "blast_furnace" || id == "smoker" ||
+                id == "candle" || id.EndsWith("_candle"))
+                return false;
+            if (id == "campfire" || id == "soul_campfire")
+                return string.Equals(blk.GetProp("lit", "false"), "true", StringComparison.OrdinalIgnoreCase);
+            return IsEmissiveBlock(blk.Name) || MinecraftBlockGeometry.IsEmissiveMaterial(blk.Name);
+        }
+
+        private static bool IsBlockLitEmissive(LitematicBlock blk)
+        {
+            if (blk == null || string.IsNullOrEmpty(blk.Name)) return false;
+            string id = blk.Name.Replace("minecraft:", "").Trim().ToLowerInvariant();
+            if (id == "furnace" || id == "blast_furnace" || id == "smoker" ||
+                id == "candle" || id.EndsWith("_candle") ||
+                id == "campfire" || id == "soul_campfire")
+            {
+                return string.Equals(blk.GetProp("lit", "false"), "true", StringComparison.OrdinalIgnoreCase);
+            }
+            return IsEmissiveBlock(blk.Name) || MinecraftBlockGeometry.IsEmissiveMaterial(blk.Name);
+        }
+
         private static bool IsEmissiveBlock(string name)
         {
             if (string.IsNullOrEmpty(name)) return false;
@@ -1566,8 +2001,23 @@ namespace DesktopPet.Wpf
             return new Tex2D { Bgra = new byte[] { b, g, r, a }, W = 1, H = 1 };
         }
 
-        private void ResolveBlockTextures(LitematicBlock block, out Tex2D top, out Tex2D bottom, out Tex2D side)
+        private static bool IsOccludingForFace(LitematicModel model, int x, int y, int z, string sameFluidId)
         {
+            long key = LitematicModel.PackCoord(x, y, z);
+            if (model.SolidLookup.Contains(key)) return true;
+            if (!string.IsNullOrEmpty(sameFluidId) && model.BlockLookup != null &&
+                model.BlockLookup.TryGetValue(key, out var nb))
+            {
+                string nbId = (nb.Name ?? "").Replace("minecraft:", "").Trim().ToLowerInvariant();
+                if (nbId == sameFluidId) return true;
+            }
+            return false;
+        }
+
+        private void ResolveBlockTextures(LitematicBlock block, out Tex2D top, out Tex2D bottom, out Tex2D side, out Tex2D front, out byte frontFaceBit)
+        {
+            front = null;
+            frontFaceBit = 0;
             string fullName = block != null ? block.Name : "";
             string id = (fullName ?? "").Replace("minecraft:", "").Trim().ToLowerInvariant();
             if (id.EndsWith("_door"))
@@ -1575,6 +2025,34 @@ namespace DesktopPet.Wpf
                 string half = block != null ? block.GetProp("half", "lower").ToLowerInvariant() : "lower";
                 string suffix = half == "upper" ? "_top" : "_bottom";
                 top = bottom = side = GetBlockTex(id + suffix, 158, 122, 78);
+                return;
+            }
+            if (id == "furnace" || id == "blast_furnace" || id == "smoker")
+            {
+                top = GetBlockTex(id + "_top", 130, 130, 134);
+                bottom = (id == "smoker" && TryBlockFileExists("smoker_bottom"))
+                    ? GetBlockTex("smoker_bottom", 122, 122, 126)
+                    : top;
+                side = GetBlockTex(id + "_side", 122, 122, 126);
+                bool lit = block != null && string.Equals(block.GetProp("lit", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                string frontName = lit ? (id + "_front_on") : (id + "_front");
+                front = TryBlockFileExists(frontName) ? GetBlockTex(frontName, 118, 118, 122) : side;
+                string facing = block != null ? block.GetProp("facing", "north").ToLowerInvariant() : "north";
+                frontFaceBit = facing == "south" ? (byte)1
+                    : facing == "north" ? (byte)2
+                    : facing == "east" ? (byte)4
+                    : facing == "west" ? (byte)8
+                    : (byte)2;
+                return;
+            }
+            if (id == "candle" || id.EndsWith("_candle"))
+            {
+                bool lit = block != null && string.Equals(block.GetProp("lit", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                string texName = (lit && TryBlockFileExists(id + "_lit")) ? (id + "_lit") : id;
+                var raw = GetBlockTex(texName, 235, 222, 190);
+                side = CropBlockSubTex(raw, 0, 8, 2, 6);
+                top = CropBlockSubTex(raw, 0, 6, 2, 2);
+                bottom = CropBlockSubTex(raw, 0, 14, 2, 2);
                 return;
             }
             ResolveBlockTextures(fullName, out top, out bottom, out side);
@@ -1616,6 +2094,24 @@ namespace DesktopPet.Wpf
                 bottom = GetBlockTex("oak_planks", 168, 134, 86);
                 return;
             }
+            if (id == "quartz_block")
+            {
+                top = GetBlockTex("quartz_block_top", 236, 232, 224);
+                side = GetBlockTex("quartz_block_side", 232, 228, 220);
+                bottom = GetBlockTex("quartz_block_bottom", 232, 228, 220);
+                return;
+            }
+            if (id == "smooth_quartz")
+            {
+                top = bottom = side = GetBlockTex("quartz_block_bottom", 236, 232, 224);
+                return;
+            }
+            if (id == "quartz_pillar")
+            {
+                top = bottom = GetBlockTex("quartz_pillar_top", 234, 230, 222);
+                side = GetBlockTex("quartz_pillar", 230, 226, 218);
+                return;
+            }
             if (id.EndsWith("_carpet"))
             {
                 string wool = id.Substring(0, id.Length - 7) + "_wool";
@@ -1624,35 +2120,39 @@ namespace DesktopPet.Wpf
             }
             if (id.EndsWith("_slab"))
             {
-                string baseName = id.Substring(0, id.Length - 5);
-                if (TryBlockFileExists(baseName + "_planks")) baseName += "_planks";
-                top = bottom = side = GetBlockTex(baseName, 168, 134, 86);
+                string baseName = ResolveDerivedTexName(id.Substring(0, id.Length - 5));
+                if (id == "smooth_stone_slab")
+                {
+                    top = bottom = GetBlockTex("smooth_stone", 160, 160, 160);
+                    side = GetBlockTex("smooth_stone_slab_side", 155, 155, 155);
+                }
+                else
+                {
+                    top = bottom = side = GetBlockTex(baseName, 168, 134, 86);
+                }
                 return;
             }
             if (id.EndsWith("_stairs"))
             {
-                string baseName = id.Substring(0, id.Length - 7);
-                if (TryBlockFileExists(baseName + "_planks")) baseName += "_planks";
+                string baseName = ResolveDerivedTexName(id.Substring(0, id.Length - 7));
                 top = bottom = side = GetBlockTex(baseName, 168, 134, 86);
                 return;
             }
             if (id.EndsWith("_fence_gate"))
             {
-                string baseName = id.Substring(0, id.Length - 11);
-                if (TryBlockFileExists(baseName + "_planks")) baseName += "_planks";
+                string baseName = ResolveDerivedTexName(id.Substring(0, id.Length - 11));
                 top = bottom = side = GetBlockTex(baseName, 156, 120, 76);
                 return;
             }
             if (id.EndsWith("_fence"))
             {
-                string baseName = id.Substring(0, id.Length - 6);
-                if (TryBlockFileExists(baseName + "_planks")) baseName += "_planks";
+                string baseName = ResolveDerivedTexName(id.Substring(0, id.Length - 6));
                 top = bottom = side = GetBlockTex(baseName, 156, 120, 76);
                 return;
             }
             if (id.EndsWith("_wall"))
             {
-                string baseName = id.Substring(0, id.Length - 5);
+                string baseName = ResolveDerivedTexName(id.Substring(0, id.Length - 5));
                 top = bottom = side = GetBlockTex(baseName, 145, 145, 145);
                 return;
             }
@@ -1702,17 +2202,71 @@ namespace DesktopPet.Wpf
             }
             if (id == "torch" || id == "wall_torch")
             {
-                top = bottom = side = GetBlockTex("torch", 255, 205, 95);
+                var raw = GetBlockTex("torch", 255, 205, 95);
+                side = CropBlockSubTex(raw, 7, 6, 2, 10);
+                top = bottom = CropBlockSubTex(raw, 7, 6, 2, 2);
                 return;
             }
             if (id == "soul_torch" || id == "soul_wall_torch")
             {
-                top = bottom = side = GetBlockTex("soul_torch", 95, 230, 240);
+                var raw = GetBlockTex("soul_torch", 95, 230, 240);
+                side = CropBlockSubTex(raw, 7, 6, 2, 10);
+                top = bottom = CropBlockSubTex(raw, 7, 6, 2, 2);
                 return;
             }
             if (id == "redstone_torch" || id == "redstone_wall_torch")
             {
-                top = bottom = side = GetBlockTex("redstone_torch", 235, 65, 55);
+                var raw = GetBlockTex("redstone_torch", 235, 65, 55);
+                side = CropBlockSubTex(raw, 7, 6, 2, 10);
+                top = bottom = CropBlockSubTex(raw, 7, 6, 2, 2);
+                return;
+            }
+            if (id == "grindstone")
+            {
+                side = GetBlockTex("grindstone_side", 136, 136, 140);
+                top = bottom = GetBlockTex("grindstone_round", 150, 150, 154);
+                return;
+            }
+            if (id == "water")
+            {
+                Tex2D raw;
+                if (!blockTexCache.TryGetValue("water_tinted", out raw))
+                {
+                    var wTex = GetBlockTex("water_still", 62, 118, 225);
+                    raw = CloneWithTintAndAlpha(wTex, 0.28f, 0.54f, 0.98f, 175);
+                    blockTexCache["water_tinted"] = raw;
+                }
+                top = bottom = side = raw;
+                return;
+            }
+            if (id == "lava")
+            {
+                top = bottom = side = GetBlockTex("lava_still", 238, 108, 32);
+                return;
+            }
+            if (id == "chest" || id == "trapped_chest")
+            {
+                top = bottom = side = GetBlockTex("oak_planks", 168, 122, 62);
+                return;
+            }
+            if (id == "ender_chest")
+            {
+                top = bottom = side = GetBlockTex("obsidian", 32, 46, 52);
+                return;
+            }
+            if (id == "candle" || id.EndsWith("_candle"))
+            {
+                top = bottom = side = GetBlockTex(id, 235, 222, 190);
+                return;
+            }
+            if (id == "fire")
+            {
+                top = bottom = side = GetBlockTex("fire_0", 255, 145, 35);
+                return;
+            }
+            if (id == "soul_fire")
+            {
+                top = bottom = side = GetBlockTex("soul_fire_0", 75, 220, 240);
                 return;
             }
             if (id == "lever")
@@ -1758,6 +2312,22 @@ namespace DesktopPet.Wpf
             return new Tex2D { Bgra = dst, W = sw, H = sh };
         }
 
+        private string ResolveDerivedTexName(string baseName)
+        {
+            if (baseName.StartsWith("waxed_", StringComparison.Ordinal))
+                baseName = baseName.Substring(6);
+            if (baseName == "purpur") return "purpur_block";
+            if (baseName == "quartz" || baseName == "smooth_quartz") return "quartz_block_top";
+            if (baseName == "sandstone" || baseName == "smooth_sandstone") return "sandstone_top";
+            if (baseName == "red_sandstone" || baseName == "smooth_red_sandstone") return "red_sandstone_top";
+            if (TryBlockFileExists(baseName)) return baseName;
+            if (TryBlockFileExists(baseName + "_planks")) return baseName + "_planks";
+            if (TryBlockFileExists(baseName + "s")) return baseName + "s";
+            if (TryBlockFileExists(baseName + "_block_top")) return baseName + "_block_top";
+            if (TryBlockFileExists(baseName + "_top")) return baseName + "_top";
+            return baseName;
+        }
+
         private bool TryBlockFileExists(string name)
         {
             return !string.IsNullOrEmpty(loadedBlockDir) && File.Exists(Path.Combine(loadedBlockDir, name + ".png"));
@@ -1791,6 +2361,14 @@ namespace DesktopPet.Wpf
             DrawFullTexQuad(new Vec3(-hw, -hh, hd), new Vec3(hw, -hh, hd), new Vec3(hw, -hh, -hd), new Vec3(-hw, -hh, -hd), b.Bottom, sbot, rot, p, camRot, camCenter);
         }
 
+        private float GetCurrentCamDist()
+        {
+            bool isLitematic = SceneEnabled && string.Equals(ScenePreset, "litematic", StringComparison.OrdinalIgnoreCase) && loadedLitematic != null;
+            return isLitematic
+                ? (cachedScene != null ? Math.Max(220f, cachedScene.BoundsRadius * 3.15f) : 220f)
+                : 110f;
+        }
+
         private void DrawFullTexQuad(Vec3 v0, Vec3 v1, Vec3 v2, Vec3 v3, Tex2D tex, float shade, Mat3 rot, Vec3 pivot, Mat3 camRot, Vec3 camCenter)
         {
             if (tex == null) return;
@@ -1798,7 +2376,9 @@ namespace DesktopPet.Wpf
             Vec3 c1 = camRot.Transform((pivot + rot.Transform(v1)) - camCenter);
             Vec3 c2 = camRot.Transform((pivot + rot.Transform(v2)) - camCenter);
             Vec3 c3 = camRot.Transform((pivot + rot.Transform(v3)) - camCenter);
-            if (Vec3.Cross(c1 - c0, c2 - c0).Z >= 0f) return;
+            Vec3 n = Vec3.Cross(c1 - c0, c2 - c0);
+            float camDist = GetCurrentCamDist();
+            if (n.X * (-c0.X) + n.Y * (-c0.Y) + n.Z * (camDist - c0.Z) >= 0f) return;
 
             ProjVert p0 = Project(c0), p1 = Project(c1), p2 = Project(c2), p3 = Project(c3);
             RasterTriangle(p0, p1, p2, 0f, 0f, 1f, 0f, 1f, 1f, tex, 0, 0, tex.W, tex.H, shade);
@@ -1834,7 +2414,9 @@ namespace DesktopPet.Wpf
             Vec3 c1 = camRot.Transform((pivot + boneRot.Transform(v1)) - camCenter);
             Vec3 c2 = camRot.Transform((pivot + boneRot.Transform(v2)) - camCenter);
             Vec3 c3 = camRot.Transform((pivot + boneRot.Transform(v3)) - camCenter);
-            if (Vec3.Cross(c1 - c0, c2 - c0).Z >= 0f) return;
+            Vec3 n = Vec3.Cross(c1 - c0, c2 - c0);
+            float camDist = GetCurrentCamDist();
+            if (n.X * (-c0.X) + n.Y * (-c0.Y) + n.Z * (camDist - c0.Z) >= 0f) return;
 
             ProjVert p0 = Project(c0), p1 = Project(c1), p2 = Project(c2), p3 = Project(c3);
             RasterTriangle(p0, p1, p2, 0f, 0f, 1f, 0f, 1f, 1f, skinTex, u0Px, v0Px, uwPx, vhPx, shade);
@@ -1843,10 +2425,9 @@ namespace DesktopPet.Wpf
 
         private ProjVert Project(Vec3 cp)
         {
-            bool isLitematic = SceneEnabled && string.Equals(ScenePreset, "litematic", StringComparison.OrdinalIgnoreCase) && loadedLitematic != null;
-            // 保持足够远的相机距离，用焦距(FOV)实现滚轮缩放，彻底避免放大时前排方块穿模缺面
-            float camDist = isLitematic ? 220f : 110f;
-            float zoom = Math.Max(0.5f, Math.Min(2.4f, UserZoom));
+            // 保持足够远的相机距离，按投影包围盒半径自适应距离，用焦距(FOV)实现滚轮缩放，彻底避免大建筑被切边或穿模
+            float camDist = GetCurrentCamDist();
+            float zoom = Math.Max(0.35f, Math.Min(2.4f, UserZoom));
             float fov = 1850f * zoom;
             float zc = Math.Max(20f, camDist - cp.Z);
             float invZ = 1f / zc;
@@ -1914,9 +2495,9 @@ namespace DesktopPet.Wpf
                     if (srcA >= 245 || ssBgra[dIdx + 3] == 0)
                     {
                         ssZBuf[idx] = z;
-                        ssBgra[dIdx] = ClampByte(tBgra[sIdx] * shade);
-                        ssBgra[dIdx + 1] = ClampByte(tBgra[sIdx + 1] * shade);
-                        ssBgra[dIdx + 2] = ClampByte(tBgra[sIdx + 2] * shade);
+                        ssBgra[dIdx] = ClampByte(tBgra[sIdx] * shade * curLightB);
+                        ssBgra[dIdx + 1] = ClampByte(tBgra[sIdx + 1] * shade * curLightG);
+                        ssBgra[dIdx + 2] = ClampByte(tBgra[sIdx + 2] * shade * curLightR);
                         ssBgra[dIdx + 3] = srcA;
                     }
                     else
@@ -1924,13 +2505,67 @@ namespace DesktopPet.Wpf
                         // 半透明像素（染色玻璃/冰等）Alpha 混合
                         float a = srcA / 255f;
                         float invA = 1f - a;
-                        ssBgra[dIdx] = ClampByte(tBgra[sIdx] * shade * a + ssBgra[dIdx] * invA);
-                        ssBgra[dIdx + 1] = ClampByte(tBgra[sIdx + 1] * shade * a + ssBgra[dIdx + 1] * invA);
-                        ssBgra[dIdx + 2] = ClampByte(tBgra[sIdx + 2] * shade * a + ssBgra[dIdx + 2] * invA);
+                        ssBgra[dIdx] = ClampByte(tBgra[sIdx] * shade * curLightB * a + ssBgra[dIdx] * invA);
+                        ssBgra[dIdx + 1] = ClampByte(tBgra[sIdx + 1] * shade * curLightG * a + ssBgra[dIdx + 1] * invA);
+                        ssBgra[dIdx + 2] = ClampByte(tBgra[sIdx + 2] * shade * curLightR * a + ssBgra[dIdx + 2] * invA);
                         ssBgra[dIdx + 3] = 255;
                     }
                 }
             }
+        }
+
+        private Tex2D[] GetFireFrames(bool soul)
+        {
+            if (soul && soulFireFrames != null) return soulFireFrames;
+            if (!soul && fireFrames != null) return fireFrames;
+
+            Tex2D[] loaded = null;
+            if (!string.IsNullOrEmpty(loadedBlockDir) && Directory.Exists(loadedBlockDir))
+            {
+                string file = Path.Combine(loadedBlockDir, soul ? "soul_fire_0.png" : "fire_0.png");
+                loaded = LoadAnimatedTextureFrames(file);
+            }
+            if (loaded == null || loaded.Length == 0)
+            {
+                loaded = new[] { soul ? MakeSolidTex(75, 220, 240) : MakeSolidTex(255, 145, 35) };
+            }
+            if (soul) soulFireFrames = loaded;
+            else fireFrames = loaded;
+            return loaded;
+        }
+
+        private static Tex2D[] LoadAnimatedTextureFrames(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+            try
+            {
+                var src = new BitmapImage();
+                src.BeginInit();
+                src.CacheOption = BitmapCacheOption.OnLoad;
+                src.UriSource = new Uri(path, UriKind.Absolute);
+                src.EndInit();
+                src.Freeze();
+
+                var formatted = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+                int w = formatted.PixelWidth, h = formatted.PixelHeight;
+                if (h > w && w >= 8 && (h % w == 0))
+                {
+                    int count = h / w;
+                    var frames = new Tex2D[count];
+                    int stride = w * 4;
+                    for (int i = 0; i < count; i++)
+                    {
+                        byte[] pixels = new byte[w * w * 4];
+                        formatted.CopyPixels(new Int32Rect(0, i * w, w, w), pixels, stride, 0);
+                        frames[i] = new Tex2D { Bgra = pixels, W = w, H = w };
+                    }
+                    return frames;
+                }
+                byte[] single = new byte[w * h * 4];
+                formatted.CopyPixels(new Int32Rect(0, 0, w, h), single, w * 4, 0);
+                return new[] { new Tex2D { Bgra = single, W = w, H = h } };
+            }
+            catch { return null; }
         }
 
         private static Tex2D LoadTextureFile(string path)
@@ -1954,6 +2589,19 @@ namespace DesktopPet.Wpf
                 return new Tex2D { Bgra = pixels, W = w, H = cropH };
             }
             catch { return null; }
+        }
+
+        private static Tex2D CloneWithTintAndAlpha(Tex2D src, float tr, float tg, float tb, byte alpha)
+        {
+            byte[] dst = new byte[src.Bgra.Length];
+            for (int i = 0; i < dst.Length; i += 4)
+            {
+                dst[i] = ClampByte(src.Bgra[i] * tb);
+                dst[i + 1] = ClampByte(src.Bgra[i + 1] * tg);
+                dst[i + 2] = ClampByte(src.Bgra[i + 2] * tr);
+                dst[i + 3] = alpha;
+            }
+            return new Tex2D { Bgra = dst, W = src.W, H = src.H };
         }
 
         private static Tex2D CloneWithTint(Tex2D src, float tr, float tg, float tb)

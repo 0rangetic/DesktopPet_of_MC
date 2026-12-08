@@ -1,16 +1,24 @@
 # DesktopPet 研发交接与更新日志
 
-- **当前正式版本**：`1.10.0.0`（AI 持久化记忆 + 亲密度/心情状态注入）
-- **正式发布文件**：`DesktopPet.exe`（508.5 KB / 2026-12-08 12:39）
-- **最近备份**：`backups\DesktopPet_v1.10.0.0` 发布前已备份 `DesktopPet_v1.9.0.6_20261208_123800.exe`，`backups\` 按约定保留最近两份以内。
+- **当前正式版本**：`1.11.0.0`（桌面 MC 微缩生态箱：昼夜双光源 + JSON 模型解析 + 大建筑自适应与方块/流体/火焰完善）
+- **正式发布文件**：`DesktopPet.exe`（529.5 KB / 2026-12-08 16:18）
+- **最近备份**：`backups\DesktopPet_v1.10.0.0_20261208_161810.exe`（`backups\` 已按约定保留最近两份）。
 - **版本控制**：项目已于 2026-12-06 20:39 初始化为 git 仓库，首个提交 `c33ef96` 为 v1.9.0.5 基线（1170 个文件）。`bin/ obj/ logs/ backups/ *.zip __srctest/` 已忽略。
 - **下一步方向（用户已确认）**：按亲密度给自主动作加门槛——熟悉（≥30）才挥手 `Wave` / 坐下晃腿 `SitSwing`，亲近（≥70）才打盹 `Sleep`。这是补上「熟悉之后没有新东西」的关键一步，也是 v1.8.1.1 里留的那笔账。
 - **待用户实测（本机环境无法替代）**：① 1.9.0.0 右键「展开/收起场景」、多开拖近/右键「去找 TA 玩」→ 走近淡出合并同框 +「分开玩」、以及启动淡入上浮入场动画；② 1.8.2.1 自主动作（`Stretch` / `Think` / `Curious`）是否不再穿模；③ 1.8.1.1 初次见面招呼。
-- **更新时间**：2026-12-08 12:39
+- **更新时间**：2026-12-08 16:18
 
 ---
 
 ## 更新日志
+
+### v1.11.0.0 (2026-12-08) — 桌面 MC 微缩生态箱：昼夜双光源 + 原版 JSON 模型解析 + 大建筑适配
+- 2026-12-08 16:18 antigravity：完成桌面 MC 微缩生态箱系列升级并定版发布（新功能，版本 1.10.0.0 → 1.11.0.0）。
+  - **昼夜双光源与热重载**（[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/MinecraftSkinRenderer.cs)、[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs)、[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetController.cs)、[DesktopPetConfig.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetConfig.cs)）：按屋顶遮挡区分室内/室外、3D BFS 不穿墙体素暖光扩散、Voxel AO 角落阴影；支持 `%LOCALAPPDATA%\DesktopPet\lighting-tune.json` 1 秒热重载及右键「🌤 生态光影」（跟随时间/白天/黄昏/夜晚）。
+  - **原版 `blockstates` + `models/block` JSON 解析器**（[MinecraftBlockModelLoader.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/MinecraftBlockModelLoader.cs)）：支持 `variants`/`multipart`、`parent` 继承与旋转，1×1×1 旋转方块（如熔炉）正确识别为完整立方体。
+  - **大建筑自适应与分流律动**（[LitematicParser.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/LitematicParser.cs)、[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/MinecraftSkinRenderer.cs)、[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs)）：移除 6×6×6 尺寸拦截，按包围盒中心与半径自动适配相机，修复大建筑单人盔甲架旋转偏移；最大边长 `> 6` 的大建筑保持底座静止，小舞台（`≤ 6`）保留音乐弹跳。
+  - **透视剔除与方块/流体/火焰完善**（[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/MinecraftSkinRenderer.cs)、[MinecraftBlockGeometry.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/MinecraftBlockGeometry.cs)）：改用透视视线点积背面剔除；新增 `fire_0`/`soul_fire_0` 16fps 动态火焰帧动画、水/岩浆邻接剔除、熔炉/高炉/烟熏炉朝向正面与 `lit` 切换、蜡烛 UV 裁剪与 `lit` 贴图（蜡烛/炉子不做 BFS 光源）、石英/半砖/楼梯/栅栏变体及箱子回退。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 542208 bytes / `FileVersion=1.11.0.0`；用户实机验证单人木屋及多人樱花石英露台效果通过。
 
 ### v1.10.0.0 (2026-12-08) — AI 持久化记忆 + 关系心情注入
 - 2026-12-08 12:39 antigravity：新增桌宠 AI 跨重启记忆与关系感知（新功能，版本 1.9.0.6 → 1.10.0.0）。

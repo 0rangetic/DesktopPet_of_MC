@@ -61,6 +61,7 @@ namespace DesktopPet
         public string AiPersona { get; set; } = "";
         public bool Visible { get; set; } = true;
         public bool McSceneEnabled { get; set; } = true;
+        public string McLightingMode { get; set; } = "auto";
         public string McScenePreset { get; set; } = "litematic";
         public string McLitematicPath { get; set; } = "";
         public string McBeaconColor { get; set; } = "cyan";
@@ -96,6 +97,7 @@ namespace DesktopPet
         public string UiAccentMode { get; set; } = "album"; // "album" | "system" | "#RRGGBB"
         public bool AutoChorusDance { get; set; } = true;
         public bool McSceneEnabled { get; set; } = true;
+        public string McLightingMode { get; set; } = "auto";
         public string McScenePreset { get; set; } = "litematic";
         public string McBlockTextureDir { get; set; } = "";
         public string McLitematicPath { get; set; } = "";
@@ -462,6 +464,7 @@ namespace DesktopPet
                 cfg.UiAccentMode = ReadString(dict, "UiAccentMode", cfg.UiAccentMode);
                 cfg.AutoChorusDance = ReadBool(dict, "AutoChorusDance", cfg.AutoChorusDance);
                 cfg.McSceneEnabled = ReadBool(dict, "McSceneEnabled", cfg.McSceneEnabled);
+                cfg.McLightingMode = ReadString(dict, "McLightingMode", cfg.McLightingMode);
                 cfg.McScenePreset = ReadString(dict, "McScenePreset", cfg.McScenePreset);
                 cfg.McBlockTextureDir = ReadString(dict, "McBlockTextureDir", cfg.McBlockTextureDir);
                 cfg.McLitematicPath = ReadString(dict, "McLitematicPath", cfg.McLitematicPath);
@@ -524,6 +527,7 @@ namespace DesktopPet
                         { "UiAccentMode", config.UiAccentMode ?? "album" },
                         { "AutoChorusDance", config.AutoChorusDance },
                         { "McSceneEnabled", config.McSceneEnabled },
+                        { "McLightingMode", config.McLightingMode ?? "auto" },
                         { "McScenePreset", config.McScenePreset },
                         { "McBlockTextureDir", config.McBlockTextureDir },
                         { "McLitematicPath", config.McLitematicPath },
