@@ -1,16 +1,23 @@
 # DesktopPet 研发交接与更新日志
 
-- **当前正式版本**：`1.9.0.5`（多人同框禁止关闭场景 + 访客超场景容量限制）
-- **正式发布文件**：`DesktopPet.exe`（502 KB / 2026-12-06 17:31:27）
-- **最近备份**：`backups\DesktopPet_v1.9.0.5_20261206_2040.exe`（2026-12-06 20:40 由 workbuddy 补入）。目录内现为 4 份：v1.5.1.0 / v1.6.0.0 / v1.7.1.0（回滚归档）/ v1.9.0.5。**冻结状态尚未正式解除**——按约定需用户明确说「修好了」才恢复「只留两份」的清理，清理前不要删任何一份。
+- **当前正式版本**：`1.10.0.0`（AI 持久化记忆 + 亲密度/心情状态注入）
+- **正式发布文件**：`DesktopPet.exe`（508.5 KB / 2026-12-08 12:39）
+- **最近备份**：`backups\DesktopPet_v1.10.0.0` 发布前已备份 `DesktopPet_v1.9.0.6_20261208_123800.exe`，`backups\` 按约定保留最近两份以内。
 - **版本控制**：项目已于 2026-12-06 20:39 初始化为 git 仓库，首个提交 `c33ef96` 为 v1.9.0.5 基线（1170 个文件）。`bin/ obj/ logs/ backups/ *.zip __srctest/` 已忽略。
 - **下一步方向（用户已确认）**：按亲密度给自主动作加门槛——熟悉（≥30）才挥手 `Wave` / 坐下晃腿 `SitSwing`，亲近（≥70）才打盹 `Sleep`。这是补上「熟悉之后没有新东西」的关键一步，也是 v1.8.1.1 里留的那笔账。
 - **待用户实测（本机环境无法替代）**：① 1.9.0.0 右键「展开/收起场景」、多开拖近/右键「去找 TA 玩」→ 走近淡出合并同框 +「分开玩」、以及启动淡入上浮入场动画；② 1.8.2.1 自主动作（`Stretch` / `Think` / `Curious`）是否不再穿模；③ 1.8.1.1 初次见面招呼。
-- **更新时间**：2026-12-06 17:31
+- **更新时间**：2026-12-08 12:39
 
 ---
 
 ## 更新日志
+
+### v1.10.0.0 (2026-12-08) — AI 持久化记忆 + 关系心情注入
+- 2026-12-08 12:39 antigravity：新增桌宠 AI 跨重启记忆与关系感知（新功能，版本 1.9.0.6 → 1.10.0.0）。
+  - **持久化短期对话 + 锐评隔离**（[DesktopPetAiService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetAiService.cs)）：对话历史按 `petId` 持久化到 `%LOCALAPPDATA%\DesktopPet\ai-memory.json`，短期窗口扩至 10 轮（20 条）；歌曲锐评只读取记忆、不再把长系统提示词塞入历史，避免挤掉正常聊天上下文；`ClearHistory` 同步清空持久化文件。
+  - **后台长期记忆提炼**（[DesktopPetAiService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetAiService.cs)）：每累计 4 轮新对话异步调用模型将近期对话合并提炼进 `summary`（≤300 字），下次对话自动注入 `[长期记忆]`，不阻塞前台回复。
+  - **亲密度与心情注入**（[PetBondService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/PetBondService.cs)、[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetController.cs)）：新增 `DescribeForAi(petId)`，把相处天数、关系档位（陌生/熟悉/亲近）、心情及对应语气提示注入 `[关系与心情]`。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 520704 bytes / `FileVersion=1.10.0.0`；AI 实机对话与后台摘要生成待用户实机体验。
 
 ### 工程基建与发布准备（2026-12-06 20:40）— 不涨版本号
 > 用户决定「全停新功能」，转入优化 / 打包 / 拍视频收尾。本轮**未改业务代码、未改版本号、未动 backups 清理**。

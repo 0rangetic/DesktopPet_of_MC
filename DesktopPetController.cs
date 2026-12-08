@@ -444,10 +444,11 @@ namespace DesktopPet.Wpf
             string listeningSummary = BuildListeningContextSummary(snap);
             string audioAtmosphere = audioMeter.GetAtmosphereSummary();
             string persona = ResolveAiPersona(petId);
+            string bondContext = bond.DescribeForAi(petId);
 
             ForPetWindow(petId, w => w.SetAiThinking(true));
             ShowBubbleToPet("💭 思考中…", petId);
-            var res = await aiService.ChatAsync(userText.Trim(), persona, pomodoro.GetSnapshot(), listeningSummary, audioAtmosphere);
+            var res = await aiService.ChatAsync(userText.Trim(), persona, pomodoro.GetSnapshot(), listeningSummary, audioAtmosphere, bondContext, petId);
             ForPetWindow(petId, w => w.SetAiThinking(false));
             if (res.Item1)
             {
@@ -469,10 +470,11 @@ namespace DesktopPet.Wpf
             string listeningSummary = BuildListeningContextSummary(snap);
             string audioAtmosphere = audioMeter.GetAtmosphereSummary();
             string persona = ResolveAiPersona(petId);
+            string bondContext = bond.DescribeForAi(petId);
 
             ForPetWindow(petId, w => w.SetAiThinking(true));
             ShowBubbleToPet("🎵 正在听这首歌…", petId);
-            var res = await aiService.CommentCurrentSongAsync(persona, pomodoro.GetSnapshot(), listeningSummary, audioAtmosphere);
+            var res = await aiService.CommentCurrentSongAsync(persona, pomodoro.GetSnapshot(), listeningSummary, audioAtmosphere, bondContext, petId);
             ForPetWindow(petId, w => w.SetAiThinking(false));
             if (res.Item1)
             {

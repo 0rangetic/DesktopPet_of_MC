@@ -116,6 +116,27 @@ namespace DesktopPet.Wpf
             return "相处 " + days + " 天 · " + TierName(state.Bond);
         }
 
+        /// <summary>给 AI 注入的关系与心情描述（包含语气提示）。</summary>
+        internal string DescribeForAi(string petId)
+        {
+            if (!Enabled) return null;
+            var state = Get(petId);
+            int days = Math.Max(1, (int)(DateTime.UtcNow.Date - state.FirstMeetUtc.Date).TotalDays + 1);
+            string tier = TierName(state.Bond);
+            string moodText = state.Mood < 0.35 ? "有点低落"
+                : state.Mood < 0.65 ? "平静"
+                : state.Mood < 0.85 ? "不错"
+                : "很开心";
+            string toneHint = tier == "亲近"
+                ? "非常熟稔亲近，语气自然亲昵，可以像老朋友一样直接吐槽或撒娇"
+                : tier == "熟悉"
+                    ? "已经比较熟了，语气轻松随意，可以偶尔开点小玩笑"
+                    : "刚认识不久，语气自然礼貌带点好奇，不要过于自来熟";
+
+            return "相处 " + days + " 天，关系：" + tier + "，心情：" + moodText
+                + "，聊过 " + state.ChatCount + " 次（" + toneHint + "）";
+        }
+
         internal static string TierName(double bond)
         {
             if (bond >= 70) return "亲近";

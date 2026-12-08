@@ -17,9 +17,28 @@ namespace DesktopPet.Wpf
     {
         public const string DefaultPersona = "你是一个住在用户 Windows 桌面上的二次元音乐桌宠，性格活泼温柔、说话简短灵动（每次回复控制在 1-2 句、45 字以内），喜欢陪用户一起听音乐和专注学习。";
 
-        private readonly object historyLock = new object();
-        private readonly List<Dictionary<string, string>> history = new List<Dictionary<string, string>>();
+        private sealed class PetMemoryData
+        {
+            public string Summary { get; set; } = "";
+            public int TurnsSinceSummary { get; set; }
+            public List<Dictionary<string, string>> History { get; set; } = new List<Dictionary<string, string>>();
+        }
+
+        private const int MaxHistoryMessages = 20; // 10 轮对话
+        private const int SummarizeEveryTurns = 4;
+        private const int MaxSummaryLength = 300;
+
+        private readonly object memoryLock = new object();
+        private readonly Dictionary<string, PetMemoryData> memories =
+            new Dictionary<string, PetMemoryData>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> summarizingPets =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly DesktopPetLyricProvider lyricProvider = new DesktopPetLyricProvider();
+
+        public DesktopPetAiService()
+        {
+            LoadMemories();
+        }
 
         // 锐评切入视角轮换，避免每次同结构导致回复套路化
         private static readonly object commentAngleLock = new object();
@@ -42,6 +61,125 @@ namespace DesktopPet.Wpf
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     @"DesktopPet\ai-config.json");
+            }
+        }
+
+        private static string LocalMemoryPath
+        {
+            get
+            {
+                return Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    @"DesktopPet\ai-memory.json");
+            }
+        }
+
+        private static string NormalizePetId(string petId)
+        {
+            return string.IsNullOrWhiteSpace(petId) ? "default" : petId.Trim();
+        }
+
+        private PetMemoryData GetOrCreateMemoryUnlocked(string petKey)
+        {
+            PetMemoryData mem;
+            if (!memories.TryGetValue(petKey, out mem))
+            {
+                mem = new PetMemoryData();
+                memories[petKey] = mem;
+            }
+            if (mem.History == null) mem.History = new List<Dictionary<string, string>>();
+            if (mem.Summary == null) mem.Summary = "";
+            return mem;
+        }
+
+        private void LoadMemories()
+        {
+            lock (memoryLock)
+            {
+                memories.Clear();
+                try
+                {
+                    if (!File.Exists(LocalMemoryPath)) return;
+                    string json = File.ReadAllText(LocalMemoryPath, Encoding.UTF8);
+                    if (string.IsNullOrWhiteSpace(json)) return;
+                    var root = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;
+                    if (root == null) return;
+                    object petsObj;
+                    if (!root.TryGetValue("pets", out petsObj)) return;
+                    var pets = petsObj as Dictionary<string, object>;
+                    if (pets == null) return;
+
+                    foreach (var kv in pets)
+                    {
+                        var item = kv.Value as Dictionary<string, object>;
+                        if (item == null) continue;
+                        var data = new PetMemoryData
+                        {
+                            Summary = ReadAny(item, "summary"),
+                            TurnsSinceSummary = ReadInt(item, "turnsSinceSummary", 0)
+                        };
+                        object histObj;
+                        if (item.TryGetValue("history", out histObj))
+                        {
+                            var arr = histObj as object[];
+                            if (arr != null)
+                            {
+                                foreach (var elem in arr)
+                                {
+                                    var msgDict = elem as Dictionary<string, object>;
+                                    if (msgDict == null) continue;
+                                    string role = ReadAny(msgDict, "role");
+                                    string content = ReadAny(msgDict, "content");
+                                    if (!string.IsNullOrEmpty(role) && !string.IsNullOrEmpty(content))
+                                    {
+                                        data.History.Add(new Dictionary<string, string>
+                                        {
+                                            { "role", role },
+                                            { "content", content }
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                        while (data.History.Count > MaxHistoryMessages)
+                            data.History.RemoveRange(0, 2);
+                        memories[NormalizePetId(kv.Key)] = data;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    DesktopPetLogger.Warn("AI 记忆", "读取 ai-memory.json 失败，已退回空记忆", ex);
+                    memories.Clear();
+                }
+            }
+        }
+
+        private void SaveMemoriesUnlocked()
+        {
+            try
+            {
+                var pets = new Dictionary<string, object>();
+                foreach (var kv in memories)
+                {
+                    pets[kv.Key] = new Dictionary<string, object>
+                    {
+                        { "summary", kv.Value.Summary ?? "" },
+                        { "turnsSinceSummary", kv.Value.TurnsSinceSummary },
+                        { "history", kv.Value.History ?? new List<Dictionary<string, string>>() }
+                    };
+                }
+                var root = new Dictionary<string, object>
+                {
+                    { "version", 1 },
+                    { "pets", pets }
+                };
+                string dir = Path.GetDirectoryName(LocalMemoryPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(LocalMemoryPath, new JavaScriptSerializer().Serialize(root), new UTF8Encoding(false));
+            }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Warn("AI 记忆", "保存 ai-memory.json 失败", ex);
             }
         }
 
@@ -70,9 +208,16 @@ namespace DesktopPet.Wpf
             catch { }
         }
 
-        public void ClearHistory()
+        public void ClearHistory(string petId = null)
         {
-            lock (historyLock) history.Clear();
+            lock (memoryLock)
+            {
+                if (string.IsNullOrWhiteSpace(petId))
+                    memories.Clear();
+                else
+                    memories.Remove(NormalizePetId(petId));
+                SaveMemoriesUnlocked();
+            }
         }
 
         public Task<Tuple<bool, string>> ChatAsync(
@@ -80,23 +225,27 @@ namespace DesktopPet.Wpf
             string persona,
             PomodoroStateSnapshot pomodoroSnap,
             string listeningSummary = null,
-            string audioAtmosphere = null)
+            string audioAtmosphere = null,
+            string bondContext = null,
+            string petId = null)
         {
-            return Task.Run(() => ChatInternal(userMessage, persona, pomodoroSnap, listeningSummary, audioAtmosphere));
+            return Task.Run(() => ChatInternal(userMessage, persona, pomodoroSnap, listeningSummary, audioAtmosphere, bondContext, petId, true));
         }
 
         public Task<Tuple<bool, string>> CommentCurrentSongAsync(
             string persona,
             PomodoroStateSnapshot pomodoroSnap,
             string listeningSummary = null,
-            string audioAtmosphere = null)
+            string audioAtmosphere = null,
+            string bondContext = null,
+            string petId = null)
         {
             return Task.Run(() =>
             {
                 var snap = NetEaseTransport.GetTrackSnapshot();
                 if (string.IsNullOrEmpty(snap.DisplayName))
                 {
-                    return ChatInternal("我现在还没放歌，用你的性格提醒我放一首好听的歌吧！", persona, pomodoroSnap, listeningSummary, audioAtmosphere);
+                    return ChatInternal("我现在还没放歌，用你的性格提醒我放一首好听的歌吧！", persona, pomodoroSnap, listeningSummary, audioAtmosphere, bondContext, petId, false);
                 }
 
                 string lyricSnippet = lyricProvider.GetCurrentLyricSnippet(snap);
@@ -128,7 +277,7 @@ namespace DesktopPet.Wpf
                 prompt.Append("你是陪我听歌的桌宠，不是点评员。").Append(CommentAngles[angle]);
                 prompt.Append("。像平时聊天那样随口说一句，口语化、带点你自己的小情绪。");
 
-                return ChatInternal(prompt.ToString(), persona, pomodoroSnap, listeningSummary, audioAtmosphere);
+                return ChatInternal(prompt.ToString(), persona, pomodoroSnap, listeningSummary, audioAtmosphere, bondContext, petId, false);
             });
         }
 
@@ -137,7 +286,10 @@ namespace DesktopPet.Wpf
             string persona,
             PomodoroStateSnapshot pomodoroSnap,
             string listeningSummary,
-            string audioAtmosphere)
+            string audioAtmosphere,
+            string bondContext,
+            string petId,
+            bool recordToHistory)
         {
             string apiKey = "";
             string baseUrl = "";
@@ -151,9 +303,29 @@ namespace DesktopPet.Wpf
                     return Tuple.Create(false, cfgErr);
                 }
 
+                string petKey = NormalizePetId(petId);
+                string summarySnapshot;
+                List<Dictionary<string, string>> historySnapshot;
+                lock (memoryLock)
+                {
+                    var mem = GetOrCreateMemoryUnlocked(petKey);
+                    summarySnapshot = mem.Summary;
+                    historySnapshot = new List<Dictionary<string, string>>(mem.History.Count);
+                    foreach (var item in mem.History)
+                        historySnapshot.Add(new Dictionary<string, string>(item));
+                }
+
                 var track = NetEaseTransport.GetTrackSnapshot();
                 var ctx = new StringBuilder();
                 ctx.Append(string.IsNullOrWhiteSpace(persona) ? DefaultPersona : persona.Trim());
+                if (!string.IsNullOrWhiteSpace(bondContext))
+                {
+                    ctx.Append("\n[关系与心情] ").Append(bondContext.Trim());
+                }
+                if (!string.IsNullOrWhiteSpace(summarySnapshot))
+                {
+                    ctx.Append("\n[长期记忆] 关于用户和你们之前的共同记忆：").Append(summarySnapshot.Trim());
+                }
                 ctx.Append("\n[当前状态] 时间：");
                 ctx.Append(DateTime.Now.ToString("HH:mm"));
                 if (!string.IsNullOrEmpty(track.DisplayName))
@@ -182,57 +354,40 @@ namespace DesktopPet.Wpf
                 {
                     new Dictionary<string, string> { { "role", "system" }, { "content", ctx.ToString() } }
                 };
-
-                lock (historyLock)
-                {
-                    foreach (var item in history) messages.Add(item);
-                }
+                messages.AddRange(historySnapshot);
                 messages.Add(new Dictionary<string, string> { { "role", "user" }, { "content", userMessage } });
 
-                var payload = new Dictionary<string, object>
-                {
-                    { "model", model },
-                    { "messages", messages },
-                    { "temperature", 1.1 },
-                    { "top_p", 0.92 },
-                    { "presence_penalty", 0.4 },
-                    { "max_tokens", 4096 }
-                };
-
-                var serializer = new JavaScriptSerializer();
-                string bodyJson = serializer.Serialize(payload);
-                string endpoint = baseUrl.TrimEnd('/') + "/chat/completions";
-
-                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-                var req = (HttpWebRequest)WebRequest.Create(endpoint);
-                req.Method = "POST";
-                req.ContentType = "application/json; charset=utf-8";
-                req.Timeout = 60000;
-                req.ReadWriteTimeout = 60000;
-                if (!string.IsNullOrEmpty(apiKey))
-                    req.Headers["Authorization"] = "Bearer " + apiKey;
-
-                byte[] bodyBytes = Encoding.UTF8.GetBytes(bodyJson);
-                req.ContentLength = bodyBytes.Length;
-                using (var reqStream = req.GetRequestStream())
-                    reqStream.Write(bodyBytes, 0, bodyBytes.Length);
-
-                string respText;
-                using (var resp = (HttpWebResponse)req.GetResponse())
-                using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
-                    respText = sr.ReadToEnd();
-
-                var root = serializer.DeserializeObject(respText) as Dictionary<string, object>;
-                string reply = ExtractReply(root);
+                string reply = SendChatCompletion(baseUrl, model, apiKey, messages, 1.1, 4096);
                 if (string.IsNullOrWhiteSpace(reply))
                     return Tuple.Create(false, "AI 接口返回内容为空。");
 
                 reply = reply.Trim();
-                lock (historyLock)
+                if (recordToHistory)
                 {
-                    history.Add(new Dictionary<string, string> { { "role", "user" }, { "content", userMessage } });
-                    history.Add(new Dictionary<string, string> { { "role", "assistant" }, { "content", reply } });
-                    while (history.Count > 12) history.RemoveRange(0, 2);
+                    bool shouldSummarize = false;
+                    lock (memoryLock)
+                    {
+                        var mem = GetOrCreateMemoryUnlocked(petKey);
+                        mem.History.Add(new Dictionary<string, string> { { "role", "user" }, { "content", userMessage } });
+                        mem.History.Add(new Dictionary<string, string> { { "role", "assistant" }, { "content", reply } });
+                        while (mem.History.Count > MaxHistoryMessages) mem.History.RemoveRange(0, 2);
+                        mem.TurnsSinceSummary++;
+                        SaveMemoriesUnlocked();
+
+                        if (mem.TurnsSinceSummary >= SummarizeEveryTurns && !summarizingPets.Contains(petKey))
+                        {
+                            summarizingPets.Add(petKey);
+                            shouldSummarize = true;
+                        }
+                    }
+
+                    if (shouldSummarize)
+                    {
+                        string capturedUrl = baseUrl;
+                        string capturedModel = model;
+                        string capturedKey = apiKey;
+                        Task.Run(() => UpdateLongTermMemoryBackground(petKey, capturedUrl, capturedModel, capturedKey));
+                    }
                 }
 
                 return Tuple.Create(true, reply);
@@ -262,6 +417,113 @@ namespace DesktopPet.Wpf
             {
                 DesktopPetLogger.Error("AI 请求", "AI 对话异常（接口=" + baseUrl + "；模型=" + model + "）", ex);
                 return Tuple.Create(false, "AI 对话异常：" + ex.Message);
+            }
+        }
+
+        private static string SendChatCompletion(
+            string baseUrl,
+            string model,
+            string apiKey,
+            List<Dictionary<string, string>> messages,
+            double temperature,
+            int maxTokens)
+        {
+            var payload = new Dictionary<string, object>
+            {
+                { "model", model },
+                { "messages", messages },
+                { "temperature", temperature },
+                { "top_p", 0.92 },
+                { "presence_penalty", 0.4 },
+                { "max_tokens", maxTokens }
+            };
+
+            var serializer = new JavaScriptSerializer();
+            string bodyJson = serializer.Serialize(payload);
+            string endpoint = baseUrl.TrimEnd('/') + "/chat/completions";
+
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            var req = (HttpWebRequest)WebRequest.Create(endpoint);
+            req.Method = "POST";
+            req.ContentType = "application/json; charset=utf-8";
+            req.Timeout = 60000;
+            req.ReadWriteTimeout = 60000;
+            if (!string.IsNullOrEmpty(apiKey))
+                req.Headers["Authorization"] = "Bearer " + apiKey;
+
+            byte[] bodyBytes = Encoding.UTF8.GetBytes(bodyJson);
+            req.ContentLength = bodyBytes.Length;
+            using (var reqStream = req.GetRequestStream())
+                reqStream.Write(bodyBytes, 0, bodyBytes.Length);
+
+            string respText;
+            using (var resp = (HttpWebResponse)req.GetResponse())
+            using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                respText = sr.ReadToEnd();
+
+            var root = serializer.DeserializeObject(respText) as Dictionary<string, object>;
+            return ExtractReply(root);
+        }
+
+        private void UpdateLongTermMemoryBackground(string petKey, string baseUrl, string model, string apiKey)
+        {
+            try
+            {
+                string oldSummary;
+                List<Dictionary<string, string>> recentHistory;
+                lock (memoryLock)
+                {
+                    var mem = GetOrCreateMemoryUnlocked(petKey);
+                    oldSummary = mem.Summary ?? "";
+                    recentHistory = new List<Dictionary<string, string>>(mem.History.Count);
+                    foreach (var item in mem.History)
+                        recentHistory.Add(new Dictionary<string, string>(item));
+                }
+
+                if (recentHistory.Count == 0) return;
+
+                var sb = new StringBuilder();
+                if (!string.IsNullOrWhiteSpace(oldSummary))
+                    sb.Append("【已有长期记忆】\n").Append(oldSummary).Append("\n\n");
+                sb.Append("【近期对话记录】\n");
+                foreach (var item in recentHistory)
+                {
+                    string role = item.ContainsKey("role") && item["role"] == "assistant" ? "桌宠" : "用户";
+                    string content = item.ContainsKey("content") ? item["content"] : "";
+                    sb.Append(role).Append("：").Append(content).Append("\n");
+                }
+                sb.Append("\n请把上述信息提炼合并成一份简洁的长期记忆（300字以内），只保留对日后陪伴有价值的事实：用户的称呼/性格/习惯、最近在忙的事、喜欢的音乐风格、聊过的梗或约定。去掉寒暄废话，用简短陈述句直接输出，不要加标题或客套。");
+
+                var messages = new List<Dictionary<string, string>>
+                {
+                    new Dictionary<string, string> { { "role", "system" }, { "content", "你是记忆整理助手，只输出精炼后的客观记忆摘要。" } },
+                    new Dictionary<string, string> { { "role", "user" }, { "content", sb.ToString() } }
+                };
+
+                string newSummary = SendChatCompletion(baseUrl, model, apiKey, messages, 0.3, 600);
+                if (string.IsNullOrWhiteSpace(newSummary)) return;
+                newSummary = newSummary.Trim();
+                if (newSummary.Length > MaxSummaryLength)
+                    newSummary = newSummary.Substring(0, MaxSummaryLength);
+
+                lock (memoryLock)
+                {
+                    var mem = GetOrCreateMemoryUnlocked(petKey);
+                    mem.Summary = newSummary;
+                    mem.TurnsSinceSummary = 0;
+                    SaveMemoriesUnlocked();
+                }
+            }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Warn("AI 记忆", "后台提炼长期记忆失败：" + ex.Message);
+            }
+            finally
+            {
+                lock (memoryLock)
+                {
+                    summarizingPets.Remove(petKey);
+                }
             }
         }
 
@@ -400,6 +662,13 @@ namespace DesktopPet.Wpf
             {
                 return "读取 AI 配置失败：" + ex.Message;
             }
+        }
+
+        private static int ReadInt(Dictionary<string, object> dict, string key, int fallback)
+        {
+            object value;
+            if (!dict.TryGetValue(key, out value) || value == null) return fallback;
+            try { return Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture); } catch { return fallback; }
         }
 
         private static string ReadAny(Dictionary<string, object> dict, params string[] keys)
