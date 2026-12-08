@@ -2,10 +2,6 @@
 
 **把你的 Minecraft 微缩小屋和角色搬上 Windows 桌面——会随时间日出日落、入夜亮灯、听歌律动的 3D 生态箱桌宠。**
 
-<p align="center">
-  <img src="screenshots/hero-sakura-balcony.jpg" alt="DesktopPet of MC 多人樱花露台实机效果" width="760" />
-</p>
-
 ---
 
 ## 核心特色
