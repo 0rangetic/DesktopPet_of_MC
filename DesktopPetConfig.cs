@@ -56,9 +56,14 @@ namespace DesktopPet
         public string Id { get; set; } = "";
         public string Name { get; set; } = "";
         public string SkinPath { get; set; } = "";
+        public int BedrockTextureIndex { get; set; }
         public double Left { get; set; } = double.NaN;
         public double Top { get; set; } = double.NaN;
         public string AiPersona { get; set; } = "";
+        /// <summary>绑定女仆自动生成人设前的原人设；解除绑定时还原，手改人设后清空。</summary>
+        public string AiPersonaBeforeMaid { get; set; } = "";
+        /// <summary>当前 AiPersona 是否由女仆自动生成。用户在设置页手改或点预设后置 false，解除绑定时不再还原。</summary>
+        public bool AiPersonaFromMaid { get; set; }
         public bool Visible { get; set; } = true;
         public bool McSceneEnabled { get; set; } = true;
         public string McLightingMode { get; set; } = "auto";
@@ -67,6 +72,9 @@ namespace DesktopPet
         public string McBeaconColor { get; set; } = "cyan";
         public string McRedstoneLampMode { get; set; } = "wave";
         public string PoseOverride { get; set; } = "follow";
+        public string McSavePath { get; set; } = "";
+        public string McMaidUuid { get; set; } = "";
+        public string McMaidName { get; set; } = "";
         public List<MultiPetSlotConfig> MultiPetSlots { get; set; } = new List<MultiPetSlotConfig>();
 
         public PetProfile Clone()
@@ -81,7 +89,9 @@ namespace DesktopPet
     {
         public bool Enabled { get; set; }
         public string SkinPath { get; set; } = "";
+        public int BedrockTextureIndex { get; set; }
         public double SizePx { get; set; } = 190;
+        public int RenderResolution { get; set; } = 2048;
         public double Opacity { get; set; } = 0.98;
         public double Left { get; set; } = double.NaN;
         public double Top { get; set; } = double.NaN;
@@ -89,6 +99,9 @@ namespace DesktopPet
         public bool HideOnFullscreen { get; set; } = true;
         /// <summary>开机自启动（写 HKCU Run 项，启动时延迟 10 秒显形且不抢焦点）。默认关闭，不替用户决定。</summary>
         public bool AutoStart { get; set; }
+        /// <summary>隐藏/恢复全部桌宠的全局热键：修饰键位（Alt=1 Ctrl=2 Shift=4 Win=8）+ 虚拟键码。默认 Ctrl+Alt+P。</summary>
+        public int HotkeyMods { get; set; } = 0x0003;
+        public int HotkeyKey { get; set; } = 0x50;
         /// <summary>关系系统总开关。关掉后摸头反应与台词回到无状态时的样子。</summary>
         public bool StateEnabled { get; set; } = true;
         public bool AudioReactive { get; set; } = true;
@@ -149,8 +162,11 @@ namespace DesktopPet
         internal void Normalize()
         {
             SkinPath = DesktopPetStore.SanitizeMinecraftSkinPath(SkinPath);
+            BedrockTextureIndex = Math.Max(0, BedrockTextureIndex);
             if (double.IsNaN(SizePx) || double.IsInfinity(SizePx)) SizePx = 190;
-            SizePx = Math.Max(110, Math.Min(480, SizePx));
+            SizePx = Math.Max(110, Math.Min(1000, SizePx));
+            if (RenderResolution != 1024 && RenderResolution != 1536 && RenderResolution != 2048)
+                RenderResolution = 2048;
             if (double.IsNaN(Opacity) || double.IsInfinity(Opacity)) Opacity = 0.98;
             Opacity = Math.Max(0.25, Math.Min(1.0, Opacity));
             if (double.IsNaN(AudioSensitivity) || double.IsInfinity(AudioSensitivity)) AudioSensitivity = 1.25;
@@ -303,9 +319,12 @@ namespace DesktopPet
                     Id = pid,
                     Name = name,
                     SkinPath = DesktopPetStore.SanitizeMinecraftSkinPath(pet.SkinPath),
+                    BedrockTextureIndex = Math.Max(0, pet.BedrockTextureIndex),
                     Left = double.IsInfinity(pet.Left) ? double.NaN : pet.Left,
                     Top = double.IsInfinity(pet.Top) ? double.NaN : pet.Top,
                     AiPersona = pet.AiPersona ?? "",
+                    AiPersonaBeforeMaid = pet.AiPersonaBeforeMaid ?? "",
+                    AiPersonaFromMaid = pet.AiPersonaFromMaid,
                     Visible = pet.Visible,
                     McSceneEnabled = pet.McSceneEnabled,
                     McScenePreset = string.IsNullOrWhiteSpace(pet.McScenePreset) ? "litematic" : pet.McScenePreset,
@@ -313,6 +332,9 @@ namespace DesktopPet
                     McBeaconColor = string.IsNullOrWhiteSpace(pet.McBeaconColor) ? "cyan" : pet.McBeaconColor,
                     McRedstoneLampMode = string.IsNullOrWhiteSpace(pet.McRedstoneLampMode) ? "wave" : pet.McRedstoneLampMode,
                     PoseOverride = string.IsNullOrWhiteSpace(pet.PoseOverride) ? "follow" : pet.PoseOverride,
+                    McSavePath = (pet.McSavePath ?? "").Trim(),
+                    McMaidUuid = (pet.McMaidUuid ?? "").Trim(),
+                    McMaidName = (pet.McMaidName ?? "").Trim(),
                     MultiPetSlots = NormalizeMultiPetSlots(pet.MultiPetSlots)
                 });
             }
@@ -323,6 +345,7 @@ namespace DesktopPet
                     Id = "pet_default",
                     Name = "桌宠 1",
                     SkinPath = SkinPath,
+                    BedrockTextureIndex = BedrockTextureIndex,
                     Left = Left,
                     Top = Top,
                     AiPersona = AiPersona ?? "",
@@ -450,13 +473,17 @@ namespace DesktopPet
                 var cfg = new DesktopPetConfig();
                 cfg.Enabled = ReadBool(dict, "Enabled", cfg.Enabled);
                 cfg.SkinPath = ReadString(dict, "SkinPath", cfg.SkinPath);
+                cfg.BedrockTextureIndex = ReadInt(dict, "BedrockTextureIndex", cfg.BedrockTextureIndex);
                 cfg.SizePx = ReadDouble(dict, "SizePx", cfg.SizePx);
+                cfg.RenderResolution = ReadInt(dict, "RenderResolution", cfg.RenderResolution);
                 cfg.Opacity = ReadDouble(dict, "Opacity", cfg.Opacity);
                 cfg.Left = ReadNullableDouble(dict, "Left");
                 cfg.Top = ReadNullableDouble(dict, "Top");
                 cfg.ClickThrough = ReadBool(dict, "ClickThrough", cfg.ClickThrough);
                 cfg.HideOnFullscreen = ReadBool(dict, "HideOnFullscreen", cfg.HideOnFullscreen);
                 cfg.AutoStart = ReadBool(dict, "AutoStart", cfg.AutoStart);
+            cfg.HotkeyMods = ReadInt(dict, "HotkeyMods", cfg.HotkeyMods);
+            cfg.HotkeyKey = ReadInt(dict, "HotkeyKey", cfg.HotkeyKey);
                 cfg.StateEnabled = ReadBool(dict, "StateEnabled", cfg.StateEnabled);
                 cfg.AudioReactive = ReadBool(dict, "AudioReactive", cfg.AudioReactive);
                 cfg.AudioSensitivity = ReadDouble(dict, "AudioSensitivity", cfg.AudioSensitivity);
@@ -513,13 +540,17 @@ namespace DesktopPet
                     {
                         { "Enabled", config.Enabled },
                         { "SkinPath", config.SkinPath },
+                        { "BedrockTextureIndex", config.BedrockTextureIndex },
                         { "SizePx", Math.Round(config.SizePx, 1) },
+                        { "RenderResolution", config.RenderResolution },
                         { "Opacity", Math.Round(config.Opacity, 3) },
                         { "Left", double.IsNaN(config.Left) || double.IsInfinity(config.Left) ? (object)null : Math.Round(config.Left, 1) },
                         { "Top", double.IsNaN(config.Top) || double.IsInfinity(config.Top) ? (object)null : Math.Round(config.Top, 1) },
                         { "ClickThrough", config.ClickThrough },
                         { "HideOnFullscreen", config.HideOnFullscreen },
                         { "AutoStart", config.AutoStart },
+                { "HotkeyMods", config.HotkeyMods },
+                { "HotkeyKey", config.HotkeyKey },
                         { "StateEnabled", config.StateEnabled },
                         { "AudioReactive", config.AudioReactive },
                         { "AudioSensitivity", Math.Round(config.AudioSensitivity, 2) },
@@ -556,9 +587,12 @@ namespace DesktopPet
                                 { "Id", p.Id ?? "" },
                                 { "Name", p.Name ?? "" },
                                 { "SkinPath", p.SkinPath ?? "" },
+                                { "BedrockTextureIndex", p.BedrockTextureIndex },
                                 { "Left", double.IsNaN(p.Left) || double.IsInfinity(p.Left) ? (object)null : Math.Round(p.Left, 1) },
                                 { "Top", double.IsNaN(p.Top) || double.IsInfinity(p.Top) ? (object)null : Math.Round(p.Top, 1) },
                                 { "AiPersona", p.AiPersona ?? "" },
+                                { "AiPersonaBeforeMaid", p.AiPersonaBeforeMaid ?? "" },
+                                { "AiPersonaFromMaid", p.AiPersonaFromMaid },
                                 { "Visible", p.Visible },
                                 { "McSceneEnabled", p.McSceneEnabled },
                                 { "McScenePreset", p.McScenePreset ?? "litematic" },
@@ -566,6 +600,9 @@ namespace DesktopPet
                                 { "McBeaconColor", p.McBeaconColor ?? "cyan" },
                                 { "McRedstoneLampMode", p.McRedstoneLampMode ?? "wave" },
                                 { "PoseOverride", p.PoseOverride ?? "follow" },
+                                { "McSavePath", p.McSavePath ?? "" },
+                                { "McMaidUuid", p.McMaidUuid ?? "" },
+                                { "McMaidName", p.McMaidName ?? "" },
                                 { "MultiPetSlots", (p.MultiPetSlots ?? new List<MultiPetSlotConfig>()).Select(s => new Dictionary<string, object>
                                     {
                                         { "SlotKey", s.SlotKey ?? "" },
@@ -652,6 +689,11 @@ namespace DesktopPet
         {
             if (string.IsNullOrWhiteSpace(path)) return false;
             string trimmed = path.Trim();
+            if (trimmed.EndsWith(".bbmodel", StringComparison.OrdinalIgnoreCase))
+            {
+                try { return File.Exists(trimmed) && new FileInfo(trimmed).Length > 16; }
+                catch { return false; }
+            }
             if (!trimmed.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return false;
             if (!File.Exists(trimmed)) return false;
 
@@ -803,9 +845,12 @@ namespace DesktopPet
                     Id = pid,
                     Name = ReadString(d, "Name", ""),
                     SkinPath = ReadString(d, "SkinPath", ""),
+                    BedrockTextureIndex = ReadInt(d, "BedrockTextureIndex", 0),
                     Left = ReadDouble(d, "Left", double.NaN),
                     Top = ReadDouble(d, "Top", double.NaN),
                     AiPersona = ReadString(d, "AiPersona", ""),
+                    AiPersonaBeforeMaid = ReadString(d, "AiPersonaBeforeMaid", ""),
+                    AiPersonaFromMaid = ReadBool(d, "AiPersonaFromMaid", false),
                     Visible = ReadBool(d, "Visible", true),
                     McSceneEnabled = ReadBool(d, "McSceneEnabled", true),
                     McScenePreset = ReadString(d, "McScenePreset", "litematic"),
@@ -813,6 +858,9 @@ namespace DesktopPet
                     McBeaconColor = ReadString(d, "McBeaconColor", "cyan"),
                     McRedstoneLampMode = ReadString(d, "McRedstoneLampMode", "wave"),
                     PoseOverride = ReadString(d, "PoseOverride", "follow"),
+                    McSavePath = ReadString(d, "McSavePath", ""),
+                    McMaidUuid = ReadString(d, "McMaidUuid", ""),
+                    McMaidName = ReadString(d, "McMaidName", ""),
                     MultiPetSlots = ReadMultiPetSlots(d, "MultiPetSlots")
                 });
             }

@@ -274,7 +274,8 @@ namespace DesktopPet.Wpf
                     prompt.Append("；音频粗略参考（可能不准）：").Append(audioAtmosphere);
                 }
                 prompt.Append("）\n");
-                prompt.Append("你是陪我听歌的桌宠，不是点评员。").Append(CommentAngles[angle]);
+                // 身份交给 system 里的人设（绑定女仆时是女仆角色），这里只管这一轮怎么接话
+                prompt.Append("这一轮只接一句闲聊，别写乐评、别打分。").Append(CommentAngles[angle]);
                 prompt.Append("。像平时聊天那样随口说一句，口语化、带点你自己的小情绪。");
 
                 return ChatInternal(prompt.ToString(), persona, pomodoroSnap, listeningSummary, audioAtmosphere, bondContext, petId, false);

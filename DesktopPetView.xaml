@@ -626,6 +626,8 @@
                                     <Button Content="解除绑定" Padding="10,5" Margin="0,0,12,0" Click="OnUnbindMcMaidClick" />
                                     <CheckBox x:Name="McSyncSkinOnBindCheck" Content="绑定时同步皮肤" IsChecked="True" VerticalAlignment="Center"
                                               ToolTip="选中女仆时自动匹配本地 .bbmodel / .png 或 MC 自定义模型包并切换当前桌宠皮肤" />
+                                    <CheckBox x:Name="McSyncPersonaOnBindCheck" Content="绑定时同步人设" IsChecked="True" VerticalAlignment="Center" Margin="12,0,0,0"
+                                              ToolTip="选中女仆时按她的角色自动生成 AI 人设；解除绑定会还原原人设，手动改过人设则不再还原" />
                                 </WrapPanel>
 
                                 <TextBlock x:Name="McSyncStatusText" Margin="0,10,0,0" FontSize="12" TextWrapping="Wrap"

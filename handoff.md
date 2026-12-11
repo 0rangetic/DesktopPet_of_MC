@@ -1,16 +1,26 @@
 ﻿# DesktopPet 研发交接与更新日志
 
-- **当前正式版本**：`1.24.2.0`（界面层旧名清零：日志窗口标题与桌宠皮肤引导提示同步改名；此前 1.24.1.0：设置页标题改版身份前置）
-- **正式发布文件**：`DesktopPet.exe`（634.0 KB / 649216 bytes / 2026-12-11 14:52）
-- **最近备份**：`backups\DesktopPet_v1.24.1.0_20261211_144954.exe`、`backups\DesktopPet_v1.24.0.0_20261211_144404.exe`。
+- **当前正式版本**：`1.25.0.0`（绑定女仆自动生成人设 + 锐评提示词瘦身；此前 1.24.2.0：界面层旧名清零）
+- **正式发布文件**：`DesktopPet.exe`（637.0 KB / 652288 bytes / 2026-12-11 15:03）
+- **最近备份**：`backups\DesktopPet_v1.24.2.0_20261211_150232.exe`、`backups\DesktopPet_v1.24.1.0_20261211_144954.exe`。
 - **版本控制**：项目已于 2026-12-06 20:39 初始化为 git 仓库，首个提交 `c33ef96` 为 v1.9.0.5 基线（1170 个文件）。`bin/ obj/ logs/ backups/ *.zip __srctest/` 已忽略。
 - **下一步方向**：实机测试 MC 1.20.1 车万女仆双向同步、次元零食箱（GUI 手动 + 红石上升沿 + 漏斗）与桌面投喂链路；后续规划：轻量联机串门。
 - **待用户实测（本机环境无法替代）**：① v1.18.0.0 启动 MC 1.20.1 验证 `desktoppet-bridge-1.0.0.jar` 实时同步、`次元零食箱` 红石脉冲/漏斗转换与右键「🍱 投喂零食」；② v1.15.0.3 YSM 去做客同框保持模型、PNG ↔ YSM 单人动作同步及膝盖弯曲观感；③ v1.15.0.0 YSM 专属动作轮盘与并行眨眼/摇尾巴效果；④ v1.14.0.0 设置页导入 `.bbmodel` 与右键「🎨 切换模型贴图」。
-- **更新时间**：2026-12-11 14:52
+- **更新时间**：2026-12-11 15:04
 
 ---
 
 ## 更新日志
+
+### v1.25.0.0 (2026-12-11) — 绑定女仆自动生成人设 + 锐评提示词瘦身
+- 2026-12-11 15:04 workbuddy：绑定 MC 女仆时按角色自动生成 AI 人设，并给锐评提示词瘦身（新功能，版本 1.24.2.0 → 1.25.0.0）。按用户要求先改人设、再动提示词，两条一起发布。
+  - **背景**：绑定车万女仆后，AI 侧只拿到一串数值状态（`McMaidSyncService.DescribeForAi`：在线/休假、女仆名、好感度、饱食度、血量、工作），没有任何角色设定，说的还是「番茄钟学习监督桌宠」，人设与女仆割裂。
+  - **角色识别与人设生成**（[McMaidSyncService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/McMaidSyncService.cs)）：新增 `CharacterTraits`（10 个车万角色性格速写：灵梦 / 魔理沙 / 咲夜 / 蕾米莉亚 / 芙兰 / 恋恋 / 早苗 / 妖梦 / 幽幽子 / 琪露诺）与 `TryBuildPersonaForMaid`，沿用 `ModelAliases` 从 `YsmModelId` / `ModelId` / 名称识别角色；识别不到（例如 winefox 酒狐）退回按女仆名生成的通用人设，不硬编性格。
+  - **绑定 / 解绑 / 手改三态**（[DesktopPetConfig.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetConfig.cs)、[DesktopPetView.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml.cs)）：`PetProfile` 新增 `AiPersonaBeforeMaid` / `AiPersonaFromMaid`，Normalize、序列化、读取三处同步补齐（漏一处就会在每次读配置时被清空）。绑定时只有「当前人设不是女仆生成的」才记一次备份，换绑别的女仆不会覆盖原人设；解除绑定还原备份；点预设或手改人设则清标记，解除绑定不再还原。`OnAiPersonaLostFocus` 改为「内容没变就不动」，避免只是点一下别处就把自动生成标记洗掉。
+  - **设置页**（[DesktopPetView.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml)）：「绑定女仆」行新增默认勾选的「绑定时同步人设」复选框，绑定结果与皮肤同步结果一起显示在 MC 状态栏。
+  - **锐评提示词瘦身**（[DesktopPetAiService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetAiService.cs)）：`CommentCurrentSongAsync` 去掉身份句「你是陪我听歌的桌宠，不是点评员」，改为「这一轮只接一句闲聊，别写乐评、别打分」；v1.5.0.0 调出来的视角轮换与口语化语气原样保留。身份统一交给 system 人设（绑定后即女仆角色），避免 prompt 与人设打架。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误；根目录 `DesktopPet.exe` 652288 bytes / `FileVersion=1.25.0.0`，根目录仅一个正式 exe；`backups\` 已清理至最近两份（v1.24.2.0 / v1.24.1.0）。
+  - **待用户实机确认**：① 已有绑定不会自动回填人设（避免静默覆盖手写人设），需要在「绑定女仆」下拉框重新选一次才会套用；② 角色识别是否命中实际女仆模型，未命中会在状态栏提示「未识别到具体车万角色」；③ 瘦身后的锐评是否仍保持「不写乐评」的闲聊感。
 
 ### v1.24.1.0 (2026-12-11) — 设置页标题改版（身份前置）
 - 2026-12-11 14:46 workbuddy：设置页三处标题文案改版（文案调整，版本 1.24.0.0 → 1.24.1.0）。命名方案与改动范围均由用户选定：**方案 A**（身份前置 + 功能补充）、**只改界面不动品牌层**。

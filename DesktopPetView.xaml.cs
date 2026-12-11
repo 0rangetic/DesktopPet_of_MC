@@ -713,13 +713,27 @@ namespace DesktopPet.Wpf
             string prompt = btn != null ? Convert.ToString(btn.Tag) : "";
             if (string.IsNullOrWhiteSpace(prompt)) return;
             AiPersonaBox.Text = prompt;
-            CommitPetConfig((cfg, pet) => pet.AiPersona = prompt);
+            CommitPetConfig((cfg, pet) =>
+            {
+                pet.AiPersona = prompt;
+                // 用户主动换人设：不再算女仆自动生成，解除绑定时也不还原
+                pet.AiPersonaFromMaid = false;
+                pet.AiPersonaBeforeMaid = "";
+            });
         }
 
         private void OnAiPersonaLostFocus(object sender, RoutedEventArgs e)
         {
             if (syncingUi || !IsInitialized || controller == null) return;
-            CommitPetConfig((cfg, pet) => pet.AiPersona = (AiPersonaBox.Text ?? "").Trim());
+            string text = (AiPersonaBox.Text ?? "").Trim();
+            CommitPetConfig((cfg, pet) =>
+            {
+                // 失焦不代表改过：内容没变就别动，否则只是点一下别处就会把「女仆自动生成」标记洗掉
+                if (string.Equals((pet.AiPersona ?? "").Trim(), text, StringComparison.Ordinal)) return;
+                pet.AiPersona = text;
+                pet.AiPersonaFromMaid = false;
+                pet.AiPersonaBeforeMaid = "";
+            });
         }
 
         private void OnSaveAiConfigClick(object sender, RoutedEventArgs e)
@@ -1630,6 +1644,13 @@ namespace DesktopPet.Wpf
                 McMaidSyncService.TryResolveSkinForMaid(maid, savePath, controller.Config, out matchedSkin, out matchedTexIdx, out skinNote);
             }
 
+            string matchedPersona = null;
+            string personaNote = "";
+            if (McSyncPersonaOnBindCheck != null && McSyncPersonaOnBindCheck.IsChecked == true)
+            {
+                McMaidSyncService.TryBuildPersonaForMaid(maid, out matchedPersona, out personaNote);
+            }
+
             CommitPetConfig((cfg, pet) =>
             {
                 pet.McSavePath = savePath;
@@ -1645,15 +1666,23 @@ namespace DesktopPet.Wpf
                         cfg.BedrockTextureIndex = matchedTexIdx;
                     }
                 }
+                if (!string.IsNullOrWhiteSpace(matchedPersona))
+                {
+                    // 只在「当前人设不是女仆生成的」时记一次备份，换绑别的女仆不会把原人设覆盖掉
+                    if (!pet.AiPersonaFromMaid) pet.AiPersonaBeforeMaid = pet.AiPersona ?? "";
+                    pet.AiPersona = matchedPersona;
+                    pet.AiPersonaFromMaid = true;
+                }
             });
             controller.Bond.SyncFromMcFavorability(GetSelectedPet(controller.Config).Id, maid.Favorability);
             syncingUi = true;
             try
             {
                 SyncFromConfig(controller.Config);
-                if (!string.IsNullOrWhiteSpace(skinNote) && McSyncStatusText != null)
+                string bindNote = string.Join("\n", new[] { skinNote, personaNote }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                if (!string.IsNullOrWhiteSpace(bindNote) && McSyncStatusText != null)
                 {
-                    McSyncStatusText.Text = McSyncStatusText.Text + "\n" + skinNote;
+                    McSyncStatusText.Text = McSyncStatusText.Text + "\n" + bindNote;
                 }
             }
             finally
@@ -1669,6 +1698,13 @@ namespace DesktopPet.Wpf
             {
                 pet.McMaidUuid = "";
                 pet.McMaidName = "";
+                // 人设若是女仆自动生成的，解除绑定时还原成绑定前的那个
+                if (pet.AiPersonaFromMaid)
+                {
+                    pet.AiPersona = pet.AiPersonaBeforeMaid ?? "";
+                    pet.AiPersonaFromMaid = false;
+                }
+                pet.AiPersonaBeforeMaid = "";
             });
             syncingUi = true;
             try
