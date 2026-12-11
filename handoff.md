@@ -1,7 +1,7 @@
 ﻿# DeskCraft 研发交接与更新日志
 
-- **当前正式版本**：`1.30.0.0`（2026-12-11 22:25，多开单只独立隐藏/显示 + 内存与多开流畅度优化 + 多人阵型动作菜单恢复 + 截屏合体防弹出修复）
-- **正式发布文件**：`DeskCraft.exe`（692.5 KB / 709120 bytes / `FileVersion=1.30.0.0`）
+- **当前正式版本**：`1.30.0.4`（2026-12-11 22:55，多开单只独立隐藏/显示 + 内存与多开流畅度优化 + 多人阵型动作菜单恢复 + Bedrock `.json` 动画/贴图修复 + 零食袋图标异步预加载）
+- **正式发布文件**：`DeskCraft.exe`（698.5 KB / 715264 bytes / `FileVersion=1.30.0.4`）
 - **最近备份**：`backups\DeskCraft_v1.29.0.4_20261211_2225.exe`、`backups\DeskCraft_v1.28.0.2_20261211_2110.exe`
 - **版本控制**：git 仓库（基线 `c33ef96`，最近提交 `0184739`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
 - **下一步方向**：重新编译 `mc-bridge-mod`（本机无 Gradle 环境，需在有 Gradle/JDK 的环境编译 `desktoppet-bridge-1.0.0.jar` 使次元零食箱同步写入 `%LOCALAPPDATA%\DeskCraft\`）；实机测试 MC 1.20.1 车万女仆双向同步、次元零食箱与桌面投喂链路；后续规划：轻量联机串门
@@ -26,7 +26,11 @@
 
 ---
 
-## 近期版本日志（v1.22.0.0 ~ v1.30.0.0）
+## 近期版本日志（v1.22.0.0 ~ v1.30.0.4）
+
+### v1.30.0.4 (2026-12-11) — 补丁收敛与体验修复（antigravity）
+- **Bedrock `.json`（酒狐等）模型动画与贴图修复**（[BedrockModelLoader.cs](BedrockModelLoader.cs)、[BedrockAnimationPlayer.cs](BedrockAnimationPlayer.cs)）：过滤跨模型变体贴图与尺寸不匹配贴图，解析配套 `.animation.json` / `.main.animation.json` 骨骼关键帧并兼容 `"loop": true` 循环标志。
+- **零食袋图标异步预加载 & 旧路径回退**（`McMaidSyncService` / `PetQuickMenuWindow`）：异步批量预加载 MC 食物图标并兼容旧存档路径回退。
 
 ### v1.30.0.0 (2026-12-11) — 多开单只隐藏/显示 + 性能与内存优化 + 多人动作菜单恢复（antigravity）
 - **多开单只独立隐藏/显示**（[DesktopPetWindow.xaml.cs](DesktopPetWindow.xaml.cs)、[DesktopPetController.cs](DesktopPetController.cs)、[DesktopPetView.xaml](DesktopPetView.xaml)、[DesktopPetView.xaml.cs](DesktopPetView.xaml.cs)）：右键底栏「✕ 隐藏桌宠」多开时改为调用 `HideSinglePet` 隐藏当前这一只（保留配置、先放回访客），彻底删除移入「更多 → 🗑 移除这只桌宠」；设置页新增「👁 隐藏当前 / 显示当前」按钮，并在下拉列表标注`（已隐藏）`。
