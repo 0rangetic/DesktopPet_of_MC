@@ -1,4 +1,5 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -48,7 +49,7 @@ namespace DesktopPet.Wpf
             syncingUi = true;
             try
             {
-                TogglePetButton.Content = cfg.Enabled ? "🐾 隐藏桌宠" : "🐾 开启桌宠";
+                TogglePetButton.Content = cfg.Enabled ? "隐藏桌宠" : "开启桌宠";
 
                 SizeSlider.Value = cfg.SizePx;
                 SizeValueText.Text = Math.Round(cfg.SizePx).ToString(CultureInfo.InvariantCulture) + "px";
@@ -56,16 +57,30 @@ namespace DesktopPet.Wpf
                 OpacityValueText.Text = Math.Round(cfg.Opacity * 100).ToString(CultureInfo.InvariantCulture) + "%";
                 SensitivitySlider.Value = cfg.AudioSensitivity;
                 SensitivityValueText.Text = cfg.AudioSensitivity.ToString("0.00", CultureInfo.InvariantCulture) + "x";
+                if (RenderResolutionCombo != null)
+                {
+                    string resTag = cfg.RenderResolution.ToString(CultureInfo.InvariantCulture);
+                    foreach (ComboBoxItem item in RenderResolutionCombo.Items)
+                    {
+                        if (string.Equals(item.Tag as string, resTag, StringComparison.Ordinal))
+                        {
+                            RenderResolutionCombo.SelectedItem = item;
+                            break;
+                        }
+                    }
+                }
 
                 AudioReactiveCheck.IsChecked = cfg.AudioReactive;
                 AutoChorusDanceCheck.IsChecked = cfg.AutoChorusDance;
                 HideOnFullscreenCheck.IsChecked = cfg.HideOnFullscreen;
                 AutoStartCheck.IsChecked = cfg.AutoStart;
+                HotkeyBox.Text = DesktopPetController.FormatHotkey(cfg.HotkeyMods, cfg.HotkeyKey);
                 if (StateEnabledCheck != null) StateEnabledCheck.IsChecked = cfg.StateEnabled;
                 ClickThroughCheck.IsChecked = cfg.ClickThrough;
                 var activePet = GetSelectedPet(cfg);
                 if (BondStatusText != null && activePet != null && controller != null)
                     BondStatusText.Text = controller.Bond.Describe(activePet.Id);
+                SyncMcMaidUi(activePet);
                 if (ActivePetCombo != null)
                 {
                     ActivePetCombo.Items.Clear();
@@ -237,7 +252,7 @@ namespace DesktopPet.Wpf
                     PomodoroPhaseHintText.Text = string.IsNullOrEmpty(snap.StatusHint)
                         ? "随时启动专注，倒计时胶囊将同步显示在桌宠下方。"
                         : snap.StatusHint;
-                    PauseResumeButton.Content = "⏸ 暂停";
+                    PauseResumeButton.Content = "暂停";
                     PauseResumeButton.IsEnabled = false;
                     SwitchNowButton.Visibility = Visibility.Collapsed;
                 }
@@ -256,7 +271,7 @@ namespace DesktopPet.Wpf
                     string label = snap.Phase == PomodoroPhase.Focus ? "正在专注中" : (snap.Phase == PomodoroPhase.LongBreak ? "长休息中" : "短休息中");
                     if (!string.IsNullOrEmpty(snap.StepLabel)) label += " · " + snap.StepLabel;
                     PomodoroPhaseHintText.Text = string.IsNullOrEmpty(snap.StatusHint) ? label : snap.StatusHint;
-                    PauseResumeButton.Content = snap.IsPaused ? "▶ 继续" : "⏸ 暂停";
+                    PauseResumeButton.Content = snap.IsPaused ? "▶ 继续" : "暂停";
                     PauseResumeButton.IsEnabled = true;
                     SwitchNowButton.Visibility = Visibility.Collapsed;
                 }
@@ -493,14 +508,15 @@ namespace DesktopPet.Wpf
         {
             var dlg = new OpenFileDialog
             {
-                Title = "选择 Minecraft 皮肤图片（64×64 / 128×128 PNG）",
-                Filter = "Minecraft 皮肤 (*.png)|*.png"
+                Title = "选择 Minecraft 皮肤 (.png) 或 Blockbench/YSM 模型 (.bbmodel)",
+                Filter = "Minecraft 皮肤 / 模型 (*.png;*.bbmodel)|*.png;*.bbmodel|Minecraft 皮肤 (*.png)|*.png|Blockbench 模型 (*.bbmodel)|*.bbmodel"
             };
             if (dlg.ShowDialog() == true)
             {
                 CommitPetConfig((cfg, pet) =>
                 {
                     pet.SkinPath = dlg.FileName;
+                    pet.BedrockTextureIndex = 0;
                     cfg.Enabled = true;
                 });
             }
@@ -1231,6 +1247,55 @@ namespace DesktopPet.Wpf
             });
         }
 
+        private void OnRenderResolutionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (syncingUi || !IsInitialized || controller == null || RenderResolutionCombo == null) return;
+            var item = RenderResolutionCombo.SelectedItem as ComboBoxItem;
+            int res;
+            if (item != null && int.TryParse(item.Tag as string, out res))
+            {
+                CommitConfig(cfg => cfg.RenderResolution = res);
+            }
+        }
+
+        // 热键录入：焦点在输入框时按下组合键即录入。不校验组合是否"合理"，只靠试注册判断是否被占用。
+        private void OnHotkeyBoxKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            e.Handled = true; // 别让按键在输入框里产生副作用
+            if (syncingUi || controller == null) return;
+            var key = e.Key;
+            if (key == System.Windows.Input.Key.System) key = e.SystemKey;
+            if (key == System.Windows.Input.Key.ImeProcessed) key = e.ImeProcessedKey;
+            // 只按了修饰键：继续等主键
+            if (key == System.Windows.Input.Key.LeftCtrl || key == System.Windows.Input.Key.RightCtrl
+                || key == System.Windows.Input.Key.LeftAlt || key == System.Windows.Input.Key.RightAlt
+                || key == System.Windows.Input.Key.LeftShift || key == System.Windows.Input.Key.RightShift
+                || key == System.Windows.Input.Key.LWin || key == System.Windows.Input.Key.RWin
+                || key == System.Windows.Input.Key.None) return;
+
+            var m = System.Windows.Input.Keyboard.Modifiers;
+            int mods = 0;
+            if ((m & System.Windows.Input.ModifierKeys.Alt) != 0) mods |= 0x0001;
+            if ((m & System.Windows.Input.ModifierKeys.Control) != 0) mods |= 0x0002;
+            if ((m & System.Windows.Input.ModifierKeys.Shift) != 0) mods |= 0x0004;
+            if ((m & System.Windows.Input.ModifierKeys.Windows) != 0) mods |= 0x0008;
+            int vk = System.Windows.Input.KeyInterop.VirtualKeyFromKey(key);
+            if (vk == 0) return;
+
+            string err = controller.TrySetHotkey(mods, vk);
+            string label = DesktopPetController.FormatHotkey(mods, vk);
+            if (string.IsNullOrEmpty(err))
+            {
+                HotkeyBox.Text = label;
+                HotkeyStatusText.Text = "✔ 已生效：" + label;
+            }
+            else
+            {
+                HotkeyStatusText.Text = "✘ " + err + "，已保留原热键"
+                    + (string.IsNullOrEmpty(controller.HotkeyLabel) ? "（原热键也不可用，当前无全局热键）" : "：" + controller.HotkeyLabel);
+            }
+        }
+
         private void OnBehaviorCheckChanged(object sender, RoutedEventArgs e)
         {
             if (syncingUi || !IsInitialized || controller == null) return;
@@ -1333,6 +1398,152 @@ namespace DesktopPet.Wpf
         {
             if (!controller.Config.Enabled) controller.SetPetEnabled(true, true);
             controller.ShowBubble("🐾 嘿！我正听着歌陪你呢~");
+        }
+
+        private void SyncMcMaidUi(PetProfile activePet)
+        {
+            if (McSavePathBox == null || McMaidCombo == null || McSyncStatusText == null) return;
+
+            string savePath = activePet != null ? (activePet.McSavePath ?? "") : "";
+            string boundUuid = activePet != null ? (activePet.McMaidUuid ?? "") : "";
+            McSavePathBox.Text = savePath;
+
+            var maids = controller != null ? controller.McSync.GetAllCachedMaids() : new List<McMaidSnapshot>();
+            if (maids.Count == 0 && !string.IsNullOrWhiteSpace(savePath))
+            {
+                maids = McMaidSyncService.ScanSaveBackups(savePath);
+            }
+
+            McMaidCombo.Items.Clear();
+            foreach (var m in maids)
+            {
+                var item = new ComboBoxItem { Content = m.DisplayLabel, Tag = m };
+                McMaidCombo.Items.Add(item);
+                if (!string.IsNullOrWhiteSpace(boundUuid) &&
+                    string.Equals(m.Uuid, boundUuid, StringComparison.OrdinalIgnoreCase))
+                {
+                    McMaidCombo.SelectedItem = item;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(boundUuid))
+            {
+                McSyncStatusText.Text = maids.Count > 0
+                    ? "已扫描到 " + maids.Count + " 位女仆，请在上方下拉框选择绑定。"
+                    : "尚未绑定 MC 女仆。请先选择存档目录并点击「扫描女仆」。";
+            }
+            else
+            {
+                string status = controller != null ? controller.GetMcMaidStatusText(activePet.Id) : "";
+                int snackCount = controller != null ? controller.McSync.GetPantrySnacks().Sum(s => s.Count) : 0;
+                McSyncStatusText.Text = (string.IsNullOrWhiteSpace(status) ? "已绑定：" + boundUuid : status)
+                    + " · 桌面零食袋存量：" + snackCount + " 份";
+            }
+        }
+
+        private void OnBrowseMcSaveClick(object sender, RoutedEventArgs e)
+        {
+            using (var dlg = new System.Windows.Forms.FolderBrowserDialog())
+            {
+                dlg.Description = "选择 Minecraft 存档文件夹（包含 level.dat 和 data\\maid_backups 的目录）";
+                if (!string.IsNullOrWhiteSpace(McSavePathBox?.Text) && Directory.Exists(McSavePathBox.Text))
+                {
+                    dlg.SelectedPath = McSavePathBox.Text;
+                }
+                if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+                {
+                    McSavePathBox.Text = dlg.SelectedPath;
+                    CommitPetConfig((cfg, pet) => pet.McSavePath = dlg.SelectedPath);
+                    OnScanMcMaidsClick(sender, e);
+                }
+            }
+        }
+
+        private async void OnScanMcMaidsClick(object sender, RoutedEventArgs e)
+        {
+            if (controller == null) return;
+            string savePath = McSavePathBox != null ? McSavePathBox.Text.Trim() : "";
+            CommitPetConfig((cfg, pet) => pet.McSavePath = savePath);
+            if (McSyncStatusText != null) McSyncStatusText.Text = "正在扫描 MC 实时桥接与存档备份…";
+            await controller.RefreshMcSyncAsync();
+            var activePet = GetSelectedPet(controller.Config);
+            syncingUi = true;
+            try
+            {
+                SyncMcMaidUi(activePet);
+            }
+            finally
+            {
+                syncingUi = false;
+            }
+        }
+
+        private void OnMcMaidSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (syncingUi || McMaidCombo == null || controller == null) return;
+            var item = McMaidCombo.SelectedItem as ComboBoxItem;
+            var maid = item != null ? item.Tag as McMaidSnapshot : null;
+            if (maid == null) return;
+
+            string savePath = McSavePathBox != null ? McSavePathBox.Text.Trim() : "";
+            string matchedSkin = null;
+            int matchedTexIdx = 0;
+            string skinNote = "";
+            if (McSyncSkinOnBindCheck != null && McSyncSkinOnBindCheck.IsChecked == true)
+            {
+                McMaidSyncService.TryResolveSkinForMaid(maid, savePath, controller.Config, out matchedSkin, out matchedTexIdx, out skinNote);
+            }
+
+            CommitPetConfig((cfg, pet) =>
+            {
+                pet.McSavePath = savePath;
+                pet.McMaidUuid = maid.Uuid;
+                pet.McMaidName = maid.Name;
+                if (!string.IsNullOrWhiteSpace(matchedSkin))
+                {
+                    pet.SkinPath = matchedSkin;
+                    pet.BedrockTextureIndex = matchedTexIdx;
+                    if (cfg.Pets != null && cfg.Pets.Count > 0 && cfg.Pets[0] == pet)
+                    {
+                        cfg.SkinPath = matchedSkin;
+                        cfg.BedrockTextureIndex = matchedTexIdx;
+                    }
+                }
+            });
+            controller.Bond.SyncFromMcFavorability(GetSelectedPet(controller.Config).Id, maid.Favorability);
+            syncingUi = true;
+            try
+            {
+                SyncFromConfig(controller.Config);
+                if (!string.IsNullOrWhiteSpace(skinNote) && McSyncStatusText != null)
+                {
+                    McSyncStatusText.Text = McSyncStatusText.Text + "\n" + skinNote;
+                }
+            }
+            finally
+            {
+                syncingUi = false;
+            }
+        }
+
+        private void OnUnbindMcMaidClick(object sender, RoutedEventArgs e)
+        {
+            if (controller == null) return;
+            CommitPetConfig((cfg, pet) =>
+            {
+                pet.McMaidUuid = "";
+                pet.McMaidName = "";
+            });
+            syncingUi = true;
+            try
+            {
+                if (McMaidCombo != null) McMaidCombo.SelectedItem = null;
+                SyncMcMaidUi(GetSelectedPet(controller.Config));
+            }
+            finally
+            {
+                syncingUi = false;
+            }
         }
     }
 }

@@ -1,9 +1,9 @@
-<Window x:Class="DesktopPet.Wpf.SettingsWindow"
+﻿<Window x:Class="DesktopPet.Wpf.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="http://schemas.modernwpf.com/2019"
         ui:WindowHelper.UseModernWindowStyle="True"
-        Background="{DynamicResource SystemControlPageBackgroundChromeLowBrush}"
+        Background="{DynamicResource PetWindowBackgroundBrush}"
         Title="桌宠与番茄钟"
         Width="960"
         Height="760"
@@ -40,15 +40,48 @@
                         <ComboBoxItem Content="🟣 丁香紫" Tag="#8B5CF6" />
                         <ComboBoxItem Content="🟠 暖琥珀" Tag="#E76F51" />
                         <ComboBoxItem Content="🌸 樱花粉" Tag="#EC4899" />
+                        <ComboBoxItem Content="🎨 自定义色" Tag="custom" />
                     </ComboBox>
+                    <StackPanel x:Name="CustomAccentPanel"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="0,0,8,0"
+                                Visibility="Collapsed">
+                        <Button x:Name="AccentColorButton"
+                                Padding="7,4"
+                                VerticalAlignment="Center"
+                                ToolTip="打开取色器"
+                                Click="OnChooseAccentClick">
+                            <StackPanel Orientation="Horizontal">
+                                <Border x:Name="AccentSwatch"
+                                        Width="14"
+                                        Height="14"
+                                        CornerRadius="3"
+                                        Margin="0,0,5,0"
+                                        BorderThickness="1"
+                                        BorderBrush="{DynamicResource PetGlassCardBorderBrush}" />
+                                <TextBlock Text="取色" FontSize="12" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <TextBox x:Name="AccentHexBox"
+                                 Width="84"
+                                 Margin="6,0,0,0"
+                                 VerticalAlignment="Center"
+                                 FontFamily="Consolas"
+                                 FontSize="12"
+                                 ToolTip="输入 #RRGGBB 或 #RGB"
+                                 TextChanged="OnAccentHexChanged"
+                                 LostFocus="OnAccentHexLostFocus"
+                                 KeyDown="OnAccentHexKeyDown" />
+                    </StackPanel>
                     <Button x:Name="ThemeToggleButton"
                             Padding="12,5"
-                            Content="🌓 切换深浅主题"
+                            Content="切换深浅主题"
                             Click="OnThemeToggleClick" />
                     <Button x:Name="OpenLogButton"
                             Margin="8,0,0,0"
                             Padding="12,5"
-                            Content="📜 运行日志"
+                            Content="运行日志"
                             ToolTip="查看运行日志，遇到问题时复制发给开发者定位"
                             Click="OnOpenLogClick" />
                 </StackPanel>

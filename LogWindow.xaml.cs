@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -133,12 +133,12 @@ namespace DesktopPet.Wpf
                 sb.AppendLine();
                 sb.Append(LogBox.Text ?? string.Empty);
                 Clipboard.SetText(sb.ToString());
-                CopyButton.Content = "✅ 已复制";
+                CopyButton.Content = "已复制";
                 var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
                 timer.Tick += (s2, e2) =>
                 {
                     timer.Stop();
-                    CopyButton.Content = "📋 复制全部";
+                    CopyButton.Content = "复制全部";
                 };
                 timer.Start();
             }

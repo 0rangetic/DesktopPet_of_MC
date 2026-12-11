@@ -1,7 +1,10 @@
-using System;
+﻿using System;
 using System.ComponentModel;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using ModernWpf;
 
 namespace DesktopPet.Wpf
@@ -10,6 +13,8 @@ namespace DesktopPet.Wpf
     {
         private readonly DesktopPetController controller;
         private bool syncingAccentCombo;
+        private bool updatingAccentText;
+        private Color customAccentColor = Color.FromRgb(0x00, 0x78, 0xD4);
 
         public bool AllowClose { get; set; }
 
@@ -32,15 +37,41 @@ namespace DesktopPet.Wpf
             {
                 string target = string.IsNullOrWhiteSpace(mode) ? "album" : mode.Trim();
                 ComboBoxItem matched = null;
+                ComboBoxItem customItem = null;
                 foreach (var obj in AccentModeCombo.Items)
                 {
-                    if (obj is ComboBoxItem item && string.Equals(Convert.ToString(item.Tag), target, StringComparison.OrdinalIgnoreCase))
+                    if (obj is ComboBoxItem item)
                     {
-                        matched = item;
-                        break;
+                        string tag = Convert.ToString(item.Tag);
+                        if (string.Equals(tag, "custom", StringComparison.OrdinalIgnoreCase))
+                        {
+                            customItem = item;
+                        }
+                        else if (string.Equals(tag, target, StringComparison.OrdinalIgnoreCase))
+                        {
+                            matched = item;
+                            break;
+                        }
                     }
                 }
-                AccentModeCombo.SelectedItem = matched ?? AccentModeCombo.Items[0];
+
+                if (matched != null)
+                {
+                    AccentModeCombo.SelectedItem = matched;
+                    SetCustomPanelVisible(false);
+                }
+                else if (TryParseAccentHex(target, out Color parsed))
+                {
+                    customAccentColor = parsed;
+                    AccentModeCombo.SelectedItem = customItem ?? AccentModeCombo.Items[0];
+                    SetCustomPanelVisible(true);
+                    UpdateAccentPreview();
+                }
+                else
+                {
+                    AccentModeCombo.SelectedItem = AccentModeCombo.Items[0];
+                    SetCustomPanelVisible(false);
+                }
             }
             finally
             {
@@ -54,6 +85,16 @@ namespace DesktopPet.Wpf
             if (AccentModeCombo.SelectedItem is ComboBoxItem item)
             {
                 string mode = Convert.ToString(item.Tag);
+                if (string.Equals(mode, "custom", StringComparison.OrdinalIgnoreCase))
+                {
+                    SetCustomPanelVisible(true);
+                    UpdateAccentPreview();
+                    string hex = FormatHex(customAccentColor);
+                    ApplyAccentHex(hex);
+                    return;
+                }
+
+                SetCustomPanelVisible(false);
                 var cfg = controller.Config;
                 if (!string.Equals(cfg.UiAccentMode, mode, StringComparison.OrdinalIgnoreCase))
                 {
@@ -61,6 +102,120 @@ namespace DesktopPet.Wpf
                     controller.ApplyConfig(cfg, true);
                 }
             }
+        }
+
+        private void SetCustomPanelVisible(bool visible)
+        {
+            if (CustomAccentPanel != null)
+            {
+                CustomAccentPanel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private void OnChooseAccentClick(object sender, RoutedEventArgs e)
+        {
+            using (var dialog = new System.Windows.Forms.ColorDialog
+            {
+                FullOpen = true,
+                AnyColor = true,
+                Color = System.Drawing.Color.FromArgb(customAccentColor.R, customAccentColor.G, customAccentColor.B)
+            })
+            {
+                if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+                customAccentColor = Color.FromRgb(dialog.Color.R, dialog.Color.G, dialog.Color.B);
+            }
+
+            UpdateAccentPreview();
+            ApplyAccentHex(FormatHex(customAccentColor));
+        }
+
+        private void OnAccentHexChanged(object sender, TextChangedEventArgs e)
+        {
+            if (syncingAccentCombo || updatingAccentText || controller == null) return;
+            if (!TryParseAccentHex(AccentHexBox.Text, out Color parsed))
+            {
+                AccentHexBox.BorderBrush = new SolidColorBrush(Color.FromRgb(0xE7, 0x6F, 0x51));
+                return;
+            }
+
+            customAccentColor = parsed;
+            AccentHexBox.ClearValue(BorderBrushProperty);
+            UpdateAccentSwatch();
+            ApplyAccentHex(FormatHex(parsed));
+        }
+
+        private void OnAccentHexLostFocus(object sender, RoutedEventArgs e)
+        {
+            if (syncingAccentCombo || updatingAccentText) return;
+            UpdateAccentPreview();
+        }
+
+        private void OnAccentHexKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            if (TryParseAccentHex(AccentHexBox.Text, out Color parsed))
+            {
+                customAccentColor = parsed;
+                UpdateAccentPreview();
+                ApplyAccentHex(FormatHex(parsed));
+            }
+        }
+
+        private void ApplyAccentHex(string hex)
+        {
+            if (controller == null) return;
+            var cfg = controller.Config;
+            if (!string.Equals(cfg.UiAccentMode, hex, StringComparison.OrdinalIgnoreCase))
+            {
+                cfg.UiAccentMode = hex;
+                controller.ApplyConfig(cfg, true);
+            }
+        }
+
+        private void UpdateAccentPreview()
+        {
+            UpdateAccentSwatch();
+            if (AccentHexBox == null) return;
+            updatingAccentText = true;
+            try
+            {
+                AccentHexBox.Text = FormatHex(customAccentColor);
+                AccentHexBox.ClearValue(BorderBrushProperty);
+            }
+            finally
+            {
+                updatingAccentText = false;
+            }
+        }
+
+        private void UpdateAccentSwatch()
+        {
+            if (AccentSwatch != null)
+            {
+                AccentSwatch.Background = new SolidColorBrush(customAccentColor);
+            }
+        }
+
+        private static string FormatHex(Color c)
+        {
+            return string.Format(CultureInfo.InvariantCulture, "#{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B);
+        }
+
+        private static bool TryParseAccentHex(string text, out Color color)
+        {
+            color = default(Color);
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            string s = text.Trim();
+            if (s.StartsWith("#", StringComparison.Ordinal)) s = s.Substring(1);
+            if (s.Length == 3)
+            {
+                s = new string(new[] { s[0], s[0], s[1], s[1], s[2], s[2] });
+            }
+            if (s.Length != 6) return false;
+            if (!int.TryParse(s, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int rgb)) return false;
+            color = Color.FromRgb((byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF));
+            return true;
         }
 
         private void OnThemeToggleClick(object sender, RoutedEventArgs e)
@@ -78,7 +233,7 @@ namespace DesktopPet.Wpf
         {
             if (ThemeToggleButton == null) return;
             bool isDark = ThemeManager.Current.ActualApplicationTheme == ApplicationTheme.Dark;
-            ThemeToggleButton.Content = isDark ? "☀ 浅色模式" : "🌙 深色模式";
+            ThemeToggleButton.Content = isDark ? "浅色模式" : "深色模式";
         }
 
         protected override void OnClosing(CancelEventArgs e)
