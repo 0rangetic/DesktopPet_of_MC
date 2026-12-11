@@ -2,6 +2,8 @@
 bin/
 obj/
 __srctest/
+mc-bridge-mod/.gradle/
+mc-bridge-mod/build/
 
 # 运行期生成
 logs/

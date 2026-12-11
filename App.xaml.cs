@@ -84,6 +84,7 @@ namespace DesktopPet.Wpf
         private ToolStripMenuItem togglePetMenuItem;
         private ToolStripMenuItem petsListMenuItem;
         private bool crashDialogShown;
+        private Color? currentUiAccent;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -133,7 +134,9 @@ namespace DesktopPet.Wpf
             controller.ConfigChanged += cfg => Dispatcher.BeginInvoke(new Action(() => UpdateTrayMenu(cfg)));
             controller.UiAccentChanged += color => Dispatcher.BeginInvoke(new Action(() =>
             {
+                currentUiAccent = color;
                 ThemeManager.Current.AccentColor = color;
+                ApplyCardBrushes();
             }));
             controller.ReportTask += (task, status, detail) =>
             {
@@ -250,13 +253,87 @@ namespace DesktopPet.Wpf
             ApplyCardBrushes();
         }
 
+        private static double RelativeLuminance(Color c)
+        {
+            double Linearize(byte v)
+            {
+                double s = v / 255.0;
+                return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+            }
+            return 0.2126 * Linearize(c.R) + 0.7152 * Linearize(c.G) + 0.0722 * Linearize(c.B);
+        }
+
+        private static Color MixColor(Color a, Color b, double p)
+        {
+            double q = 1.0 - p;
+            byte Clamp(double v) => (byte)Math.Max(0, Math.Min(255, Math.Round(v)));
+            return Color.FromRgb(
+                Clamp(a.R * p + b.R * q),
+                Clamp(a.G * p + b.G * q),
+                Clamp(a.B * p + b.B * q));
+        }
+
+        private static Color GetOnAccentColor(Color acc)
+        {
+            double lum = RelativeLuminance(acc);
+            double onBlack = (lum + 0.05) / 0.05;
+            double onWhite = 1.05 / (lum + 0.05);
+            return onBlack >= onWhite ? Color.FromRgb(0x1A, 0x19, 0x17) : Color.FromRgb(0xFF, 0xFF, 0xFF);
+        }
+
         private void ApplyCardBrushes()
         {
             bool isDark = ThemeManager.Current.ActualApplicationTheme == ApplicationTheme.Dark;
-            Resources["PetGlassCardBrush"] = new SolidColorBrush(
-                isDark ? Color.FromArgb(0xCC, 0x24, 0x24, 0x24) : Color.FromArgb(0xF2, 0xFF, 0xFF, 0xFF));
-            Resources["PetGlassCardBorderBrush"] = new SolidColorBrush(
-                isDark ? Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x26, 0x00, 0x00, 0x00));
+
+            // 日间：xeve 暖工业亚麻 (#F5F4F0 / #EEEDE8 / #1A1917)
+            // 夜间：B 暖墨护眼 (#211F1B / #2B2823 / #EDE6D9)
+            Color page = isDark ? Color.FromRgb(0x21, 0x1F, 0x1B) : Color.FromRgb(0xF5, 0xF4, 0xF0);
+            Color card = isDark ? Color.FromRgb(0x2B, 0x28, 0x23) : Color.FromRgb(0xEE, 0xED, 0xE8);
+            Color ink = isDark ? Color.FromRgb(0xED, 0xE6, 0xD9) : Color.FromRgb(0x1A, 0x19, 0x17);
+            Color border = isDark ? MixColor(ink, card, 0.14) : Color.FromRgb(0xD0, 0xCF, 0xC8);
+
+            Resources["PetWindowBackgroundBrush"] = new SolidColorBrush(page);
+            Resources["PetGlassCardBrush"] = new SolidColorBrush(card);
+            Resources["PetGlassCardBorderBrush"] = new SolidColorBrush(border);
+            Resources["PetGlassCardGlowBrush"] = isDark
+                ? (System.Windows.Media.Brush)new LinearGradientBrush(
+                    new GradientStopCollection
+                    {
+                        new GradientStop(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF), 0.0),
+                        new GradientStop(Color.FromArgb(0x04, 0xFF, 0xFF, 0xFF), 0.26),
+                        new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.55)
+                    },
+                    new System.Windows.Point(0, 0),
+                    new System.Windows.Point(0, 1))
+                : System.Windows.Media.Brushes.Transparent;
+            Resources["PetTextPrimaryBrush"] = new SolidColorBrush(ink);
+            Resources["PetTextSecondaryBrush"] = new SolidColorBrush(MixColor(ink, card, 0.62));
+
+            // 二级强调色 & WCAG 按钮对比色自动派生
+            Color effAccent = currentUiAccent ?? ThemeManager.Current.ActualAccentColor;
+            double softPct = isDark ? 0.22 : 0.14;
+            Color onAccent = GetOnAccentColor(effAccent);
+
+            Resources["PetAccentSoftBrush"] = new SolidColorBrush(MixColor(effAccent, card, softPct));
+            Resources["PetAccentBorderBrush"] = new SolidColorBrush(Color.FromArgb(0x59, effAccent.R, effAccent.G, effAccent.B));
+            Resources["PetOnAccentSoftBrush"] = new SolidColorBrush(MixColor(effAccent, ink, 0.25));
+            Resources["PetOnAccentBrush"] = new SolidColorBrush(onAccent);
+            Resources["AccentButtonForeground"] = new SolidColorBrush(onAccent);
+            Resources["AccentButtonForegroundPointerOver"] = new SolidColorBrush(onAccent);
+            Resources["AccentButtonForegroundPressed"] = new SolidColorBrush(onAccent);
+
+            Resources["TextControlBackground"] = new SolidColorBrush(
+                isDark ? Color.FromRgb(0x25, 0x22, 0x1E) : Color.FromRgb(0xF8, 0xF7, 0xF4));
+            Resources["TextControlBackgroundPointerOver"] = new SolidColorBrush(
+                isDark ? Color.FromRgb(0x31, 0x2D, 0x28) : Color.FromRgb(0xFF, 0xFF, 0xFF));
+            Resources["TextControlBackgroundFocused"] = new SolidColorBrush(
+                isDark ? Color.FromRgb(0x1E, 0x1C, 0x18) : Color.FromRgb(0xFF, 0xFF, 0xFF));
+            Resources["ComboBoxBackground"] = new SolidColorBrush(
+                isDark ? Color.FromRgb(0x25, 0x22, 0x1E) : Color.FromRgb(0xF8, 0xF7, 0xF4));
+            Resources["ComboBoxBackgroundPointerOver"] = new SolidColorBrush(
+                isDark ? Color.FromRgb(0x31, 0x2D, 0x28) : Color.FromRgb(0xFF, 0xFF, 0xFF));
+            Resources["ComboBoxBackgroundPressed"] = new SolidColorBrush(
+                isDark ? Color.FromRgb(0x21, 0x1F, 0x1B) : Color.FromRgb(0xE6, 0xE4, 0xDC));
         }
 
         private void InitTrayIcon()

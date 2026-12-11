@@ -22,6 +22,14 @@ namespace DesktopPet.Wpf
         public int ChatCount { get; set; }
         /// <summary>是否已经主动打过招呼。只用于「初次见面」那一句，避免每次启动都弹。</summary>
         public bool Greeted { get; set; }
+        /// <summary>最近一次累计音乐陪伴奖励的本地日期（yyyy-MM-dd）。</summary>
+        public string MusicRewardDate { get; set; }
+        /// <summary>当日已获得音乐陪伴奖励的次数。</summary>
+        public int MusicRewardCountToday { get; set; }
+        /// <summary>当前周期累计的有效听歌分钟数。</summary>
+        public int MusicAccompanyMinutes { get; set; }
+        /// <summary>已记录的关系档位（0=陌生, 1=熟悉, 2=亲近），用于跨档升级提示。</summary>
+        public int NotifiedTier { get; set; }
     }
 
     /// <summary>
@@ -37,9 +45,18 @@ namespace DesktopPet.Wpf
         private const double PatWeight = 2.4;
         /// <summary>一次 AI 对话比摸头更「有内容」，权重更高。</summary>
         private const double ChatWeight = 6.0;
+        /// <summary>完成一次番茄钟专注的亲密度权重。</summary>
+        private const double FocusWeight = 8.0;
+        /// <summary>每满 10 分钟有效音乐陪伴的亲密度权重。</summary>
+        private const double MusicWeight = 2.0;
+        private const int MusicMinutesPerReward = 10;
+        private const int MusicDailyCap = 6;
+        private const int PatRewardCooldownSec = 30;
 
         private readonly Dictionary<string, PetBondState> states =
             new Dictionary<string, PetBondState>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, DateTime> lastPatRewardUtc =
+            new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
         private readonly string path;
         private readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
@@ -67,27 +84,119 @@ namespace DesktopPet.Wpf
         /// <summary>记录一次互动。返回更新后的状态，供调用方即时调整表现。</summary>
         internal PetBondState RecordPat(string petId)
         {
-            return Record(petId, PatWeight, true);
+            int unused;
+            return RecordPat(petId, out unused);
+        }
+
+        internal PetBondState RecordPat(string petId, out int upgradedTier)
+        {
+            upgradedTier = 0;
+            var state = Get(petId);
+            DateTime now = DateTime.UtcNow;
+            bool allowReward = true;
+            if (!string.IsNullOrWhiteSpace(petId))
+            {
+                DateTime lastReward;
+                if (lastPatRewardUtc.TryGetValue(petId, out lastReward) &&
+                    (now - lastReward).TotalSeconds < PatRewardCooldownSec)
+                {
+                    allowReward = false;
+                }
+            }
+
+            if (Enabled && allowReward)
+            {
+                state.Bond = Math.Min(BondCap, state.Bond + PatWeight * (1.0 - state.Bond / BondCap));
+                state.Mood = Math.Min(1.0, state.Mood + 0.12);
+                if (!string.IsNullOrWhiteSpace(petId)) lastPatRewardUtc[petId] = now;
+                upgradedTier = CheckTierUpgrade(state);
+            }
+            state.LastInteractUtc = now;
+            state.PatCount++;
+            Save();
+            return state;
         }
 
         internal PetBondState RecordChat(string petId)
         {
-            return Record(petId, ChatWeight, false);
+            int unused;
+            return RecordChat(petId, out unused);
         }
 
-        private PetBondState Record(string petId, double weight, bool isPat)
+        internal PetBondState RecordChat(string petId, out int upgradedTier)
         {
+            upgradedTier = 0;
             var state = Get(petId);
             if (Enabled)
             {
-                // 边际递减：越接近上限，单次收益越小，避免三天打满后彻底失去变化感
-                state.Bond = Math.Min(BondCap, state.Bond + weight * (1.0 - state.Bond / BondCap));
-                state.Mood = Math.Min(1.0, state.Mood + (isPat ? 0.12 : 0.18));
+                state.Bond = Math.Min(BondCap, state.Bond + ChatWeight * (1.0 - state.Bond / BondCap));
+                state.Mood = Math.Min(1.0, state.Mood + 0.18);
+                upgradedTier = CheckTierUpgrade(state);
             }
             state.LastInteractUtc = DateTime.UtcNow;
-            if (isPat) state.PatCount++; else state.ChatCount++;
+            state.ChatCount++;
             Save();
             return state;
+        }
+
+        /// <summary>成功完成一次番茄钟专注的陪伴奖励。</summary>
+        internal PetBondState RecordFocusComplete(string petId, out int upgradedTier)
+        {
+            upgradedTier = 0;
+            var state = Get(petId);
+            if (Enabled)
+            {
+                state.Bond = Math.Min(BondCap, state.Bond + FocusWeight * (1.0 - state.Bond / BondCap));
+                state.Mood = Math.Min(1.0, state.Mood + 0.22);
+                upgradedTier = CheckTierUpgrade(state);
+            }
+            state.LastInteractUtc = DateTime.UtcNow;
+            Save();
+            return state;
+        }
+
+        /// <summary>
+        /// 累计 1 分钟有效音乐陪伴（播放中且桌宠可见）。
+        /// 满 10 分钟奖励一次（每日上限 6 次），返回本次是否触发了奖励。
+        /// </summary>
+        internal bool RecordMusicMinute(string petId, out int upgradedTier)
+        {
+            upgradedTier = 0;
+            if (!Enabled) return false;
+            var state = Get(petId);
+            string today = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (!string.Equals(state.MusicRewardDate, today, StringComparison.Ordinal))
+            {
+                state.MusicRewardDate = today;
+                state.MusicRewardCountToday = 0;
+                state.MusicAccompanyMinutes = 0;
+            }
+            if (state.MusicRewardCountToday >= MusicDailyCap) return false;
+
+            state.MusicAccompanyMinutes++;
+            bool rewarded = false;
+            if (state.MusicAccompanyMinutes >= MusicMinutesPerReward)
+            {
+                state.MusicAccompanyMinutes -= MusicMinutesPerReward;
+                state.MusicRewardCountToday++;
+                state.Bond = Math.Min(BondCap, state.Bond + MusicWeight * (1.0 - state.Bond / BondCap));
+                state.Mood = Math.Min(1.0, state.Mood + 0.08);
+                upgradedTier = CheckTierUpgrade(state);
+                rewarded = true;
+            }
+            Save();
+            return rewarded;
+        }
+
+        private int CheckTierUpgrade(PetBondState state)
+        {
+            int currentTier = TierLevel(state.Bond);
+            if (currentTier > state.NotifiedTier)
+            {
+                state.NotifiedTier = currentTier;
+                return currentTier;
+            }
+            return 0;
         }
 
         /// <summary>心情向中位缓慢回落。由 1 分钟一次的轻量定时器驱动，不进渲染循环。</summary>
@@ -137,6 +246,13 @@ namespace DesktopPet.Wpf
                 + "，聊过 " + state.ChatCount + " 次（" + toneHint + "）";
         }
 
+        internal static int TierLevel(double bond)
+        {
+            if (bond >= 70) return 2;
+            if (bond >= 30) return 1;
+            return 0;
+        }
+
         internal static string TierName(double bond)
         {
             if (bond >= 70) return "亲近";
@@ -174,6 +290,20 @@ namespace DesktopPet.Wpf
             return !state.Greeted && state.PatCount == 0 && state.ChatCount == 0;
         }
 
+        internal void SyncFromMcFavorability(string petId, int mcFavorability)
+        {
+            if (!Enabled || string.IsNullOrWhiteSpace(petId)) return;
+            var state = Get(petId);
+            double mapped = McMaidSyncService.MapFavorabilityToDesktopBond(mcFavorability);
+            if (Math.Abs(state.Bond - mapped) > 0.2)
+            {
+                state.Bond = mapped;
+                int tier = TierLevel(state.Bond);
+                if (tier > state.NotifiedTier) state.NotifiedTier = tier;
+                Save();
+            }
+        }
+
         internal void Reset(string petId)
         {
             if (string.IsNullOrWhiteSpace(petId)) return;
@@ -202,15 +332,21 @@ namespace DesktopPet.Wpf
                 {
                     var item = kv.Value as Dictionary<string, object>;
                     if (item == null) continue;
+                    double bondVal = Math.Max(0.0, Math.Min(BondCap, ReadDouble(item, "bond", 0)));
+                    int defaultTier = TierLevel(bondVal);
                     var state = new PetBondState
                     {
-                        Bond = Math.Max(0.0, Math.Min(BondCap, ReadDouble(item, "bond", 0))),
+                        Bond = bondVal,
                         Mood = Math.Max(0.0, Math.Min(1.0, ReadDouble(item, "mood", 0.5))),
                         PatCount = ReadInt(item, "patCount", 0),
                         ChatCount = ReadInt(item, "chatCount", 0),
                         Greeted = ReadBool(item, "greeted", false),
                         FirstMeetUtc = ReadDate(item, "firstMeetUtc", DateTime.UtcNow),
-                        LastInteractUtc = ReadDate(item, "lastInteractUtc", DateTime.UtcNow)
+                        LastInteractUtc = ReadDate(item, "lastInteractUtc", DateTime.UtcNow),
+                        MusicRewardDate = ReadString(item, "musicRewardDate", null),
+                        MusicRewardCountToday = Math.Max(0, ReadInt(item, "musicRewardCountToday", 0)),
+                        MusicAccompanyMinutes = Math.Max(0, ReadInt(item, "musicAccompanyMinutes", 0)),
+                        NotifiedTier = Math.Max(defaultTier, ReadInt(item, "notifiedTier", defaultTier))
                     };
                     states[kv.Key] = state;
                 }
@@ -238,7 +374,11 @@ namespace DesktopPet.Wpf
                         { "lastInteractUtc", kv.Value.LastInteractUtc.ToString("o", CultureInfo.InvariantCulture) },
                         { "patCount", kv.Value.PatCount },
                         { "chatCount", kv.Value.ChatCount },
-                        { "greeted", kv.Value.Greeted }
+                        { "greeted", kv.Value.Greeted },
+                        { "musicRewardDate", kv.Value.MusicRewardDate ?? string.Empty },
+                        { "musicRewardCountToday", kv.Value.MusicRewardCountToday },
+                        { "musicAccompanyMinutes", kv.Value.MusicAccompanyMinutes },
+                        { "notifiedTier", kv.Value.NotifiedTier }
                     };
                 }
                 var root = new Dictionary<string, object>
@@ -274,6 +414,13 @@ namespace DesktopPet.Wpf
             object value;
             if (!dict.TryGetValue(key, out value) || value == null) return fallback;
             try { return Convert.ToInt32(value, CultureInfo.InvariantCulture); } catch { return fallback; }
+        }
+
+        private static string ReadString(Dictionary<string, object> dict, string key, string fallback)
+        {
+            object value;
+            if (!dict.TryGetValue(key, out value) || value == null) return fallback;
+            return value.ToString();
         }
 
         private static DateTime ReadDate(Dictionary<string, object> dict, string key, DateTime fallback)

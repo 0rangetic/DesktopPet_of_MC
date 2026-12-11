@@ -1,16 +1,22 @@
 ﻿# DesktopPet 研发交接与更新日志
 
-- **当前正式版本**：`1.25.0.0`（绑定女仆自动生成人设 + 锐评提示词瘦身；此前 1.24.2.0：界面层旧名清零）
-- **正式发布文件**：`DesktopPet.exe`（637.0 KB / 652288 bytes / 2026-12-11 15:03）
-- **最近备份**：`backups\DesktopPet_v1.24.2.0_20261211_150232.exe`、`backups\DesktopPet_v1.24.1.0_20261211_144954.exe`。
+- **当前正式版本**：`1.25.0.1`（修复摸头好感显示与实际入账不一致 + 摸头好感平衡调整；此前 1.25.0.0：绑定女仆自动生成人设 + 锐评提示词瘦身）
+- **正式发布文件**：`DesktopPet.exe`（639.5 KB / 654848 bytes / 2026-12-11 16:05）
+- **最近备份**：`backups\DesktopPet_v1.25.0.0_20261211_160512.exe`、`backups\DesktopPet_v1.24.2.0_20261211_150232.exe`。
 - **版本控制**：项目已于 2026-12-06 20:39 初始化为 git 仓库，首个提交 `c33ef96` 为 v1.9.0.5 基线（1170 个文件）。`bin/ obj/ logs/ backups/ *.zip __srctest/` 已忽略。
 - **下一步方向**：实机测试 MC 1.20.1 车万女仆双向同步、次元零食箱（GUI 手动 + 红石上升沿 + 漏斗）与桌面投喂链路；后续规划：轻量联机串门。
 - **待用户实测（本机环境无法替代）**：① v1.18.0.0 启动 MC 1.20.1 验证 `desktoppet-bridge-1.0.0.jar` 实时同步、`次元零食箱` 红石脉冲/漏斗转换与右键「🍱 投喂零食」；② v1.15.0.3 YSM 去做客同框保持模型、PNG ↔ YSM 单人动作同步及膝盖弯曲观感；③ v1.15.0.0 YSM 专属动作轮盘与并行眨眼/摇尾巴效果；④ v1.14.0.0 设置页导入 `.bbmodel` 与右键「🎨 切换模型贴图」。
-- **更新时间**：2026-12-11 15:04
+- **更新时间**：2026-12-11 16:06
 
 ---
 
 ## 更新日志
+
+### v1.25.0.1 (2026-12-11) — 好感系统 Bug 修复与摸头平衡调整
+- 2026-12-11 16:06 antigravity：修复摸头好感“显示加了实际没加”的 Bug，并按方案 A 调整摸头好感平衡性（版本 1.25.0.0 → 1.25.0.1）。
+  - **摸头好感平衡**（[McMaidSyncService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/McMaidSyncService.cs)）：全局每日桌面端同步上限 `DailyFavSyncCap` 从 `24` 下调至 `12`；新增摸头专属 **10 分钟冷却**（`PatFavCooldownSec = 600`）与**每日最多 3 点**（`DailyPatFavCap = 3`，持久化于 `mc-sync-quota.json` 的 `patSent` 字段）。
+  - **显示与入账一致**（[McMaidSyncService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/McMaidSyncService.cs)、[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetController.cs)）：`QueueFavorabilityDeltaAsync` 改为返回实际入账点数 `Task<int>`；MC 离线进入待同步队列时同步乐观更新 `cachedMaids[maidUuid].Favorability` 与 `FavorabilityLevel`；`DesktopPetController.ApplyMcFavorabilityDeltaAsync` 仅在 `applied > 0` 时同步 `bond.SyncFromMcFavorability` 并弹出 `+N 好感 ♥` 飘字（冷却或达到上限时不再误导性飘字）。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误；根目录 `DesktopPet.exe` 654848 bytes / `FileVersion=1.25.0.1`；`backups\` 已清理至最近两份（v1.25.0.0 / v1.24.2.0）。
 
 ### v1.25.0.0 (2026-12-11) — 绑定女仆自动生成人设 + 锐评提示词瘦身
 - 2026-12-11 15:04 workbuddy：绑定 MC 女仆时按角色自动生成 AI 人设，并给锐评提示词瘦身（新功能，版本 1.24.2.0 → 1.25.0.0）。按用户要求先改人设、再动提示词，两条一起发布。

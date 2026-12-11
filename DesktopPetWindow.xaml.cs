@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -71,6 +71,7 @@ namespace DesktopPet.Wpf
         private readonly MinecraftSkinRenderer mcRenderer = new MinecraftSkinRenderer();
         private readonly float[] spectrumBands = new float[6];
         private McPetPose? lockedMcPose;
+        private string lockedBedrockAnim;
         private bool isAiThinking;
         private string loadedSkinPath;
         private Color? currentThemeAccent;
@@ -97,6 +98,8 @@ namespace DesktopPet.Wpf
         private McPetPose patPose = McPetPose.Pat;
         private double heartStartPhase = -10.0;
         private PomodoroPhase currentPomodoroPhase = PomodoroPhase.Idle;
+        private bool isPomodoroPaused;
+        private DispatcherTimer chatAutoHideTimer;
         private bool isDragging;
         private Point dragStartScreen;
         private bool movedDuringDrag;
@@ -107,6 +110,8 @@ namespace DesktopPet.Wpf
         private bool hiddenByFullscreen;
         private bool hiddenByUser;
         private bool isMergingTransition;
+        private int pendingTierNotice;
+        private bool pendingFocusCelebrate;
         private DispatcherTimer entranceTimer;
         private DispatcherTimer walkMergeTimer;
 
@@ -122,7 +127,17 @@ namespace DesktopPet.Wpf
         public event Action SpawnCompanionRequested;
         public event Action<string> AiChatSubmitted;
         public event Action AiCommentSongRequested;
+#pragma warning disable 67
         public event Action<string> PomodoroPresetChangeRequested;
+#pragma warning restore 67
+        public event Action<int> BedrockTextureChangeRequested;
+        public event Action PetPatted;
+        internal Func<string> GetMcStatusSummary;
+        internal Func<McMaidSnapshot> GetMcMaidSnapshot;
+        internal Func<List<McSnackItem>> GetMcPantrySnacks;
+        internal Action<string> FeedMcSnackRequested;
+        internal Func<string, System.Threading.Tasks.Task<McFeedResult>> FeedMcSnackAsync;
+        private PetQuickMenuWindow activeQuickMenu;
 
         public Func<List<Tuple<string, string, bool>>> GetVisitTargets;
         public Func<List<Tuple<string, string>>> GetMergedGuests;
@@ -269,6 +284,10 @@ namespace DesktopPet.Wpf
             }
 
             ApplyWindowStyles();
+            if (mcRenderer.SetResolution(config.RenderResolution))
+            {
+                CustomPetImage.Source = mcRenderer.Bitmap;
+            }
             mcRenderer.SceneEnabled = config.McSceneEnabled;
             mcRenderer.LightingMode = string.IsNullOrWhiteSpace(config.McLightingMode) ? "auto" : config.McLightingMode;
             mcRenderer.ScenePreset = config.McScenePreset;
@@ -293,12 +312,14 @@ namespace DesktopPet.Wpf
                 }
             }
             ReloadSkinIfNeeded(config.SkinPath);
+            mcRenderer.ActiveBedrockTextureIndex = config.BedrockTextureIndex;
         }
 
         internal void UpdatePomodoroState(PomodoroStateSnapshot snap)
         {
             if (snap == null) return;
             currentPomodoroPhase = snap.Phase;
+            isPomodoroPaused = snap.IsPaused;
             string text = snap.CapsuleText;
             if (string.IsNullOrEmpty(text))
             {
@@ -364,6 +385,117 @@ namespace DesktopPet.Wpf
             springVelY -= 1.8;
         }
 
+        internal void ShowFloatingFeedback(string text, Color color)
+        {
+            if (string.IsNullOrWhiteSpace(text) || RootCanvas == null) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                var tb = new TextBlock
+                {
+                    Text = text,
+                    FontSize = 13,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = new SolidColorBrush(color),
+                    IsHitTestVisible = false,
+                    Effect = new System.Windows.Media.Effects.DropShadowEffect
+                    {
+                        Color = Colors.Black,
+                        BlurRadius = 5,
+                        ShadowDepth = 1,
+                        Opacity = 0.85
+                    }
+                };
+
+                double centerX = Math.Max(40, (RootCanvas.ActualWidth > 0 ? RootCanvas.ActualWidth : 190) * 0.5 - 48);
+                double startY = Math.Max(16, (RootCanvas.ActualHeight > 0 ? RootCanvas.ActualHeight : 190) * 0.22);
+                Canvas.SetLeft(tb, centerX);
+                Canvas.SetTop(tb, startY);
+                RootCanvas.Children.Add(tb);
+
+                var moveAnim = new System.Windows.Media.Animation.DoubleAnimation
+                {
+                    From = startY,
+                    To = startY - 38,
+                    Duration = TimeSpan.FromMilliseconds(1250),
+                    EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
+                };
+                var fadeAnim = new System.Windows.Media.Animation.DoubleAnimation
+                {
+                    From = 1.0,
+                    To = 0.0,
+                    BeginTime = TimeSpan.FromMilliseconds(450),
+                    Duration = TimeSpan.FromMilliseconds(800)
+                };
+                fadeAnim.Completed += delegate
+                {
+                    try { RootCanvas.Children.Remove(tb); } catch { }
+                };
+
+                tb.BeginAnimation(Canvas.TopProperty, moveAnim);
+                tb.BeginAnimation(OpacityProperty, fadeAnim);
+            }));
+        }
+
+        internal void NotifyTierUp(int newTier)
+        {
+            if (newTier <= 0) return;
+            if (newTier > pendingTierNotice) pendingTierNotice = newTier;
+            TryFlushPendingFeedback();
+        }
+
+        internal void NotifyFocusCompleted(int upgradedTier)
+        {
+            if (upgradedTier > pendingTierNotice) pendingTierNotice = upgradedTier;
+            pendingFocusCelebrate = true;
+            TryFlushPendingFeedback();
+        }
+
+        private bool CanPlayPassiveFeedback()
+        {
+            return IsVisible
+                && !isDragging
+                && !isAiThinking
+                && !isOrbiting
+                && currentPomodoroPhase != PomodoroPhase.Focus
+                && !(lifeBlock != null && lifeBlock.Quiet)
+                && animPhase >= happyUntil
+                && !(lifeEventPose.HasValue && animPhase < lifeEventUntil);
+        }
+
+        private bool TryFlushPendingFeedback()
+        {
+            if (pendingTierNotice <= 0 && !pendingFocusCelebrate) return false;
+            if (!CanPlayPassiveFeedback()) return false;
+
+            if (pendingTierNotice > 0)
+            {
+                int tier = pendingTierNotice;
+                pendingTierNotice = 0;
+                pendingFocusCelebrate = false;
+                if (tier >= 2)
+                {
+                    PlayLifePose(McPetPose.Wave, 2.8);
+                    ShowLifeBubble("在你旁边待着好安心，偶尔打个盹别介意呀", 4.0);
+                }
+                else
+                {
+                    PlayLifePose(McPetPose.Wave, 2.8);
+                    ShowLifeBubble("好像跟你混熟啦，以后会常朝你挥手哦~", 4.0);
+                }
+                return true;
+            }
+
+            if (pendingFocusCelebrate)
+            {
+                pendingFocusCelebrate = false;
+                PlayLifePose(McPetPose.Wave, 2.6);
+                ShowLifeBubble("辛苦啦，这轮专注圆满完成~", 3.8);
+                return true;
+            }
+
+            return false;
+        }
+
         internal void SetAiThinking(bool thinking)
         {
             isAiThinking = thinking;
@@ -401,7 +533,7 @@ namespace DesktopPet.Wpf
         {
             if (config.ClickThrough) return;
             double factor = e.Delta > 0 ? 1.08 : 0.925;
-            double nextSize = Math.Max(110.0, Math.Min(480.0, config.SizePx * factor));
+            double nextSize = Math.Max(110.0, Math.Min(1000.0, config.SizePx * factor));
             if (Math.Abs(nextSize - config.SizePx) < 0.5) return;
 
             double oldCenterX = Left + Width * 0.5;
@@ -416,8 +548,51 @@ namespace DesktopPet.Wpf
             e.Handled = true;
         }
 
+        private void OpenChatInputBar()
+        {
+            ChatInputBar.Visibility = Visibility.Visible;
+            Activate();
+            ChatInputBox.Focus();
+            ResetChatAutoHideTimer();
+        }
+
+        private void CloseChatInputBar()
+        {
+            if (chatAutoHideTimer != null) chatAutoHideTimer.Stop();
+            ChatInputBar.Visibility = Visibility.Collapsed;
+        }
+
+        private void ResetChatAutoHideTimer()
+        {
+            if (chatAutoHideTimer == null)
+            {
+                chatAutoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+                chatAutoHideTimer.Tick += delegate { CloseChatInputBar(); };
+            }
+            chatAutoHideTimer.Stop();
+            chatAutoHideTimer.Start();
+        }
+
+        private void OnChatInputTextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (ChatInputBar.Visibility == Visibility.Visible) ResetChatAutoHideTimer();
+        }
+
+        private void OnChatInputLostFocus(object sender, KeyboardFocusChangedEventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (ChatInputBar.Visibility != Visibility.Visible) return;
+                if (!ChatInputBox.IsKeyboardFocusWithin && !ChatSendBtn.IsMouseOver)
+                {
+                    CloseChatInputBar();
+                }
+            }), DispatcherPriority.Background);
+        }
+
         private void OnChatInputKeyDown(object sender, KeyEventArgs e)
         {
+            ResetChatAutoHideTimer();
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
@@ -426,7 +601,7 @@ namespace DesktopPet.Wpf
             else if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                ChatInputBar.Visibility = Visibility.Collapsed;
+                CloseChatInputBar();
             }
         }
 
@@ -438,9 +613,13 @@ namespace DesktopPet.Wpf
         private void SubmitChatInput()
         {
             string text = (ChatInputBox.Text ?? "").Trim();
-            if (string.IsNullOrEmpty(text)) return;
+            if (string.IsNullOrEmpty(text))
+            {
+                CloseChatInputBar();
+                return;
+            }
             ChatInputBox.Text = "";
-            ChatInputBar.Visibility = Visibility.Collapsed;
+            CloseChatInputBar();
             AiChatSubmitted?.Invoke(text);
         }
 
@@ -463,6 +642,9 @@ namespace DesktopPet.Wpf
 
             if (mcRenderer.LoadSkin(normalized))
             {
+                lockedMcPose = null;
+                lockedBedrockAnim = null;
+                mcRenderer.BedrockAnimationOverride = null;
                 RenderOptions.SetBitmapScalingMode(CustomPetImage, BitmapScalingMode.HighQuality);
                 CustomPetImage.Source = mcRenderer.Bitmap;
                 CustomPetImage.Visibility = Visibility.Visible;
@@ -723,7 +905,10 @@ namespace DesktopPet.Wpf
             else
             {
                 double intensity = bondService != null ? bondService.PatIntensity(petId) : 0.5;
-                if (bondService != null) bondService.RecordPat(petId);
+                int upgradedTier = 0;
+                if (bondService != null) bondService.RecordPat(petId, out upgradedTier);
+                PetPatted?.Invoke();
+                if (upgradedTier > pendingTierNotice) pendingTierNotice = upgradedTier;
                 // 陌生阶段不是「躲」，是「拘谨地打量」：用 Curious 而非 Pat，且时长不至于让人以为没触发
                 patPose = intensity < 0.35 ? McPetPose.Curious : McPetPose.Pat;
                 happyUntil = animPhase + (1.4 + intensity * 1.4);
@@ -739,6 +924,7 @@ namespace DesktopPet.Wpf
         /// </summary>
         private void TryIdleAct()
         {
+            if (TryFlushPendingFeedback()) return;
             if (DateTime.UtcNow < nextIdleActUtc) return;
             // 先排下一次：被过滤条件拦下时不至于每帧重试
             nextIdleActUtc = DateTime.UtcNow.AddSeconds(45 + rng.NextDouble() * 75);
@@ -749,7 +935,19 @@ namespace DesktopPet.Wpf
             if (isDragging || isAiThinking) return;
             if (!IsVisible) return;
 
-            switch (rng.Next(3))
+            int tier = bondService != null ? PetBondService.TierLevel(bondService.Get(petId).Bond) : 0;
+            if (tier >= 2 && bondService != null)
+            {
+                double idleMinutes = (DateTime.UtcNow - bondService.Get(petId).LastInteractUtc).TotalMinutes;
+                if (idleMinutes >= 10.0 && rng.NextDouble() < 0.15)
+                {
+                    PlayLifePose(McPetPose.Sleep, 5.0);
+                    if (rng.NextDouble() < 0.30) ShowLifeBubble("呼…稍微眯一会儿", 3.0);
+                    return;
+                }
+            }
+
+            switch (rng.Next(tier >= 1 ? 5 : 3))
             {
                 case 0:
                     PlayLifePose(McPetPose.Curious, 3.0);
@@ -758,9 +956,17 @@ namespace DesktopPet.Wpf
                 case 1:
                     PlayLifePose(McPetPose.Think, 4.0);
                     break;
-                default:
+                case 2:
                     PlayLifePose(McPetPose.Stretch, 4.0);
                     if (rng.NextDouble() < 0.25) ShowLifeBubble("唔——伸展一下", 2.5);
+                    break;
+                case 3:
+                    PlayLifePose(McPetPose.Wave, 2.6);
+                    if (rng.NextDouble() < 0.35) ShowLifeBubble("嗨~在忙什么呢", 2.8);
+                    break;
+                default:
+                    PlayLifePose(McPetPose.SitSwing, 4.5);
+                    if (rng.NextDouble() < 0.25) ShowLifeBubble("坐一会儿晃晃腿~", 2.8);
                     break;
             }
         }
@@ -846,221 +1052,246 @@ namespace DesktopPet.Wpf
                 }
             }
             if (config.ClickThrough) return;
-            var menu = new ContextMenu
-            {
-                PlacementTarget = RootCanvas,
-                Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint
-            };
+            OpenQuickMenu();
+            e.Handled = true;
+        }
+
+        private void OpenQuickMenu()
+        {
+            try { activeQuickMenu?.Close(); } catch { }
 
             var mergedGuests = GetMergedGuests != null ? GetMergedGuests() : null;
             bool hasGuests = mergedGuests != null && mergedGuests.Count > 0;
+            bool canToggleScene = !(hasGuests && config.McSceneEnabled);
 
-            var toggleSceneItem = new MenuItem
+            var boundPet = config.Pets != null
+                ? config.Pets.Find(p => string.Equals(p.Id, petId, StringComparison.OrdinalIgnoreCase))
+                : null;
+            string petDisplay = boundPet != null && !string.IsNullOrWhiteSpace(boundPet.Name) ? boundPet.Name : "桌宠";
+            string mcSavePath = boundPet != null ? (boundPet.McSavePath ?? "") : "";
+
+            Func<string> getFocusLabel = () =>
             {
-                Header = hasGuests && config.McSceneEnabled
-                    ? "🏞 收起场景（有伙伴做客中）"
-                    : (config.McSceneEnabled ? "🏞 收起场景" : "🏞 展开场景"),
-                IsEnabled = !(hasGuests && config.McSceneEnabled)
+                if (currentPomodoroPhase == PomodoroPhase.Idle) return "开始专注";
+                if (currentPomodoroPhase == PomodoroPhase.WaitingSongEnd) return "立即切歌";
+                return isPomodoroPaused ? "继续专注" : "暂停专注";
             };
-            toggleSceneItem.Click += delegate { ToggleSceneRequested?.Invoke(); };
-            menu.Items.Add(toggleSceneItem);
 
-            var lightMenu = new MenuItem { Header = "🌤 生态光影" };
-            string curLightMode = string.IsNullOrWhiteSpace(config.McLightingMode) ? "auto" : config.McLightingMode.Trim().ToLowerInvariant();
+            var quick = new PetQuickMenuWindow(
+                petDisplay,
+                mcSavePath,
+                config.McSceneEnabled,
+                canToggleScene,
+                getFocusLabel,
+                GetMcMaidSnapshot,
+                GetMcPantrySnacks,
+                FeedMcSnackAsync,
+                BuildPoseQuickOptions,
+                BuildMoreQuickOptions);
+
+            quick.ChatRequested += OpenChatInputBar;
+            quick.ToggleSceneRequested += () => ToggleSceneRequested?.Invoke();
+            quick.PomodoroToggleRequested += () =>
+            {
+                if (currentPomodoroPhase == PomodoroPhase.Idle) pomodoro?.StartFocus();
+                else if (currentPomodoroPhase == PomodoroPhase.WaitingSongEnd) pomodoro?.TriggerWaitingSwitchNow();
+                else pomodoro?.TogglePause();
+            };
+            quick.SettingsRequested += () => OpenSettingsRequested?.Invoke();
+            quick.SpawnPetRequested += () => SpawnCompanionRequested?.Invoke();
+            quick.HidePetRequested += () => HidePetRequested?.Invoke();
+
+            activeQuickMenu = quick;
+            quick.PositionNear(GetCursorDipPoint());
+            quick.Show();
+            quick.Activate();
+        }
+
+        private List<PetQuickMenuWindow.QuickActionOption> BuildPoseQuickOptions()
+        {
+            var list = new List<PetQuickMenuWindow.QuickActionOption>();
+            if (mcRenderer.IsBedrockModel)
+            {
+                list.Add(new PetQuickMenuWindow.QuickActionOption
+                {
+                    Label = "自动（随状态与音乐切换）",
+                    IsSelected = string.IsNullOrEmpty(lockedBedrockAnim),
+                    OnClick = () =>
+                    {
+                        lockedBedrockAnim = null;
+                        mcRenderer.BedrockAnimationOverride = null;
+                    }
+                });
+                foreach (string animName in mcRenderer.BedrockPlayableAnimations)
+                {
+                    string captured = animName;
+                    list.Add(new PetQuickMenuWindow.QuickActionOption
+                    {
+                        Label = FormatBedrockAnimLabel(animName),
+                        IsSelected = string.Equals(lockedBedrockAnim, animName, StringComparison.OrdinalIgnoreCase),
+                        OnClick = () =>
+                        {
+                            lockedBedrockAnim = captured;
+                            mcRenderer.BedrockAnimationOverride = captured;
+                        }
+                    });
+                }
+            }
+            else
+            {
+                var poses = new[]
+                {
+                    Tuple.Create("自动（随音乐主歌/副歌编排）", (McPetPose?)null),
+                    Tuple.Create("🪑 坐下晃腿", (McPetPose?)McPetPose.SitSwing),
+                    Tuple.Create("🎉 欢呼跳跃", (McPetPose?)McPetPose.JumpCheer),
+                    Tuple.Create("💃 原地转圈舞", (McPetPose?)McPetPose.SpinDance),
+                    Tuple.Create("🙆 伸懒腰", (McPetPose?)McPetPose.Stretch),
+                    Tuple.Create("🚶 踏步走", (McPetPose?)McPetPose.Walk),
+                    Tuple.Create("🧐 歪头好奇", (McPetPose?)McPetPose.Curious),
+                    Tuple.Create("🎧 节奏打碟摇摆", (McPetPose?)McPetPose.DjBeat),
+                    Tuple.Create("🫡 敬礼", (McPetPose?)McPetPose.Salute),
+                    Tuple.Create("👏 鼓掌", (McPetPose?)McPetPose.Clap),
+                    Tuple.Create("🙇 鞠躬致意", (McPetPose?)McPetPose.Bow),
+                    Tuple.Create("👋 挥手打招呼", (McPetPose?)McPetPose.Wave),
+                    Tuple.Create("🤔 托腮思考", (McPetPose?)McPetPose.Think),
+                    Tuple.Create("😴 贴地打瞌睡", (McPetPose?)McPetPose.Sleep)
+                };
+                foreach (var p in poses)
+                {
+                    McPetPose? capturedPose = p.Item2;
+                    bool selected = (!capturedPose.HasValue && !lockedMcPose.HasValue) ||
+                                    (capturedPose.HasValue && lockedMcPose.HasValue && capturedPose.Value == lockedMcPose.Value);
+                    list.Add(new PetQuickMenuWindow.QuickActionOption
+                    {
+                        Label = p.Item1,
+                        IsSelected = selected,
+                        OnClick = () => { lockedMcPose = capturedPose; }
+                    });
+                }
+            }
+
+            var bedrockTexNames = mcRenderer.BedrockTextureNames;
+            if (bedrockTexNames != null && bedrockTexNames.Count > 1)
+            {
+                int curTex = config != null ? config.BedrockTextureIndex : 0;
+                for (int i = 0; i < bedrockTexNames.Count; i++)
+                {
+                    int capturedIdx = i;
+                    string texName = string.IsNullOrWhiteSpace(bedrockTexNames[i]) ? ("贴图 " + (i + 1)) : bedrockTexNames[i];
+                    list.Add(new PetQuickMenuWindow.QuickActionOption
+                    {
+                        Label = "🎨 贴图：" + texName,
+                        IsSelected = curTex == i,
+                        OnClick = () => BedrockTextureChangeRequested?.Invoke(capturedIdx)
+                    });
+                }
+            }
+            return list;
+        }
+
+        private List<PetQuickMenuWindow.QuickActionOption> BuildMoreQuickOptions()
+        {
+            var list = new List<PetQuickMenuWindow.QuickActionOption>();
+            list.Add(new PetQuickMenuWindow.QuickActionOption
+            {
+                Label = "🎵 AI 锐评正在听的歌",
+                OnClick = () => AiCommentSongRequested?.Invoke()
+            });
+
+            if (currentPomodoroPhase != PomodoroPhase.Idle)
+            {
+                list.Add(new PetQuickMenuWindow.QuickActionOption
+                {
+                    Label = "⏹ 停止 / 重置番茄钟",
+                    OnClick = () => pomodoro?.Reset()
+                });
+                if (currentPomodoroPhase == PomodoroPhase.Focus || currentPomodoroPhase == PomodoroPhase.ShortBreak || currentPomodoroPhase == PomodoroPhase.LongBreak)
+                {
+                    list.Add(new PetQuickMenuWindow.QuickActionOption
+                    {
+                        Label = "⏳ 心流顺延 +5 分钟",
+                        OnClick = () => pomodoro?.ExtendFocus(5)
+                    });
+                }
+            }
+
+            string curLight = string.IsNullOrWhiteSpace(config.McLightingMode) ? "auto" : config.McLightingMode.Trim().ToLowerInvariant();
             var lightModes = new[]
             {
-                Tuple.Create("auto", "跟随时间"),
-                Tuple.Create("day", "白天"),
-                Tuple.Create("sunset", "黄昏"),
-                Tuple.Create("night", "夜晚")
+                Tuple.Create("auto", "🌤 光影：跟随时间"),
+                Tuple.Create("day", "☀ 光影：白天"),
+                Tuple.Create("sunset", "🌅 光影：黄昏"),
+                Tuple.Create("night", "🌙 光影：夜晚")
             };
             foreach (var lm in lightModes)
             {
                 string modeKey = lm.Item1;
-                var lmItem = new MenuItem
+                list.Add(new PetQuickMenuWindow.QuickActionOption
                 {
-                    Header = lm.Item2,
-                    IsCheckable = true,
-                    IsChecked = string.Equals(curLightMode, modeKey, StringComparison.OrdinalIgnoreCase)
-                };
-                lmItem.Click += delegate { LightingModeChanged?.Invoke(modeKey); };
-                lightMenu.Items.Add(lmItem);
+                    Label = lm.Item2,
+                    IsSelected = string.Equals(curLight, modeKey, StringComparison.OrdinalIgnoreCase),
+                    OnClick = () => LightingModeChanged?.Invoke(modeKey)
+                });
             }
-            menu.Items.Add(lightMenu);
 
             var visitTargets = GetVisitTargets != null ? GetVisitTargets() : null;
-            if (visitTargets != null && visitTargets.Count > 0)
+            if (visitTargets != null)
             {
-                var visitMenu = new MenuItem { Header = "🚶 去找 TA 玩" };
                 foreach (var target in visitTargets)
                 {
+                    if (!target.Item3) continue;
                     string targetId = target.Item1;
-                    bool canJoin = target.Item3;
-                    var item = new MenuItem
+                    list.Add(new PetQuickMenuWindow.QuickActionOption
                     {
-                        Header = canJoin ? target.Item2 : (target.Item2 + "（已满）"),
-                        IsEnabled = canJoin
-                    };
-                    if (canJoin) item.Click += delegate { VisitPetRequested?.Invoke(targetId); };
-                    visitMenu.Items.Add(item);
+                        Label = "🚶 去找 " + target.Item2 + " 玩",
+                        OnClick = () => VisitPetRequested?.Invoke(targetId)
+                    });
                 }
-                menu.Items.Add(visitMenu);
             }
 
-            if (hasGuests)
+            var mergedGuests = GetMergedGuests != null ? GetMergedGuests() : null;
+            if (mergedGuests != null)
             {
-                var splitMenu = new MenuItem { Header = "👋 分开玩" };
                 foreach (var guest in mergedGuests)
                 {
                     string guestId = guest.Item1;
-                    var item = new MenuItem { Header = "放回 " + guest.Item2 };
-                    item.Click += delegate { SplitGuestRequested?.Invoke(guestId); };
-                    splitMenu.Items.Add(item);
+                    list.Add(new PetQuickMenuWindow.QuickActionOption
+                    {
+                        Label = "👋 放回伙伴：" + guest.Item2,
+                        OnClick = () => SplitGuestRequested?.Invoke(guestId)
+                    });
                 }
-                menu.Items.Add(splitMenu);
             }
 
-            menu.Items.Add(new Separator());
-
-            var poseMenu = new MenuItem { Header = "🎭 动作轮盘" };
-            AddPoseMenuItem(poseMenu, "自动（随音乐主歌/副歌编排）", null);
-            poseMenu.Items.Add(new Separator());
-            AddPoseMenuItem(poseMenu, "🪑 坐下晃腿", McPetPose.SitSwing);
-            AddPoseMenuItem(poseMenu, "🎉 欢呼跳跃", McPetPose.JumpCheer);
-            AddPoseMenuItem(poseMenu, "💃 原地转圈舞", McPetPose.SpinDance);
-            AddPoseMenuItem(poseMenu, "🙆 伸懒腰", McPetPose.Stretch);
-            AddPoseMenuItem(poseMenu, "🚶 踏步走", McPetPose.Walk);
-            AddPoseMenuItem(poseMenu, "🧐 歪头好奇", McPetPose.Curious);
-            AddPoseMenuItem(poseMenu, "🎧 节奏打碟摇摆", McPetPose.DjBeat);
-            AddPoseMenuItem(poseMenu, "🫡 敬礼", McPetPose.Salute);
-            AddPoseMenuItem(poseMenu, "👏 鼓掌", McPetPose.Clap);
-            AddPoseMenuItem(poseMenu, "🙇 鞠躬致意", McPetPose.Bow);
-            AddPoseMenuItem(poseMenu, "👋 挥手打招呼", McPetPose.Wave);
-            AddPoseMenuItem(poseMenu, "🤔 托腮思考", McPetPose.Think);
-            AddPoseMenuItem(poseMenu, "😴 贴地打瞌睡", McPetPose.Sleep);
-            poseMenu.Items.Add(new Separator());
-            AddPoseMenuItem(poseMenu, "🙌 双人：右手击掌", McPetPose.HighFive);
-            AddPoseMenuItem(poseMenu, "💬 双人：面对面闲聊", McPetPose.Chatting);
-            AddPoseMenuItem(poseMenu, "🌟 双人：轮流 Solo + 鼓掌", McPetPose.StageSolo);
-            poseMenu.Items.Add(new Separator());
-            AddPoseMenuItem(poseMenu, "🤝 多人：围圈拉手转圈", McPetPose.CircleHold);
-            AddPoseMenuItem(poseMenu, "🪑 多人：围在一起坐下", McPetPose.CircleSit);
-            AddPoseMenuItem(poseMenu, "🛌 多人：围在一起躺下", McPetPose.CircleNap);
-            menu.Items.Add(poseMenu);
-
-            var resetOrbit = new MenuItem { Header = "↺ 重置 3D 视角与缩放" };
-            resetOrbit.Click += delegate { mcRenderer.ResetCameraOrbit(); };
-            menu.Items.Add(resetOrbit);
-            menu.Items.Add(new Separator());
-
-            var chatItem = new MenuItem { Header = "💬 和桌宠聊天" };
-            chatItem.Click += delegate
+            list.Add(new PetQuickMenuWindow.QuickActionOption
             {
-                ChatInputBar.Visibility = Visibility.Visible;
-                Activate();
-                ChatInputBox.Focus();
-            };
-            menu.Items.Add(chatItem);
-
-            var commentSong = new MenuItem { Header = "🎵 AI 锐评正在听的歌" };
-            commentSong.Click += delegate { AiCommentSongRequested?.Invoke(); };
-            menu.Items.Add(commentSong);
-            menu.Items.Add(new Separator());
-
-            var pomoItem = new MenuItem
+                Label = "↺ 重置 3D 视角与缩放",
+                OnClick = () => mcRenderer.ResetCameraOrbit()
+            });
+            list.Add(new PetQuickMenuWindow.QuickActionOption
             {
-                Header = currentPomodoroPhase == PomodoroPhase.Idle
-                    ? "🍅 开始专注 (" + (pomodoro != null ? pomodoro.GetFirstFocusMinutes() : 25) + " 分钟)"
-                    : "⏹ 停止/重置番茄钟"
-            };
-            pomoItem.Click += delegate
-            {
-                if (currentPomodoroPhase == PomodoroPhase.Idle) pomodoro?.StartFocus();
-                else pomodoro?.Reset();
-            };
-            menu.Items.Add(pomoItem);
-
-            var presetMenu = new MenuItem { Header = "🎯 专注节奏" };
-            var presetDefs = new[]
-            {
-                new[] { "classic", "经典 25/5" },
-                new[] { "progressive", "渐进破冰 10-3-15-3-25-15" },
-                new[] { "campus45", "校园 45/10" },
-                new[] { "deep52", "深度心流 52/17" },
-                new[] { "custom", "自定义序列" }
-            };
-            string currentPreset = (config.PomodoroPreset ?? "classic").Trim().ToLowerInvariant();
-            foreach (var def in presetDefs)
-            {
-                string key = def[0];
-                var presetItem = new MenuItem
-                {
-                    Header = string.Equals(key, currentPreset, StringComparison.OrdinalIgnoreCase)
-                        ? "✓ " + def[1] : def[1]
-                };
-                presetItem.Click += delegate { PomodoroPresetChangeRequested?.Invoke(key); };
-                presetMenu.Items.Add(presetItem);
-            }
-            menu.Items.Add(presetMenu);
-
-            if (currentPomodoroPhase == PomodoroPhase.Focus || currentPomodoroPhase == PomodoroPhase.ShortBreak ||
-                currentPomodoroPhase == PomodoroPhase.LongBreak)
-            {
-                var extendItem = new MenuItem { Header = "⏳ 心流顺延 +5 分钟" };
-                extendItem.Click += delegate { pomodoro?.ExtendFocus(5); };
-                menu.Items.Add(extendItem);
-            }
-
-            if (currentPomodoroPhase == PomodoroPhase.WaitingSongEnd)
-            {
-                var switchNow = new MenuItem { Header = "🎶 立即切换到目标歌曲" };
-                switchNow.Click += delegate { pomodoro?.TriggerWaitingSwitchNow(); };
-                menu.Items.Add(switchNow);
-            }
-
-            menu.Items.Add(new Separator());
-
-            var playPause = new MenuItem { Header = "⏯ 播放 / 暂停" };
-            playPause.Click += delegate
-            {
-                var state = NetEaseTransport.GetPlaybackState();
-                NetEaseTransport.TrySetPlayback(state != NetEasePlaybackState.Playing);
-            };
-            menu.Items.Add(playPause);
-
-            var nextTrack = new MenuItem { Header = "⏭ 下一首" };
-            nextTrack.Click += delegate { NetEaseTransport.TryNextTrack(); };
-            menu.Items.Add(nextTrack);
-            menu.Items.Add(new Separator());
-
-            var clickThrough = new MenuItem { Header = "👻 开启鼠标穿透（需在工具箱关闭）" };
-            clickThrough.Click += delegate { ToggleClickThroughRequested?.Invoke(); };
-            menu.Items.Add(clickThrough);
-
-            var spawnItem = new MenuItem { Header = "➕ 召唤新伙伴" };
-            spawnItem.Click += delegate { SpawnCompanionRequested?.Invoke(); };
-            menu.Items.Add(spawnItem);
-
-            var settingsItem = new MenuItem { Header = "⚙ 打开桌宠与番茄钟页面" };
-            settingsItem.Click += delegate { OpenSettingsRequested?.Invoke(); };
-            menu.Items.Add(settingsItem);
-
-            var hideItem = new MenuItem { Header = "✕ 暂时隐藏桌宠" };
-            hideItem.Click += delegate { HidePetRequested?.Invoke(); };
-            menu.Items.Add(hideItem);
-
-            Activate();
-            menu.IsOpen = true;
-            e.Handled = true;
+                Label = "👻 开启鼠标穿透（设置页可关）",
+                OnClick = () => ToggleClickThroughRequested?.Invoke()
+            });
+            return list;
         }
 
-        private void AddPoseMenuItem(MenuItem parent, string header, McPetPose? pose)
+
+        private static string FormatBedrockAnimLabel(string animName)
         {
-            bool selected = (!pose.HasValue && !lockedMcPose.HasValue) ||
-                            (pose.HasValue && lockedMcPose.HasValue && pose.Value == lockedMcPose.Value);
-            var item = new MenuItem { Header = (selected ? "✓ " : "") + header };
-            item.Click += delegate { lockedMcPose = pose; };
-            parent.Items.Add(item);
+            string n = (animName ?? "").Trim().ToLowerInvariant();
+            if (n.StartsWith("dance", StringComparison.Ordinal)) return "💃 " + animName;
+            if (n == "keyboard") return "🎹 " + animName;
+            if (n == "sit" || n == "chair") return "🪑 " + animName;
+            if (n == "sleep") return "😴 " + animName;
+            if (n == "beg") return "🥺 " + animName;
+            if (n == "picnic") return "🧺 " + animName;
+            if (n == "gomoku") return "⚫ " + animName;
+            if (n == "walk" || n == "run") return "🚶 " + animName;
+            if (n == "idle" || n == "idle2") return "🌸 " + animName;
+            if (n.StartsWith("extra", StringComparison.Ordinal) || n.StartsWith("action", StringComparison.Ordinal))
+                return "✨ " + animName;
+            return "🎭 " + animName;
         }
 
         /// <summary>

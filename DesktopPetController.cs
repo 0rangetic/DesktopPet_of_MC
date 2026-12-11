@@ -18,7 +18,12 @@ namespace DesktopPet.Wpf
         private readonly PomodoroTimerService pomodoro;
         private readonly PetLifeService life;
         private readonly PetBondService bond;
+        private readonly McMaidSyncService mcSync = new McMaidSyncService();
         private readonly DispatcherTimer bondTimer;
+        private readonly DispatcherTimer mcSyncTimer;
+        private readonly Dictionary<string, DateTime> lastMcWarnUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        private DateTime lastBondTickUtc = DateTime.UtcNow;
+        private int lastCompletedPomodoros;
         private readonly DispatcherTimer trackPollTimer;
         private readonly object historyLock = new object();
         private readonly List<string> recentTracks = new List<string>();
@@ -48,6 +53,7 @@ namespace DesktopPet.Wpf
 
         /// <summary>关系状态服务：设置页读「相处 N 天 · 等级」，也可重置单只。</summary>
         public PetBondService Bond { get { return bond; } }
+        public McMaidSyncService McSync { get { return mcSync; } }
         public PomodoroTimerService Pomodoro { get { return pomodoro; } }
         public string LifeDescription { get { return life != null ? life.DescribeNow() : ""; } }
         public DesktopPetAudioMeter AudioMeter { get { return audioMeter; } }
@@ -82,14 +88,45 @@ namespace DesktopPet.Wpf
             life.BlockChanged += OnLifeBlockChanged;
             life.EventFired += OnLifeEventFired;
 
-            // 关系状态：1 分钟一次轻量回落，不进渲染循环
+            // 关系状态：1 分钟一次轻量回落 + 有效音乐陪伴计时，不进渲染循环
+            lastCompletedPomodoros = config.TotalCompletedPomodoros;
             bond = new PetBondService();
             bond.Enabled = config.StateEnabled;
             bondTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
             bondTimer.Tick += delegate
             {
-                bond.Tick(TimeSpan.FromMinutes(1));
+                DateTime now = DateTime.UtcNow;
+                TimeSpan elapsed = now - lastBondTickUtc;
+                lastBondTickUtc = now;
+                bond.Tick(elapsed);
+                mcSync.TickOfflineHunger(elapsed);
+
+                // 仅在正常 1 分钟节奏（过滤休眠/锁屏跳变）且桌宠可见并播放音乐时累计有效陪伴时长
+                if (elapsed > TimeSpan.Zero && elapsed <= TimeSpan.FromMinutes(2))
+                {
+                    foreach (var kv in petWindows)
+                    {
+                        var w = kv.Value;
+                        if (w == null || !w.IsVisible || !w.IsMusicPlaying) continue;
+                        int upgradedTier;
+                        bool musicRewarded = bond.RecordMusicMinute(kv.Key, out upgradedTier);
+                        if (musicRewarded)
+                        {
+                            string maidUuid = GetBoundMaidUuid(kv.Key);
+                            if (!string.IsNullOrEmpty(maidUuid))
+                            {
+                                var _ = ApplyMcFavorabilityDeltaAsync(kv.Key, maidUuid, 1, isPat: false, showFeedback: false);
+                            }
+                        }
+                        if (upgradedTier > 0) w.NotifyTierUp(upgradedTier);
+                    }
+                }
             };
+
+            mcSyncTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) };
+            mcSyncTimer.Tick += async (s, e) => await RefreshMcSyncAsync();
+            mcSyncTimer.Start();
+            var _initMc = RefreshMcSyncAsync();
 
             DesktopPetLogger.Info("桌宠", "控制器就绪：启用=" + config.Enabled
                 + "，桌宠数=" + (config.Pets != null ? config.Pets.Count : 0));
@@ -102,12 +139,8 @@ namespace DesktopPet.Wpf
         private const int MOD_ALT = 0x0001;
         private const int MOD_CONTROL = 0x0002;
         private const int MOD_SHIFT = 0x0004;
+        private const int MOD_WIN = 0x0008;
         private const int MOD_NOREPEAT = 0x4000;
-
-        // 候选组合：首个注册成功的即为当前热键（Ctrl+Alt+P 常被输入法/显卡工具占用）
-        private static readonly int[] HotkeyMods = { MOD_CONTROL | MOD_ALT, MOD_CONTROL | MOD_ALT, MOD_CONTROL | MOD_ALT, MOD_CONTROL | MOD_ALT | MOD_SHIFT };
-        private static readonly int[] HotkeyKeys = { 0x50, 0x48, 0x44, 0x50 };
-        private static readonly string[] HotkeyLabels = { "Ctrl+Alt+P", "Ctrl+Alt+H", "Ctrl+Alt+D", "Ctrl+Alt+Shift+P" };
 
         [DllImport("user32.dll")]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, int fsModifiers, int vk);
@@ -120,6 +153,45 @@ namespace DesktopPet.Wpf
 
         /// <summary>当前实际注册成功的热键组合（供托盘提示显示），注册失败时为空。</summary>
         internal string HotkeyLabel { get { return activeHotkeyLabel; } }
+
+        /// <summary>把修饰键位 + 虚拟键码转成「Ctrl+Alt+P」这样的显示文本。</summary>
+        internal static string FormatHotkey(int mods, int vk)
+        {
+            var parts = new List<string>();
+            if ((mods & MOD_CONTROL) != 0) parts.Add("Ctrl");
+            if ((mods & MOD_ALT) != 0) parts.Add("Alt");
+            if ((mods & MOD_SHIFT) != 0) parts.Add("Shift");
+            if ((mods & MOD_WIN) != 0) parts.Add("Win");
+            parts.Add(System.Windows.Input.KeyInterop.KeyFromVirtualKey(vk).ToString());
+            return string.Join("+", parts);
+        }
+
+        /// <summary>
+        /// 设置页调用：试注册新热键（冲突检测就是试注册——Windows 没有「查询是否被占用」的接口）。
+        /// 成功则写入配置并生效；失败则恢复旧热键，返回错误文本。无需校验组合是否合理，用户说了算。
+        /// </summary>
+        internal string TrySetHotkey(int mods, int vk)
+        {
+            if (hotkeySource == null) return "热键窗口未就绪";
+            IntPtr h = hotkeySource.Handle;
+            UnregisterHotKey(h, HotkeyId);
+            if (RegisterHotKey(h, HotkeyId, mods | MOD_NOREPEAT, vk))
+            {
+                activeHotkeyLabel = FormatHotkey(mods, vk);
+                DesktopPetLogger.Info("热键", "热键已改为：" + activeHotkeyLabel);
+                config.HotkeyMods = mods;
+                config.HotkeyKey = vk;
+                ApplyConfig(config, true);
+                return "";
+            }
+            // 新组合被占用：把旧的拿回来
+            if (config.HotkeyKey != 0 && RegisterHotKey(h, HotkeyId, config.HotkeyMods | MOD_NOREPEAT, config.HotkeyKey))
+                activeHotkeyLabel = FormatHotkey(config.HotkeyMods, config.HotkeyKey);
+            else
+                activeHotkeyLabel = "";
+            DesktopPetLogger.Warn("热键", FormatHotkey(mods, vk) + " 注册失败（已被其他程序占用）");
+            return FormatHotkey(mods, vk) + " 已被其他程序占用";
+        }
 
         private void StartGlobalHotkey()
         {
@@ -136,17 +208,15 @@ namespace DesktopPet.Wpf
                 hotkeySource = new HwndSource(parameters);
                 hotkeySource.AddHook(HotkeyWndProc);
 
-                for (int i = 0; i < HotkeyLabels.Length; i++)
+                // 只尝试用户配置的这一个组合，不再自动退让；被占用就留空，用户去设置页换
+                string label = FormatHotkey(config.HotkeyMods, config.HotkeyKey);
+                if (RegisterHotKey(hotkeySource.Handle, HotkeyId, config.HotkeyMods | MOD_NOREPEAT, config.HotkeyKey))
                 {
-                    if (RegisterHotKey(hotkeySource.Handle, HotkeyId, HotkeyMods[i] | MOD_NOREPEAT, HotkeyKeys[i]))
-                    {
-                        activeHotkeyLabel = HotkeyLabels[i];
-                        DesktopPetLogger.Info("热键", "全局热键已注册：" + activeHotkeyLabel + " 隐藏/恢复全部桌宠");
-                        return;
-                    }
-                    DesktopPetLogger.Warn("热键", HotkeyLabels[i] + " 注册失败（已被其他程序占用），尝试下一个组合");
+                    activeHotkeyLabel = label;
+                    DesktopPetLogger.Info("热键", "全局热键已注册：" + label + " 隐藏/恢复全部桌宠");
+                    return;
                 }
-                DesktopPetLogger.Warn("热键", "所有候选组合均被占用，全局热键不可用；托盘菜单仍可隐藏桌宠");
+                DesktopPetLogger.Warn("热键", label + " 注册失败（已被其他程序占用），全局热键不可用；请在设置页更换，托盘菜单仍可隐藏桌宠");
             }
             catch (Exception ex)
             {
@@ -445,6 +515,10 @@ namespace DesktopPet.Wpf
             string audioAtmosphere = audioMeter.GetAtmosphereSummary();
             string persona = ResolveAiPersona(petId);
             string bondContext = bond.DescribeForAi(petId);
+            string maidUuid = GetBoundMaidUuid(petId);
+            string mcDesc = !string.IsNullOrEmpty(maidUuid) ? mcSync.DescribeForAi(maidUuid) : null;
+            if (!string.IsNullOrEmpty(mcDesc))
+                bondContext = string.IsNullOrEmpty(bondContext) ? mcDesc : (bondContext + "；" + mcDesc);
 
             ForPetWindow(petId, w => w.SetAiThinking(true));
             ShowBubbleToPet("💭 思考中…", petId);
@@ -452,7 +526,17 @@ namespace DesktopPet.Wpf
             ForPetWindow(petId, w => w.SetAiThinking(false));
             if (res.Item1)
             {
-                ForPetWindow(petId, w => w.TriggerHappyReaction());
+                int upgradedTier;
+                bond.RecordChat(petId, out upgradedTier);
+                if (!string.IsNullOrEmpty(maidUuid))
+                {
+                    var _ = ApplyMcFavorabilityDeltaAsync(petId, maidUuid, 2, isPat: false, showFeedback: false);
+                }
+                ForPetWindow(petId, w =>
+                {
+                    w.TriggerHappyReaction();
+                    if (upgradedTier > 0) w.NotifyTierUp(upgradedTier);
+                });
                 ShowBubbleToPet(res.Item2, petId);
             }
             else
@@ -471,6 +555,10 @@ namespace DesktopPet.Wpf
             string audioAtmosphere = audioMeter.GetAtmosphereSummary();
             string persona = ResolveAiPersona(petId);
             string bondContext = bond.DescribeForAi(petId);
+            string maidUuid2 = GetBoundMaidUuid(petId);
+            string mcDesc2 = !string.IsNullOrEmpty(maidUuid2) ? mcSync.DescribeForAi(maidUuid2) : null;
+            if (!string.IsNullOrEmpty(mcDesc2))
+                bondContext = string.IsNullOrEmpty(bondContext) ? mcDesc2 : (bondContext + "；" + mcDesc2);
 
             ForPetWindow(petId, w => w.SetAiThinking(true));
             ShowBubbleToPet("🎵 正在听这首歌…", petId);
@@ -478,7 +566,17 @@ namespace DesktopPet.Wpf
             ForPetWindow(petId, w => w.SetAiThinking(false));
             if (res.Item1)
             {
-                ForPetWindow(petId, w => w.TriggerHappyReaction());
+                int upgradedTier;
+                bond.RecordChat(petId, out upgradedTier);
+                if (!string.IsNullOrEmpty(maidUuid2))
+                {
+                    var _ = ApplyMcFavorabilityDeltaAsync(petId, maidUuid2, 2, isPat: false, showFeedback: false);
+                }
+                ForPetWindow(petId, w =>
+                {
+                    w.TriggerHappyReaction();
+                    if (upgradedTier > 0) w.NotifyTierUp(upgradedTier);
+                });
                 ShowBubbleToPet(res.Item2, petId);
             }
             else
@@ -641,6 +739,7 @@ namespace DesktopPet.Wpf
             if (pet != null)
             {
                 winCfg.SkinPath = pet.SkinPath;
+                winCfg.BedrockTextureIndex = pet.BedrockTextureIndex;
                 winCfg.Left = pet.Left;
                 winCfg.Top = pet.Top;
                 winCfg.AiPersona = pet.AiPersona;
@@ -740,12 +839,33 @@ namespace DesktopPet.Wpf
                         win.SpawnCompanionRequested += SpawnNewPet;
                         win.AiChatSubmitted += text => SendAiChatAsync(text, capturedId);
                         win.AiCommentSongRequested += () => CommentCurrentSongAsync(capturedId);
+                        win.GetMcStatusSummary = () => GetMcMaidStatusText(capturedId);
+                        win.GetMcMaidSnapshot = () => GetMcMaidSnapshot(capturedId);
+                        win.GetMcPantrySnacks = () => mcSync.GetPantrySnacks();
+                        win.FeedMcSnackRequested = itemId => { var _ = FeedPetFromMcPantryAsync(capturedId, itemId); };
+                        win.FeedMcSnackAsync = itemId => FeedPetFromMcPantryAsync(capturedId, itemId);
+                        win.PetPatted += () => OnPetPattedForMc(capturedId);
                         win.PomodoroPresetChangeRequested += preset =>
                         {
                             var updated = config.Clone();
                             updated.PomodoroPreset = (preset ?? "classic").Trim().ToLowerInvariant();
                             ApplyConfig(updated, true);
                             ReportTask?.Invoke("番茄钟", "完成", "专注节奏已切换，倒计时已重新开始。");
+                        };
+                        win.BedrockTextureChangeRequested += texIdx =>
+                        {
+                            var updated = config.Clone();
+                            if (updated.Pets != null)
+                            {
+                                var target = updated.Pets.FirstOrDefault(p => p != null && string.Equals(p.Id, capturedId, StringComparison.OrdinalIgnoreCase));
+                                if (target != null)
+                                {
+                                    target.BedrockTextureIndex = Math.Max(0, texIdx);
+                                    if (updated.Pets.Count > 0 && updated.Pets[0] == target)
+                                        updated.BedrockTextureIndex = target.BedrockTextureIndex;
+                                }
+                            }
+                            ApplyConfig(updated, false);
                         };
                         win.UpdatePomodoroState(pomodoro.GetSnapshot());
                         win.ApplyThemeAccent(lastAppliedUiAccent);
@@ -814,6 +934,23 @@ namespace DesktopPet.Wpf
             {
                 config.TodayCompletedPomodoros = snap.TodayCompleted;
                 config.TotalCompletedPomodoros = snap.TotalCompleted;
+                if (snap.TotalCompleted > lastCompletedPomodoros)
+                {
+                    lastCompletedPomodoros = snap.TotalCompleted;
+                    foreach (var kv in petWindows)
+                    {
+                        var w = kv.Value;
+                        if (w == null || !w.IsVisible) continue;
+                        int upgradedTier;
+                        bond.RecordFocusComplete(kv.Key, out upgradedTier);
+                        string maidUuid = GetBoundMaidUuid(kv.Key);
+                        if (!string.IsNullOrEmpty(maidUuid))
+                        {
+                            var _ = ApplyMcFavorabilityDeltaAsync(kv.Key, maidUuid, 3, isPat: false, showFeedback: false);
+                        }
+                        w.NotifyFocusCompleted(upgradedTier);
+                    }
+                }
             }
             ForEachPetWindow(w => w.UpdatePomodoroState(snap));
             PomodoroChanged?.Invoke(snap);
@@ -1082,10 +1219,135 @@ namespace DesktopPet.Wpf
             petWindows.Clear();
         }
 
+        private string GetBoundMaidUuid(string petId)
+        {
+            if (config.Pets == null || string.IsNullOrWhiteSpace(petId)) return "";
+            var pet = config.Pets.FirstOrDefault(p => p != null && string.Equals(p.Id, petId, StringComparison.OrdinalIgnoreCase));
+            return pet != null && !string.IsNullOrWhiteSpace(pet.McMaidUuid) ? pet.McMaidUuid.Trim() : "";
+        }
+
+        public McMaidSnapshot GetMcMaidSnapshot(string petId)
+        {
+            string maidUuid = GetBoundMaidUuid(petId);
+            if (string.IsNullOrEmpty(maidUuid)) return null;
+            return mcSync.GetCachedMaid(maidUuid);
+        }
+
+        public string GetMcMaidStatusText(string petId)
+        {
+            string maidUuid = GetBoundMaidUuid(petId);
+            if (string.IsNullOrEmpty(maidUuid)) return "";
+            var snap = mcSync.GetCachedMaid(maidUuid);
+            if (snap == null) return "🔗 已绑定 MC 女仆（等待同步…）";
+            string title = !string.IsNullOrWhiteSpace(snap.Name) ? snap.Name : (!string.IsNullOrWhiteSpace(snap.ModelId) ? snap.ModelId.Replace("geckolib:", "") : "女仆");
+            string mode = snap.FromLiveBridge ? "在线" : "休假";
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "🦊 {0} ({1}) · Lv{2} 好感 {3} · 饱食 {4}/20 · 血量 {5:0.#}/{6:0.#}",
+                title, mode, snap.FavorabilityLevel, snap.Favorability, snap.Hunger, snap.Health, snap.MaxHealth);
+        }
+
+        public async System.Threading.Tasks.Task RefreshMcSyncAsync()
+        {
+            var savePaths = (config.Pets ?? new List<PetProfile>())
+                .Where(p => p != null && !string.IsNullOrWhiteSpace(p.McSavePath))
+                .Select(p => p.McSavePath)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            await mcSync.RefreshAsync(savePaths);
+
+            if (config.Pets == null) return;
+            foreach (var pet in config.Pets)
+            {
+                if (pet == null || string.IsNullOrWhiteSpace(pet.McMaidUuid)) continue;
+                var snap = mcSync.GetCachedMaid(pet.McMaidUuid);
+                if (snap == null) continue;
+
+                bond.SyncFromMcFavorability(pet.Id, snap.Favorability);
+
+                // 低饱食或低血量轻提示（30 分钟冷却，且仅在窗口可见时）
+                DesktopPetWindow win;
+                if (petWindows.TryGetValue(pet.Id, out win) && win != null && win.IsVisible)
+                {
+                    bool lowHunger = snap.Hunger <= 4;
+                    bool lowHp = snap.MaxHealth > 0 && snap.Health < snap.MaxHealth * 0.4;
+                    if (lowHunger || lowHp)
+                    {
+                        DateTime lastWarn;
+                        if (!lastMcWarnUtc.TryGetValue(pet.Id, out lastWarn) || (DateTime.UtcNow - lastWarn).TotalMinutes >= 30)
+                        {
+                            lastMcWarnUtc[pet.Id] = DateTime.UtcNow;
+                            string msg = lowHp
+                                ? "呜…MC 里血量有点低了，喂点好吃的吧~"
+                                : "肚子咕咕叫啦…右键「投喂零食」给我吃点东西吧~";
+                            win.ShowLifeBubble(msg, 4.0);
+                        }
+                    }
+                }
+            }
+        }
+
+        private async System.Threading.Tasks.Task<McFeedResult> FeedPetFromMcPantryAsync(string petId, string itemId)
+        {
+            string maidUuid = GetBoundMaidUuid(petId);
+            if (string.IsNullOrEmpty(maidUuid))
+            {
+                ShowBubbleToPet("还没有在设置页绑定 MC 女仆哦~", petId);
+                return new McFeedResult { Success = false, Error = "未绑定 MC 女仆" };
+            }
+            McFeedResult res = await mcSync.FeedMaidFromPantryAsync(maidUuid, itemId);
+            if (res.Success)
+            {
+                if (res.UpdatedSnapshot != null) bond.SyncFromMcFavorability(petId, res.UpdatedSnapshot.Favorability);
+                ForPetWindow(petId, w =>
+                {
+                    w.TriggerHappyReaction();
+                    w.ShowFloatingFeedback("+" + res.Nutrition + " 饱食  +" + res.FavDelta + " 好感 ♥",
+                        System.Windows.Media.Color.FromRgb(253, 224, 71));
+                    w.ShowLifeBubble(res.IsOnline
+                        ? "啊呜~ " + res.FoodName + "好好吃！好感和饱食度都涨啦~"
+                        : "啊呜~ 吃掉 " + res.FoodName + " 啦，下次进 MC 会自动同步过去~", 3.5);
+                });
+            }
+            else
+            {
+                ShowBubbleToPet(string.IsNullOrEmpty(res.Error) ? "零食袋空啦，去 MC 次元箱补点货吧~" : res.Error, petId);
+            }
+            return res;
+        }
+
+        private async void OnPetPattedForMc(string petId)
+        {
+            string maidUuid = GetBoundMaidUuid(petId);
+            if (string.IsNullOrEmpty(maidUuid)) return;
+            await ApplyMcFavorabilityDeltaAsync(petId, maidUuid, 1, isPat: true, showFeedback: true);
+        }
+
+        private async System.Threading.Tasks.Task ApplyMcFavorabilityDeltaAsync(string petId, string maidUuid, int delta, bool isPat, bool showFeedback)
+        {
+            try
+            {
+                int applied = await mcSync.QueueFavorabilityDeltaAsync(maidUuid, delta, isPat);
+                if (applied <= 0) return;
+                var snap = mcSync.GetCachedMaid(maidUuid);
+                if (snap != null) bond.SyncFromMcFavorability(petId, snap.Favorability);
+                if (showFeedback)
+                {
+                    ForPetWindow(petId, w => w.ShowFloatingFeedback("+" + applied + " 好感 ♥",
+                        System.Windows.Media.Color.FromRgb(249, 168, 212)));
+                }
+            }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Warn("MC同步", "更新好感度失败", ex);
+            }
+        }
+
         public void Dispose()
         {
             trackPollTimer.Stop();
             bondTimer.Stop();
+            if (mcSyncTimer != null) mcSyncTimer.Stop();
             StopGlobalHotkey();
             CloseAllPetWindows();
             life.Dispose();

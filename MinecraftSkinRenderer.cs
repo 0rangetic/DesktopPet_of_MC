@@ -162,6 +162,8 @@ namespace DesktopPet.Wpf
             public bool IsLegacy64x32;
             public bool IsSlimArm;
             public string Path;
+            public BedrockModelData BedrockModel;
+            public List<Tex2D> BedrockTextures;
         }
 
         private sealed class PoseState
@@ -226,14 +228,21 @@ namespace DesktopPet.Wpf
         private readonly Tex2D reusableInnerBeamTex = new Tex2D { Bgra = new byte[4], W = 1, H = 1 };
         private readonly Tex2D reusableOuterBeamTex = new Tex2D { Bgra = new byte[4], W = 1, H = 1 };
 
-        // 原生 1024x1024 极致超清渲染缓冲
-        private const int OutW = 1024;
-        private const int OutH = 1024;
-        private const int SsW = OutW;
-        private const int SsH = OutH;
-        private readonly byte[] ssBgra = new byte[SsW * SsH * 4];
-        private readonly float[] ssZBuf = new float[SsW * SsH];
-        private readonly WriteableBitmap bitmap;
+        // 原生高分辨率渲染缓冲（默认 2048x2048，支持 1024 / 1536 / 2048 动态切换）
+        private int outW;
+        private int outH;
+        private int ssW;
+        private int ssH;
+        private byte[] ssBgra;
+        private float[] ssZBuf;
+        private WriteableBitmap bitmap;
+
+        // Bedrock (.bbmodel) 骨骼树与关键帧动画状态
+        private BedrockModelData bedrockModel;
+        private readonly List<Tex2D> bedrockTextures = new List<Tex2D>();
+        private int activeBedrockTextureIndex;
+        private string[] bedrockPlayableAnimations = new string[0];
+        private readonly BedrockAnimationPlayer bedrockAnimPlayer = new BedrockAnimationPlayer();
 
         // 骨骼平滑插值当前状态 (Pose Blending)
         private readonly PoseState mainPoseState = new PoseState();
@@ -248,7 +257,25 @@ namespace DesktopPet.Wpf
         private float cometHead;
 
         public WriteableBitmap Bitmap { get { return bitmap; } }
-        public bool HasSkin { get { return skinTex != null; } }
+        public int RenderResolution { get { return outW; } }
+        public bool HasSkin { get { return skinTex != null || bedrockModel != null; } }
+        public bool IsBedrockModel { get { return bedrockModel != null; } }
+        public string BedrockAnimationOverride { get; set; }
+        public IReadOnlyList<string> BedrockPlayableAnimations { get { return bedrockPlayableAnimations; } }
+        public int ActiveBedrockTextureIndex
+        {
+            get { return activeBedrockTextureIndex; }
+            set { activeBedrockTextureIndex = Math.Max(0, value); }
+        }
+        public IReadOnlyList<string> BedrockTextureNames
+        {
+            get
+            {
+                return bedrockModel != null
+                    ? (IReadOnlyList<string>)bedrockModel.TextureNames
+                    : new string[0];
+            }
+        }
         public bool SceneEnabled { get; set; } = true;
         public string ScenePreset { get; set; } = "auto";
         public string LightingMode { get; set; } = "auto";
@@ -526,7 +553,24 @@ namespace DesktopPet.Wpf
 
         public MinecraftSkinRenderer()
         {
-            bitmap = new WriteableBitmap(OutW, OutH, 96, 96, PixelFormats.Bgra32, null);
+            SetResolution(2048);
+        }
+
+        public bool SetResolution(int resolution)
+        {
+            if (resolution != 1024 && resolution != 1536 && resolution != 2048)
+                resolution = 2048;
+            if (outW == resolution && bitmap != null)
+                return false;
+
+            outW = resolution;
+            outH = resolution;
+            ssW = resolution;
+            ssH = resolution;
+            ssBgra = new byte[ssW * ssH * 4];
+            ssZBuf = new float[ssW * ssH];
+            bitmap = new WriteableBitmap(outW, outH, 96, 96, PixelFormats.Bgra32, null);
+            return true;
         }
 
         public void SetMultiPetConfig(string syncMode, List<MultiPetSlotConfig> slots, List<DesktopPetPreset> presets)
@@ -559,6 +603,26 @@ namespace DesktopPet.Wpf
             LoadedSkin cached;
             if (extraSkinCache.TryGetValue(normalized, out cached)) return cached;
 
+            if (normalized.EndsWith(".bbmodel", StringComparison.OrdinalIgnoreCase))
+            {
+                var model = BedrockModelLoader.LoadBbmodel(normalized);
+                if (model == null || model.TexturePngBytes.Count == 0) return null;
+                var texList = new List<Tex2D>();
+                foreach (var png in model.TexturePngBytes)
+                {
+                    texList.Add(LoadTextureBytes(png));
+                }
+                if (texList.Count == 0 || texList[0] == null) return null;
+                var bbLoaded = new LoadedSkin
+                {
+                    Path = normalized,
+                    BedrockModel = model,
+                    BedrockTextures = texList
+                };
+                extraSkinCache[normalized] = bbLoaded;
+                return bbLoaded;
+            }
+
             var tex = LoadTextureFile(normalized);
             if (tex == null || tex.W < 64 || tex.H < 32) return null;
             int scale = Math.Max(1, tex.W / 64);
@@ -585,12 +649,34 @@ namespace DesktopPet.Wpf
         public bool LoadSkin(string path)
         {
             string normalized = (path ?? "").Trim();
-            if (string.Equals(normalized, loadedSkinPath, StringComparison.OrdinalIgnoreCase) && skinTex != null)
+            if (string.Equals(normalized, loadedSkinPath, StringComparison.OrdinalIgnoreCase) &&
+                (skinTex != null || bedrockModel != null))
                 return true;
 
             loadedSkinPath = normalized;
             skinTex = null;
+            bedrockModel = null;
+            bedrockTextures.Clear();
+            activeBedrockTextureIndex = 0;
+            BedrockAnimationOverride = null;
+            bedrockPlayableAnimations = new string[0];
+
             if (string.IsNullOrEmpty(normalized) || !File.Exists(normalized)) return false;
+
+            if (normalized.EndsWith(".bbmodel", StringComparison.OrdinalIgnoreCase))
+            {
+                var model = BedrockModelLoader.LoadBbmodel(normalized);
+                if (model == null || model.TexturePngBytes.Count == 0) return false;
+                foreach (var png in model.TexturePngBytes)
+                {
+                    var t2d = LoadTextureBytes(png);
+                    bedrockTextures.Add(t2d);
+                }
+                if (bedrockTextures.Count == 0 || bedrockTextures[0] == null) return false;
+                bedrockModel = model;
+                bedrockPlayableAnimations = BedrockAnimationPlayer.GetPlayableAnimations(model).ToArray();
+                return true;
+            }
 
             var tex = LoadTextureFile(normalized);
             if (tex == null || tex.W < 64 || tex.H < 32) return false;
@@ -655,7 +741,7 @@ namespace DesktopPet.Wpf
 
         public void Render(McPetPose pose, double time, float energy, float beat, double lookX, double lookY, float[] spectrumBands = null)
         {
-            if (skinTex == null) return;
+            if (skinTex == null && bedrockModel == null) return;
 
             float dt = lastRenderTime > 0 ? (float)Math.Max(0.008, Math.Min(0.08, time - lastRenderTime)) : 0.033f;
             lastRenderTime = time;
@@ -821,8 +907,20 @@ namespace DesktopPet.Wpf
                         if (Math.Abs(totalYaw) > 1e-4f) cCenter = Mat3.RotY(-totalYaw).Transform(cCenter);
                         if (Math.Abs(st.BodyPitch) > 1e-4f) cCenter = Mat3.RotX(-st.BodyPitch).Transform(cCenter);
 
-                        DrawCharacterParts(st.HeadPitch, st.HeadYaw, st.HeadRoll, st.RArmX, st.RArmZ, st.LArmX, st.LArmZ,
-                            st.RLegX, st.LLegX, st.BodyY, st.BodyRoll, cRot, cCenter);
+                        if (slotSkin != null && slotSkin.BedrockModel != null)
+                        {
+                            RenderBedrockModel(charPose, charT, energy, beat, lookX, lookY, st.BodyY, cRot, cCenter,
+                                slotSkin.BedrockModel, slotSkin.BedrockTextures, 0, false);
+                        }
+                        else if (slotSkin == null && bedrockModel != null)
+                        {
+                            RenderBedrockModel(charPose, charT, energy, beat, lookX, lookY, st.BodyY, cRot, cCenter);
+                        }
+                        else if (skinTex != null)
+                        {
+                            DrawCharacterParts(st.HeadPitch, st.HeadYaw, st.HeadRoll, st.RArmX, st.RArmZ, st.LArmX, st.LArmZ,
+                                st.RLegX, st.LLegX, st.BodyY, st.BodyRoll, cRot, cCenter);
+                        }
                     }
                 }
                 finally
@@ -844,15 +942,22 @@ namespace DesktopPet.Wpf
                 Vec3 charCamCenter = Math.Abs(totalCharYaw) > 1e-4f
                     ? Mat3.RotY(-totalCharYaw).Transform(camCenter)
                     : camCenter;
-                DrawCharacterParts(mainPoseState.HeadPitch, mainPoseState.HeadYaw, mainPoseState.HeadRoll,
-                    mainPoseState.RArmX, mainPoseState.RArmZ, mainPoseState.LArmX, mainPoseState.LArmZ,
-                    mainPoseState.RLegX, mainPoseState.LLegX, mainPoseState.BodyY, mainPoseState.BodyRoll, charCamRot, charCamCenter);
+                if (bedrockModel != null)
+                {
+                    RenderBedrockModel(pose, t, energy, beat, lookX, lookY, mainPoseState.BodyY, charCamRot, charCamCenter);
+                }
+                else
+                {
+                    DrawCharacterParts(mainPoseState.HeadPitch, mainPoseState.HeadYaw, mainPoseState.HeadRoll,
+                        mainPoseState.RArmX, mainPoseState.RArmZ, mainPoseState.LArmX, mainPoseState.LArmZ,
+                        mainPoseState.RLegX, mainPoseState.LLegX, mainPoseState.BodyY, mainPoseState.BodyRoll, charCamRot, charCamCenter);
+                }
             }
 
             curLightR = curLightG = curLightB = 1f;
 
-            // 3. 直接输出原生 1024x1024 帧缓冲
-            bitmap.WritePixels(new Int32Rect(0, 0, OutW, OutH), ssBgra, OutW * 4, 0);
+            // 3. 直接输出原生高分辨率帧缓冲
+            bitmap.WritePixels(new Int32Rect(0, 0, outW, outH), ssBgra, outW * 4, 0);
         }
 
         private void DrawCharacterParts(float headPitch, float headYaw, float headRoll,
@@ -2385,6 +2490,208 @@ namespace DesktopPet.Wpf
             RasterTriangle(p0, p2, p3, 0f, 0f, 1f, 1f, 0f, 1f, tex, 0, 0, tex.W, tex.H, shade);
         }
 
+        private void RenderBedrockModel(McPetPose pose, float t, float energy, float beat, double lookX, double lookY,
+            float bodyYOffset, Mat3 charCamRot, Vec3 charCamCenter,
+            BedrockModelData modelOverride = null, List<Tex2D> texturesOverride = null,
+            int textureIndexOverride = -1, bool allowAnimOverride = true)
+        {
+            BedrockModelData prevModel = bedrockModel;
+            int prevTexIdx = activeBedrockTextureIndex;
+            List<Tex2D> prevTextures = null;
+
+            if (modelOverride != null && texturesOverride != null && texturesOverride.Count > 0)
+            {
+                prevTextures = new List<Tex2D>(bedrockTextures);
+                bedrockModel = modelOverride;
+                bedrockTextures.Clear();
+                bedrockTextures.AddRange(texturesOverride);
+                if (textureIndexOverride >= 0) activeBedrockTextureIndex = textureIndexOverride;
+            }
+
+            try
+            {
+                if (bedrockModel == null || bedrockTextures.Count == 0) return;
+
+                string animName = allowAnimOverride && !string.IsNullOrEmpty(BedrockAnimationOverride) &&
+                    bedrockModel.Animations.ContainsKey(BedrockAnimationOverride)
+                    ? BedrockAnimationOverride
+                    : BedrockAnimationPlayer.ResolveAnimationName(bedrockModel, pose);
+                Dictionary<string, BedrockBonePose> bonePoses = null;
+                if (!string.IsNullOrEmpty(animName))
+                {
+                    BedrockAnimation anim;
+                    if (bedrockModel.Animations.TryGetValue(animName, out anim))
+                        bonePoses = bedrockAnimPlayer.SampleWithAmbientParallels(bedrockModel, anim, t);
+                }
+
+                const float modelScale = 0.80f;
+                Mat3 rootRot = Mat3.RotY((float)Math.PI);
+                Vec3 rootPos = new Vec3(0f, 0f, 0f);
+                Vec3 zeroPivot = new Vec3(0f, 0f, 0f);
+
+                foreach (var rootBone in bedrockModel.RootBones)
+                {
+                    RenderBedrockBone(rootBone, zeroPivot, rootPos, rootRot, modelScale, bonePoses, lookX, lookY, charCamRot, charCamCenter);
+                }
+            }
+            finally
+            {
+                if (prevTextures != null)
+                {
+                    bedrockModel = prevModel;
+                    bedrockTextures.Clear();
+                    bedrockTextures.AddRange(prevTextures);
+                    activeBedrockTextureIndex = prevTexIdx;
+                }
+            }
+        }
+
+        private void RenderBedrockBone(BedrockBone bone, Vec3 parentPivot, Vec3 parentWorldPos, Mat3 parentWorldRot,
+            float modelScale, Dictionary<string, BedrockBonePose> bonePoses, double lookX, double lookY,
+            Mat3 charCamRot, Vec3 charCamCenter)
+        {
+            if (bone == null || !bone.Visible) return;
+
+            BedrockBonePose bp = BedrockBonePose.Identity;
+            if (bonePoses != null)
+            {
+                BedrockBonePose found;
+                if (bonePoses.TryGetValue(bone.Uuid, out found) ||
+                    (!string.IsNullOrEmpty(bone.Name) && bonePoses.TryGetValue(bone.Name, out found)))
+                {
+                    bp = found;
+                }
+            }
+
+            const float Deg2Rad = (float)(Math.PI / 180.0);
+            // Bedrock 动画关键帧的 X/Y 旋转与 X 位移符号与右手系相反
+            float rx = (bone.RotX - bp.Rx) * Deg2Rad;
+            float ry = (bone.RotY - bp.Ry) * Deg2Rad;
+            float rz = (bone.RotZ + bp.Rz) * Deg2Rad;
+
+            if (string.Equals(bone.Name, "Head", StringComparison.OrdinalIgnoreCase))
+            {
+                rx += (float)(-lookY * 0.25);
+                ry += (float)(-lookX * 0.38);
+            }
+
+            Vec3 localOffset = new Vec3(
+                (bone.PivotX - parentPivot.X - bp.Px) * modelScale,
+                (bone.PivotY - parentPivot.Y + bp.Py) * modelScale,
+                (bone.PivotZ - parentPivot.Z + bp.Pz) * modelScale);
+
+            Vec3 worldPos = parentWorldPos + parentWorldRot.Transform(localOffset);
+            Mat3 localRot = Mat3.Mul(Mat3.RotZ(rz), Mat3.Mul(Mat3.RotY(ry), Mat3.RotX(rx)));
+            Mat3 worldRot = Mat3.Mul(parentWorldRot, localRot);
+
+            Vec3 curPivot = new Vec3(bone.PivotX, bone.PivotY, bone.PivotZ);
+            foreach (var cube in bone.Cubes)
+            {
+                DrawBedrockCube(cube, curPivot, worldPos, worldRot, modelScale, bp, charCamRot, charCamCenter);
+            }
+
+            foreach (var child in bone.Children)
+            {
+                RenderBedrockBone(child, curPivot, worldPos, worldRot, modelScale, bonePoses, lookX, lookY, charCamRot, charCamCenter);
+            }
+        }
+
+        private void DrawBedrockCube(BedrockCube cube, Vec3 bonePivot, Vec3 boneWorldPos, Mat3 boneWorldRot,
+            float modelScale, BedrockBonePose bp, Mat3 charCamRot, Vec3 charCamCenter)
+        {
+            if (cube == null || !cube.Visible) return;
+
+            float sx = modelScale * bp.Sx;
+            float sy = modelScale * bp.Sy;
+            float sz = modelScale * bp.Sz;
+            float inf = cube.Inflate;
+
+            float x0 = (cube.FromX - inf - cube.PivotX) * sx;
+            float y0 = (cube.FromY - inf - cube.PivotY) * sy;
+            float z0 = (cube.FromZ - inf - cube.PivotZ) * sz;
+            float x1 = (cube.ToX + inf - cube.PivotX) * sx;
+            float y1 = (cube.ToY + inf - cube.PivotY) * sy;
+            float z1 = (cube.ToZ + inf - cube.PivotZ) * sz;
+
+            const float Deg2Rad = (float)(Math.PI / 180.0);
+            Mat3 cubeRot = Mat3.Mul(
+                Mat3.RotZ(cube.RotZ * Deg2Rad),
+                Mat3.Mul(Mat3.RotY(cube.RotY * Deg2Rad), Mat3.RotX(cube.RotX * Deg2Rad)));
+
+            Vec3 cubeRelPivot = new Vec3(
+                (cube.PivotX - bonePivot.X) * sx,
+                (cube.PivotY - bonePivot.Y) * sy,
+                (cube.PivotZ - bonePivot.Z) * sz);
+            Vec3 cubeWorldPos = boneWorldPos + boneWorldRot.Transform(cubeRelPivot);
+            Mat3 cubeWorldRot = Mat3.Mul(boneWorldRot, cubeRot);
+
+            DrawBedrockQuad(new Vec3(x0, y1, z1), new Vec3(x1, y1, z1), new Vec3(x1, y0, z1), new Vec3(x0, y0, z1),
+                cube.South, 1.00f, cubeWorldRot, cubeWorldPos, charCamRot, charCamCenter);
+            DrawBedrockQuad(new Vec3(x1, y1, z0), new Vec3(x0, y1, z0), new Vec3(x0, y0, z0), new Vec3(x1, y0, z0),
+                cube.North, 0.88f, cubeWorldRot, cubeWorldPos, charCamRot, charCamCenter);
+            DrawBedrockQuad(new Vec3(x1, y1, z1), new Vec3(x1, y1, z0), new Vec3(x1, y0, z0), new Vec3(x1, y0, z1),
+                cube.East, 0.90f, cubeWorldRot, cubeWorldPos, charCamRot, charCamCenter);
+            DrawBedrockQuad(new Vec3(x0, y1, z0), new Vec3(x0, y1, z1), new Vec3(x0, y0, z1), new Vec3(x0, y0, z0),
+                cube.West, 0.90f, cubeWorldRot, cubeWorldPos, charCamRot, charCamCenter);
+            DrawBedrockQuad(new Vec3(x0, y1, z0), new Vec3(x1, y1, z0), new Vec3(x1, y1, z1), new Vec3(x0, y1, z1),
+                cube.Up, 1.05f, cubeWorldRot, cubeWorldPos, charCamRot, charCamCenter);
+            DrawBedrockQuad(new Vec3(x0, y0, z1), new Vec3(x1, y0, z1), new Vec3(x1, y0, z0), new Vec3(x0, y0, z0),
+                cube.Down, 0.74f, cubeWorldRot, cubeWorldPos, charCamRot, charCamCenter);
+        }
+
+        private void DrawBedrockQuad(Vec3 v0, Vec3 v1, Vec3 v2, Vec3 v3, BedrockFaceUv face, float shade,
+            Mat3 worldRot, Vec3 worldPos, Mat3 camRot, Vec3 camCenter)
+        {
+            if (!face.Enabled || bedrockModel == null) return;
+            int texIdx = activeBedrockTextureIndex > 0 ? activeBedrockTextureIndex : face.TextureIndex;
+            if (texIdx < 0 || texIdx >= bedrockTextures.Count) texIdx = 0;
+            Tex2D tex = bedrockTextures[texIdx];
+            if (tex == null) return;
+
+            Vec3 c0 = camRot.Transform((worldPos + worldRot.Transform(v0)) - camCenter);
+            Vec3 c1 = camRot.Transform((worldPos + worldRot.Transform(v1)) - camCenter);
+            Vec3 c2 = camRot.Transform((worldPos + worldRot.Transform(v2)) - camCenter);
+            Vec3 c3 = camRot.Transform((worldPos + worldRot.Transform(v3)) - camCenter);
+            Vec3 n = Vec3.Cross(c1 - c0, c2 - c0);
+            float camDist = GetCurrentCamDist();
+            if (n.X * (-c0.X) + n.Y * (-c0.Y) + n.Z * (camDist - c0.Z) >= 0f) return;
+
+            float invW = 1f / Math.Max(1, bedrockModel.TexWidth);
+            float invH = 1f / Math.Max(1, bedrockModel.TexHeight);
+            float u1 = face.U1 * invW;
+            float v1t = face.V1 * invH;
+            float u2 = face.U2 * invW;
+            float v2t = face.V2 * invH;
+
+            ProjVert p0 = Project(c0), p1 = Project(c1), p2 = Project(c2), p3 = Project(c3);
+            RasterTriangle(p0, p1, p2, u1, v1t, u2, v1t, u2, v2t, tex, 0, 0, tex.W, tex.H, shade);
+            RasterTriangle(p0, p2, p3, u1, v1t, u2, v2t, u1, v2t, tex, 0, 0, tex.W, tex.H, shade);
+        }
+
+        private static Tex2D LoadTextureBytes(byte[] pngBytes)
+        {
+            if (pngBytes == null || pngBytes.Length == 0) return null;
+            try
+            {
+                using (var ms = new MemoryStream(pngBytes))
+                {
+                    var src = new BitmapImage();
+                    src.BeginInit();
+                    src.CacheOption = BitmapCacheOption.OnLoad;
+                    src.StreamSource = ms;
+                    src.EndInit();
+                    src.Freeze();
+
+                    var formatted = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+                    int w = formatted.PixelWidth, h = formatted.PixelHeight;
+                    byte[] pixels = new byte[w * h * 4];
+                    formatted.CopyPixels(new Int32Rect(0, 0, w, h), pixels, w * 4, 0);
+                    return new Tex2D { Bgra = pixels, W = w, H = h };
+                }
+            }
+            catch { return null; }
+        }
+
         private void DrawSkinBox(float w, float h, float d, int uvX, int uvY, float inflate,
             Vec3 offset, Vec3 pivot, float rx, float ry, float rz, Mat3 camRot, Vec3 camCenter)
         {
@@ -2410,6 +2717,7 @@ namespace DesktopPet.Wpf
         private void DrawSkinQuad(Vec3 v0, Vec3 v1, Vec3 v2, Vec3 v3, int u0Px, int v0Px, int uwPx, int vhPx,
             float shade, Mat3 boneRot, Vec3 pivot, Mat3 camRot, Vec3 camCenter)
         {
+            if (skinTex == null) return;
             Vec3 c0 = camRot.Transform((pivot + boneRot.Transform(v0)) - camCenter);
             Vec3 c1 = camRot.Transform((pivot + boneRot.Transform(v1)) - camCenter);
             Vec3 c2 = camRot.Transform((pivot + boneRot.Transform(v2)) - camCenter);
@@ -2427,14 +2735,14 @@ namespace DesktopPet.Wpf
         {
             // 保持足够远的相机距离，按投影包围盒半径自适应距离，用焦距(FOV)实现滚轮缩放，彻底避免大建筑被切边或穿模
             float camDist = GetCurrentCamDist();
-            float zoom = Math.Max(0.35f, Math.Min(2.4f, UserZoom));
-            float fov = 1850f * zoom;
+            float zoom = Math.Max(0.35f, Math.Min(4.0f, UserZoom));
+            float fov = 1850f * (ssW / 1024f) * zoom;
             float zc = Math.Max(20f, camDist - cp.Z);
             float invZ = 1f / zc;
             return new ProjVert
             {
-                X = SsW * 0.5f + cp.X * invZ * fov,
-                Y = SsH * 0.51f - cp.Y * invZ * fov,
+                X = ssW * 0.5f + cp.X * invZ * fov,
+                Y = ssH * 0.51f - cp.Y * invZ * fov,
                 Z = cp.Z,
                 InvZ = invZ
             };
@@ -2445,9 +2753,9 @@ namespace DesktopPet.Wpf
             Tex2D tex, int u0Px, int v0Px, int uwPx, int vhPx, float shade)
         {
             int minX = Math.Max(0, (int)Math.Floor(Math.Min(p0.X, Math.Min(p1.X, p2.X))));
-            int maxX = Math.Min(SsW - 1, (int)Math.Ceiling(Math.Max(p0.X, Math.Max(p1.X, p2.X))));
+            int maxX = Math.Min(ssW - 1, (int)Math.Ceiling(Math.Max(p0.X, Math.Max(p1.X, p2.X))));
             int minY = Math.Max(0, (int)Math.Floor(Math.Min(p0.Y, Math.Min(p1.Y, p2.Y))));
-            int maxY = Math.Min(SsH - 1, (int)Math.Ceiling(Math.Max(p0.Y, Math.Max(p1.Y, p2.Y))));
+            int maxY = Math.Min(ssH - 1, (int)Math.Ceiling(Math.Max(p0.Y, Math.Max(p1.Y, p2.Y))));
             if (minX > maxX || minY > maxY) return;
 
             float denom = (p1.Y - p2.Y) * (p0.X - p2.X) + (p2.X - p1.X) * (p0.Y - p2.Y);
@@ -2463,7 +2771,7 @@ namespace DesktopPet.Wpf
             for (int y = minY; y <= maxY; y++)
             {
                 float py = y + 0.5f;
-                int rowOffset = y * SsW;
+                int rowOffset = y * ssW;
                 for (int x = minX; x <= maxX; x++)
                 {
                     float px = x + 0.5f;

@@ -85,7 +85,9 @@ namespace DesktopPet.Wpf
     {
         private const string BridgeBaseUrl = "http://127.0.0.1:28945";
         private const int HttpTimeoutMs = 800;
-        private const int DailyFavSyncCap = 24;
+        private const int DailyFavSyncCap = 12;
+        private const int DailyPatFavCap = 3;
+        private const int PatFavCooldownSec = 600;
         private const string PendingFileName = "mc-pending-deltas.json";
         private const string PantryFileName = "mc-snack-pantry.json";
         private const string SyncQuotaFileName = "mc-sync-quota.json";
@@ -98,6 +100,8 @@ namespace DesktopPet.Wpf
             new Dictionary<string, McMaidSnapshot>(StringComparer.OrdinalIgnoreCase);
         private readonly List<McPendingAction> pendingActions = new List<McPendingAction>();
         private readonly Dictionary<string, int> dailyFavSent = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> dailyPatFavSent = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, DateTime> lastPatFavUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, double> offlineHungerByUuid = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         private string dailyQuotaDate = "";
 
@@ -373,12 +377,44 @@ namespace DesktopPet.Wpf
             };
         }
 
-        public async Task QueueFavorabilityDeltaAsync(string maidUuid, int delta)
+        public async Task<int> QueueFavorabilityDeltaAsync(string maidUuid, int delta, bool isPat = false)
         {
-            if (string.IsNullOrWhiteSpace(maidUuid) || delta <= 0) return;
+            if (string.IsNullOrWhiteSpace(maidUuid) || delta <= 0) return 0;
+
+            if (isPat)
+            {
+                lock (syncLock)
+                {
+                    ResetQuotaIfNewDayLocked();
+                    DateTime now = DateTime.UtcNow;
+                    DateTime lastPat;
+                    if (lastPatFavUtc.TryGetValue(maidUuid, out lastPat) &&
+                        (now - lastPat).TotalSeconds < PatFavCooldownSec)
+                    {
+                        return 0;
+                    }
+                    int patUsed;
+                    dailyPatFavSent.TryGetValue(maidUuid, out patUsed);
+                    int patAvail = Math.Max(0, DailyPatFavCap - patUsed);
+                    if (patAvail <= 0) return 0;
+                    delta = Math.Min(delta, patAvail);
+                }
+            }
 
             int allowed = ConsumeDailySyncQuota(maidUuid, delta);
-            if (allowed <= 0) return;
+            if (allowed <= 0) return 0;
+
+            if (isPat)
+            {
+                lock (syncLock)
+                {
+                    int patUsed;
+                    dailyPatFavSent.TryGetValue(maidUuid, out patUsed);
+                    dailyPatFavSent[maidUuid] = patUsed + allowed;
+                    lastPatFavUtc[maidUuid] = DateTime.UtcNow;
+                    SaveQuota();
+                }
+            }
 
             if (IsMcOnline)
             {
@@ -386,7 +422,7 @@ namespace DesktopPet.Wpf
                 if (updated != null)
                 {
                     lock (syncLock) { cachedMaids[updated.Uuid] = updated; }
-                    return;
+                    return allowed;
                 }
             }
 
@@ -396,6 +432,18 @@ namespace DesktopPet.Wpf
                 Type = "fav",
                 FavDelta = allowed
             });
+
+            lock (syncLock)
+            {
+                McMaidSnapshot snap;
+                if (cachedMaids.TryGetValue(maidUuid, out snap))
+                {
+                    snap.Favorability = Math.Min(384, snap.Favorability + allowed);
+                    snap.FavorabilityLevel = ComputeFavorabilityLevel(snap.Favorability);
+                }
+            }
+
+            return allowed;
         }
 
         public string DescribeForAi(string maidUuid)
@@ -605,16 +653,22 @@ namespace DesktopPet.Wpf
             }
         }
 
+        private void ResetQuotaIfNewDayLocked()
+        {
+            string today = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (!string.Equals(dailyQuotaDate, today, StringComparison.Ordinal))
+            {
+                dailyQuotaDate = today;
+                dailyFavSent.Clear();
+                dailyPatFavSent.Clear();
+            }
+        }
+
         private int ConsumeDailySyncQuota(string maidUuid, int requested)
         {
             lock (syncLock)
             {
-                string today = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                if (!string.Equals(dailyQuotaDate, today, StringComparison.Ordinal))
-                {
-                    dailyQuotaDate = today;
-                    dailyFavSent.Clear();
-                }
+                ResetQuotaIfNewDayLocked();
                 int used;
                 dailyFavSent.TryGetValue(maidUuid, out used);
                 int avail = Math.Max(0, DailyFavSyncCap - used);
@@ -939,6 +993,12 @@ namespace DesktopPet.Wpf
                     foreach (var kv in sentDict)
                         dailyFavSent[kv.Key] = Convert.ToInt32(kv.Value, CultureInfo.InvariantCulture);
                 }
+                object patSentObj;
+                if (d.TryGetValue("patSent", out patSentObj) && patSentObj is Dictionary<string, object> patSentDict)
+                {
+                    foreach (var kv in patSentDict)
+                        dailyPatFavSent[kv.Key] = Convert.ToInt32(kv.Value, CultureInfo.InvariantCulture);
+                }
             }
             catch { }
         }
@@ -952,7 +1012,8 @@ namespace DesktopPet.Wpf
                 var root = new Dictionary<string, object>
                 {
                     { "date", dailyQuotaDate },
-                    { "sent", dailyFavSent }
+                    { "sent", dailyFavSent },
+                    { "patSent", dailyPatFavSent }
                 };
                 File.WriteAllText(path, serializer.Serialize(root), new UTF8Encoding(false));
             }

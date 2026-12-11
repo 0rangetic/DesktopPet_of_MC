@@ -9,8 +9,18 @@
                 <ui:XamlControlsResources />
             </ResourceDictionary.MergedDictionaries>
 
-            <SolidColorBrush x:Key="PetGlassCardBrush" Color="#F2FFFFFF" />
-            <SolidColorBrush x:Key="PetGlassCardBorderBrush" Color="#26000000" />
+            <CornerRadius x:Key="ControlCornerRadius">8</CornerRadius>
+
+            <SolidColorBrush x:Key="PetWindowBackgroundBrush" Color="#FFF5F4F0" />
+            <SolidColorBrush x:Key="PetGlassCardBrush" Color="#FFEEEDE8" />
+            <SolidColorBrush x:Key="PetGlassCardBorderBrush" Color="#FFD0CFC8" />
+            <SolidColorBrush x:Key="PetGlassCardGlowBrush" Color="#00FFFFFF" />
+            <SolidColorBrush x:Key="PetTextPrimaryBrush" Color="#FF1A1917" />
+            <SolidColorBrush x:Key="PetTextSecondaryBrush" Color="#FF6B6964" />
+            <SolidColorBrush x:Key="PetAccentSoftBrush" Color="#FFE6D8CE" />
+            <SolidColorBrush x:Key="PetAccentBorderBrush" Color="#59FF4F00" />
+            <SolidColorBrush x:Key="PetOnAccentSoftBrush" Color="#FF532611" />
+            <SolidColorBrush x:Key="PetOnAccentBrush" Color="#FFFFFFFF" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>
