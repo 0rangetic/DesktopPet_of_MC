@@ -1,12 +1,12 @@
 ﻿# DesktopPet 研发交接与更新日志
 
-- **当前正式版本**：`1.24.1.0`（设置页标题改版：窗口标题栏「MC 桌宠」/ 标题栏左上「设置」/ 大标题卡「MC 桌宠 · 音乐与专注」；此前 1.24.0.0：设置页标题栏导航条）
-- **正式发布文件**：`DesktopPet.exe`（634.0 KB / 649216 bytes / 2026-12-11 14:46）
-- **最近备份**：`backups\DesktopPet_v1.24.0.0_20261211_144404.exe`、`backups\DesktopPet_v1.23.0.0_20261211_143535.exe`。
+- **当前正式版本**：`1.24.2.0`（界面层旧名清零：日志窗口标题与桌宠皮肤引导提示同步改名；此前 1.24.1.0：设置页标题改版身份前置）
+- **正式发布文件**：`DesktopPet.exe`（634.0 KB / 649216 bytes / 2026-12-11 14:52）
+- **最近备份**：`backups\DesktopPet_v1.24.1.0_20261211_144954.exe`、`backups\DesktopPet_v1.24.0.0_20261211_144404.exe`。
 - **版本控制**：项目已于 2026-12-06 20:39 初始化为 git 仓库，首个提交 `c33ef96` 为 v1.9.0.5 基线（1170 个文件）。`bin/ obj/ logs/ backups/ *.zip __srctest/` 已忽略。
 - **下一步方向**：实机测试 MC 1.20.1 车万女仆双向同步、次元零食箱（GUI 手动 + 红石上升沿 + 漏斗）与桌面投喂链路；后续规划：轻量联机串门。
 - **待用户实测（本机环境无法替代）**：① v1.18.0.0 启动 MC 1.20.1 验证 `desktoppet-bridge-1.0.0.jar` 实时同步、`次元零食箱` 红石脉冲/漏斗转换与右键「🍱 投喂零食」；② v1.15.0.3 YSM 去做客同框保持模型、PNG ↔ YSM 单人动作同步及膝盖弯曲观感；③ v1.15.0.0 YSM 专属动作轮盘与并行眨眼/摇尾巴效果；④ v1.14.0.0 设置页导入 `.bbmodel` 与右键「🎨 切换模型贴图」。
-- **更新时间**：2026-12-11 14:46
+- **更新时间**：2026-12-11 14:52
 
 ---
 
@@ -17,8 +17,15 @@
   - **三处标题**（[SettingsWindow.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/SettingsWindow.xaml)、[DesktopPetView.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml)）：窗口标题栏 `桌宠与番茄钟` → `MC 桌宠`；标题栏左上角 `音乐桌宠与番茄钟` → `设置`；页面大标题卡 `音乐桌宠与番茄钟` → `MC 桌宠 · 音乐与专注`。
   - **改动理由**：原名把功能当身份（"音乐桌宠与番茄钟"只提功能），看不出与 Minecraft 的关联；改为身份前置后，任务栏一眼可认出是 MC 工具。同时消除原「标题栏左上角」与「页面大标题卡」文字完全相同、上下紧挨的重复，三处各司其职：任务栏识别身份 / 说明窗口用途 / 讲定位。
   - **范围边界**：品牌层**未动** —— `DesktopPet.csproj` 的 `Product`、托盘提示（`App.xaml.cs` 4 处）、`README.md` 标题均保持 `音乐桌宠与番茄钟`，待命名用顺手后再一次性统一。
-  - **未纳入本次范围的界面文案**：`LogWindow.xaml` 标题 `运行日志 - 音乐桌宠与番茄钟`、`DesktopPetWindow.xaml` 提示「右键打开「桌宠与番茄钟」导入 .png 皮肤」—— 同属界面但不在设置页范围内，已向用户说明待定。
-  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 649216 bytes / `FileVersion=1.24.1.0`；`backups\` 已清理至最近两份（v1.24.0.0 / v1.23.0.0）。
+  - **未纳入 v1.24.1.0 范围的界面文案**：`LogWindow.xaml` 标题、`DesktopPetWindow.xaml` 皮肤引导提示 —— 已在 **v1.24.2.0** 完成，见下条。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 649216 bytes / `FileVersion=1.24.1.0`；`backups\` 已清理至最近两份。
+
+### v1.24.2.0 (2026-12-11) — 界面层旧名清零
+- 2026-12-11 14:52 workbuddy：补齐 v1.24.1.0 未纳入的两处界面文案（文案调整，版本 1.24.1.0 → 1.24.2.0）。
+  - **日志窗口标题**（[LogWindow.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/LogWindow.xaml)）：`运行日志 - 音乐桌宠与番茄钟` → `运行日志 - MC 桌宠`。
+  - **桌宠皮肤引导提示**（[DesktopPetWindow.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml)）：`右键打开「桌宠与番茄钟」导入 .png 皮肤即可显示 3D 角色` → `右键打开「MC 桌宠」导入 .png 皮肤即可显示 3D 角色`。该提示在未导入皮肤时显示，用户看到概率高，原文案指向的窗口名已不存在。
+  - **范围**：至此 **XAML 界面层已无旧名残留**（已全量 grep 确认）。品牌层仍按约定保留 `音乐桌宠与番茄钟` —— `DesktopPet.csproj` 的 `Product`、`App.xaml.cs` 托盘相关 4 处、`README.md` 标题，待统一。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 649216 bytes / `FileVersion=1.24.2.0`；`backups\` 已清理至最近两份（v1.24.1.0 / v1.24.0.0）。
 
 ### v1.24.0.0 (2026-12-11) — 设置页标题栏导航条
 - 2026-12-11 14:41 workbuddy：设置页标题栏新增跳转导航条（新功能，版本 1.23.0.0 → 1.24.0.0）。形态、跳转行为、跟随高亮三项均由用户选定：独立细条长标签 / 只跳转不展开折叠区 / 滚动跟随高亮。

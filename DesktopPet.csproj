@@ -11,10 +11,10 @@
     <StartupObject>DesktopPet.Wpf.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.24.1.0</Version>
-    <AssemblyVersion>1.24.1.0</AssemblyVersion>
-    <FileVersion>1.24.1.0</FileVersion>
-    <ProductVersion>1.24.1.0</ProductVersion>
+    <Version>1.24.2.0</Version>
+    <AssemblyVersion>1.24.2.0</AssemblyVersion>
+    <FileVersion>1.24.2.0</FileVersion>
+    <ProductVersion>1.24.2.0</ProductVersion>
     <Product>音乐桌宠与番茄钟</Product>
     <Description>独立音乐桌宠与番茄钟（支持 Minecraft 3D / 音频律动 / AI 歌曲锐评）。</Description>
     <Copyright>Copyright © 2026</Copyright>

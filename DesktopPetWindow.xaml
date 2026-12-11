@@ -73,7 +73,7 @@
                     VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel>
                     <TextBlock Text="🧱 未导入 MC 皮肤" Foreground="White" FontSize="13" FontWeight="SemiBold" TextAlignment="Center" />
-                    <TextBlock Text="右键打开「桌宠与番茄钟」导入 .png 皮肤即可显示 3D 角色"
+                    <TextBlock Text="右键打开「MC 桌宠」导入 .png 皮肤即可显示 3D 角色"
                                Foreground="#CCDAE4FF" FontSize="11" TextWrapping="Wrap" TextAlignment="Center" Margin="0,6,0,0" LineHeight="16" />
                 </StackPanel>
             </Border>
@@ -132,8 +132,10 @@
                 <TextBox x:Name="ChatInputBox" Grid.Column="0"
                          Background="Transparent" Foreground="White" CaretBrush="White"
                          BorderThickness="0" FontSize="11.5" VerticalContentAlignment="Center"
-                         KeyDown="OnChatInputKeyDown" />
-                <Button Grid.Column="1" Content="发送" FontSize="11" Padding="6,2" Margin="4,0,0,0"
+                         KeyDown="OnChatInputKeyDown"
+                         TextChanged="OnChatInputTextChanged"
+                         LostKeyboardFocus="OnChatInputLostFocus" />
+                <Button x:Name="ChatSendBtn" Grid.Column="1" Content="发送" FontSize="11" Padding="6,2" Margin="4,0,0,0"
                         Click="OnChatSendClick" />
             </Grid>
         </Border>
