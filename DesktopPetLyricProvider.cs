@@ -209,9 +209,9 @@ namespace DesktopPet.Wpf
             req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
             req.Referer = "https://music.163.com/";
             using (var resp = (HttpWebResponse)req.GetResponse())
-            using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+            using (var stream = resp.GetResponseStream())
             {
-                return sr.ReadToEnd();
+                return DesktopPetAiService.ReadTextBounded(stream, 1024 * 1024);
             }
         }
 

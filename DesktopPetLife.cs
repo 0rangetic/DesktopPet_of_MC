@@ -117,7 +117,7 @@ namespace DesktopPet
             }
             // 兼容 0730 / 730 这类纯数字写法
             int digits;
-            if (t.Length >= 3 && t.Length <= 4 && int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out digits))
+            if (t.Length >= 3 && t.Length <= 4 && int.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out digits))
             {
                 int h = digits / 100;
                 int m = digits % 100;
@@ -299,7 +299,7 @@ namespace DesktopPet
             tickTimer.Tick += delegate { Tick(); };
 
             current = ResolveBlock(DateTime.Now);
-            ScheduleNext(DateTime.Now, true);
+            ScheduleNext(DateTime.UtcNow, true);
         }
 
         public LifeBlockState Current { get { return current; } }
@@ -333,7 +333,7 @@ namespace DesktopPet
 
             // 只有频率变化才重置投放计时，避免拖动滑杆等频繁改配置把事件一直往后推
             if (!string.Equals(previousFrequency, Frequency, StringComparison.Ordinal))
-                ScheduleNext(now, false);
+                ScheduleNext(DateTime.UtcNow, false);
 
             if (config.LifeScheduleEnabled) tickTimer.Start();
             else tickTimer.Stop();
@@ -352,12 +352,19 @@ namespace DesktopPet
         private static bool SameBlock(LifeBlockState a, LifeBlockState b)
         {
             if (a == null || b == null) return false;
-            return a.HasBlock == b.HasBlock && a.BlockIndex == b.BlockIndex && a.Activity == b.Activity;
+            return a.HasBlock == b.HasBlock
+                && a.BlockIndex == b.BlockIndex
+                && a.Activity == b.Activity
+                && a.Pose == b.Pose
+                && a.Quiet == b.Quiet
+                && a.StartMinutes == b.StartMinutes
+                && a.EndMinutes == b.EndMinutes;
         }
 
         private LifeBlockState ResolveBlock(DateTime now)
         {
             var state = new LifeBlockState();
+            if (config != null && !config.LifeScheduleEnabled) return state;
             var blocks = config != null ? config.LifeBlocks : null;
             if (blocks == null || blocks.Count == 0) return state;
 
@@ -388,6 +395,7 @@ namespace DesktopPet
         {
             if (disposed) return;
             var now = DateTime.Now;
+            var utcNow = DateTime.UtcNow;
 
             string today = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             if (!string.Equals(stateDate, today, StringComparison.Ordinal))
@@ -403,7 +411,7 @@ namespace DesktopPet
                 current = block;
                 var handler = BlockChanged;
                 if (handler != null) handler(current);
-                ScheduleNext(now, false);
+                ScheduleNext(utcNow, false);
             }
 
             if (config == null || !config.LifeScheduleEnabled) return;
@@ -412,15 +420,15 @@ namespace DesktopPet
             var ctx = ContextProvider != null ? ContextProvider() : new LifeRuntimeContext();
             if (ctx == null || !ctx.PetVisible) return;
 
-            if (now >= nextPoseAt)
+            if (utcNow >= nextPoseAt)
             {
                 // 音乐律动期间不打断舞步；专注期间允许无声小动作。
                 if (!ctx.MusicPlaying)
                 {
-                    var ev = PickEvent(PoseEvents, now, block.Activity);
+                    var ev = PickEvent(PoseEvents, utcNow, block.Activity);
                     if (ev != null)
                     {
-                        lastFiredAt[ev.Id] = now;
+                        lastFiredAt[ev.Id] = utcNow;
                         var handler = EventFired;
                         if (handler != null)
                         {
@@ -434,18 +442,18 @@ namespace DesktopPet
                         }
                     }
                 }
-                nextPoseAt = now.AddMinutes(RandomBetween(PoseIntervalMin, PoseIntervalMax));
+                nextPoseAt = utcNow.AddMinutes(RandomBetween(PoseIntervalMin, PoseIntervalMax));
             }
 
-            if (now >= nextBubbleAt)
+            if (utcNow >= nextBubbleAt)
             {
                 bool allowed = ctx.Phase == PomodoroPhase.Idle && bubblesToday < BubbleQuota;
                 if (allowed)
                 {
-                    var ev = PickEvent(BubbleEvents, now, block.Activity);
+                    var ev = PickEvent(BubbleEvents, utcNow, block.Activity);
                     if (ev != null)
                     {
-                        lastFiredAt[ev.Id] = now;
+                        lastFiredAt[ev.Id] = utcNow;
                         bubblesToday++;
                         SaveState(now);
                         var handler = EventFired;
@@ -461,7 +469,7 @@ namespace DesktopPet
                         }
                     }
                 }
-                nextBubbleAt = now.AddMinutes(RandomBetween(BubbleIntervalMin, BubbleIntervalMax));
+                nextBubbleAt = utcNow.AddMinutes(RandomBetween(BubbleIntervalMin, BubbleIntervalMax));
             }
         }
 
@@ -578,7 +586,7 @@ namespace DesktopPet
                         {
                             DateTime ts;
                             if (DateTime.TryParse(Convert.ToString(kv.Value, CultureInfo.InvariantCulture),
-                                CultureInfo.InvariantCulture, DateTimeStyles.None, out ts))
+                                CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out ts))
                                 lastFiredAt[kv.Key] = ts;
                         }
                     }

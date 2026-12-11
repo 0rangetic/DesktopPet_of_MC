@@ -114,9 +114,11 @@ namespace DesktopPet.Wpf
         private bool pendingFocusCelebrate;
         private DispatcherTimer entranceTimer;
         private DispatcherTimer walkMergeTimer;
+        private DispatcherTimer wheelSaveTimer;
 
         public event Action<double, double> PositionCommitted;
         public event Action<double, double> DragFinished;
+        public event Action<double> SizeCommitted;
         public event Action OpenSettingsRequested;
         public event Action ToggleClickThroughRequested;
         public event Action ToggleSceneRequested;
@@ -132,6 +134,8 @@ namespace DesktopPet.Wpf
 #pragma warning restore 67
         public event Action<int> BedrockTextureChangeRequested;
         public event Action PetPatted;
+        public event Action<double, int> PetPattedDetailed;
+        private readonly PatReactionPool patPool = new PatReactionPool();
         internal Func<string> GetMcStatusSummary;
         internal Func<McMaidSnapshot> GetMcMaidSnapshot;
         internal Func<List<McSnackItem>> GetMcPantrySnacks;
@@ -213,11 +217,20 @@ namespace DesktopPet.Wpf
             }
         }
 
+        private DispatcherTimer greetTimer;
+
         private void OnClosed(object sender, EventArgs e)
         {
-            animTimer.Stop();
-            bubbleTimer.Stop();
-            presenceTimer.Stop();
+            animTimer?.Stop();
+            bubbleTimer?.Stop();
+            presenceTimer?.Stop();
+            entranceTimer?.Stop();
+            walkMergeTimer?.Stop();
+            chatAutoHideTimer?.Stop();
+            greetTimer?.Stop();
+            wheelSaveTimer?.Stop();
+            try { activeQuickMenu?.Close(); } catch { }
+            activeQuickMenu = null;
         }
 
         private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -545,7 +558,23 @@ namespace DesktopPet.Wpf
             CustomPetImage.Height = nextSize;
             Left = oldCenterX - Width * 0.5;
             Top = oldCenterY - Height * 0.5;
+            ScheduleWheelSizeCommit();
             e.Handled = true;
+        }
+
+        private void ScheduleWheelSizeCommit()
+        {
+            if (wheelSaveTimer == null)
+            {
+                wheelSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+                wheelSaveTimer.Tick += delegate
+                {
+                    wheelSaveTimer.Stop();
+                    if (config != null) SizeCommitted?.Invoke(config.SizePx);
+                };
+            }
+            wheelSaveTimer.Stop();
+            wheelSaveTimer.Start();
         }
 
         private void OpenChatInputBar()
@@ -737,14 +766,11 @@ namespace DesktopPet.Wpf
             }
 
             double lookX = 0, lookY = 0;
-            POINT pt;
-            if (GetCursorPos(out pt))
-            {
-                double cx = Left + Width * 0.5;
-                double cy = Top + Height * 0.5;
-                lookX = Math.Max(-1.0, Math.Min(1.0, (pt.X - cx) / 300.0));
-                lookY = Math.Max(-1.0, Math.Min(1.0, (pt.Y - cy) / 300.0));
-            }
+            Point pt = GetCursorDipPoint();
+            double cx = Left + Width * 0.5;
+            double cy = Top + Height * 0.5;
+            lookX = Math.Max(-1.0, Math.Min(1.0, (pt.X - cx) / 300.0));
+            lookY = Math.Max(-1.0, Math.Min(1.0, (pt.Y - cy) / 300.0));
 
             McPetPose mcPose = McPetPose.Idle;
             if (isDragging) mcPose = McPetPose.Drag;
@@ -805,7 +831,11 @@ namespace DesktopPet.Wpf
                 }
                 else
                 {
-                    isFs = w >= SystemParameters.PrimaryScreenWidth - 2 && h >= SystemParameters.PrimaryScreenHeight - 2 &&
+                    DpiScale dpi = VisualTreeHelper.GetDpi(this);
+                    double sx = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+                    double sy = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+                    isFs = w >= SystemParameters.PrimaryScreenWidth * sx - 2 &&
+                           h >= SystemParameters.PrimaryScreenHeight * sy - 2 &&
                            rc.Left <= 2 && rc.Top <= 2;
                 }
 
@@ -825,7 +855,7 @@ namespace DesktopPet.Wpf
 
         private void OnPetMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (config.ClickThrough) return;
+            if (config.ClickThrough || isOrbiting || isMergingTransition) return;
             isDragging = true;
             movedDuringDrag = false;
             dragStartScreen = GetCursorDipPoint();
@@ -907,14 +937,17 @@ namespace DesktopPet.Wpf
                 double intensity = bondService != null ? bondService.PatIntensity(petId) : 0.5;
                 int upgradedTier = 0;
                 if (bondService != null) bondService.RecordPat(petId, out upgradedTier);
+                int rapidCount;
+                string patLine = patPool.Pick(intensity, IsMusicPlaying, out rapidCount);
                 PetPatted?.Invoke();
+                PetPattedDetailed?.Invoke(intensity, rapidCount);
                 if (upgradedTier > pendingTierNotice) pendingTierNotice = upgradedTier;
                 // 陌生阶段不是「躲」，是「拘谨地打量」：用 Curious 而非 Pat，且时长不至于让人以为没触发
                 patPose = intensity < 0.35 ? McPetPose.Curious : McPetPose.Pat;
                 happyUntil = animPhase + (1.4 + intensity * 1.4);
                 heartStartPhase = animPhase;
                 springVelY -= 2.2;
-                ShowBubble(PickPatLine(intensity), 3.2);
+                ShowBubble(patLine, 3.2);
             }
         }
 
@@ -978,10 +1011,11 @@ namespace DesktopPet.Wpf
         private void ScheduleFirstGreeting()
         {
             if (bondService == null || !bondService.ShouldGreet(petId)) return;
-            var greetTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            greetTimer?.Stop();
+            greetTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
             greetTimer.Tick += delegate
             {
-                greetTimer.Stop();
+                greetTimer?.Stop();
                 if (bondService.ShouldGreet(petId))
                 {
                     bondService.MarkGreeted(petId);
@@ -989,36 +1023,6 @@ namespace DesktopPet.Wpf
                 }
             };
             greetTimer.Start();
-        }
-
-        /// <summary>按亲密度取摸头台词：陌生时警惕短促，亲近时才说黏人的话。</summary>
-        private string PickPatLine(double intensity)
-        {
-            if (intensity < 0.35)
-            {
-                // 陌生不等于冷漠：疑问句是「好奇」，不是「不认识你」
-                string[] distant =
-                {
-                    "…嗯？（歪头看了看你）",
-                    "你好呀…你是？",
-                    "（有点好奇地打量你）",
-                    "…可以再摸一次吗？"
-                };
-                return distant[rng.Next(distant.Length)];
-            }
-            if (intensity > 0.7)
-            {
-                string[] close = { "嘿嘿…最喜欢被你摸了", "再摸一会儿也可以哦 ♪", "今天也要一直陪着我" };
-                return close[rng.Next(close.Length)];
-            }
-            string[] normal =
-            {
-                "摸摸头~ 听歌心情会变好哦 ♪",
-                "嘿嘿，今天也要元气满满！",
-                "右键我可以开动作轮盘、AI 聊天或番茄钟~",
-                "节奏不错，一起摇起来！"
-            };
-            return normal[rng.Next(normal.Length)];
         }
 
         private void OnCapsuleMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -1030,7 +1034,7 @@ namespace DesktopPet.Wpf
 
         private void OnPetMouseRightButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (config.ClickThrough) return;
+            if (config.ClickThrough || isDragging || isMergingTransition) return;
             isOrbiting = true;
             movedDuringOrbit = false;
             orbitStartScreen = GetCursorDipPoint();
@@ -1041,15 +1045,13 @@ namespace DesktopPet.Wpf
 
         private void OnPetMouseRightButtonUp(object sender, MouseButtonEventArgs e)
         {
-            if (isOrbiting)
+            if (!isOrbiting) return;
+            isOrbiting = false;
+            if (RootCanvas.IsMouseCaptured) RootCanvas.ReleaseMouseCapture();
+            if (movedDuringOrbit)
             {
-                isOrbiting = false;
-                if (RootCanvas.IsMouseCaptured) RootCanvas.ReleaseMouseCapture();
-                if (movedDuringOrbit)
-                {
-                    e.Handled = true;
-                    return;
-                }
+                e.Handled = true;
+                return;
             }
             if (config.ClickThrough) return;
             OpenQuickMenu();
@@ -1192,11 +1194,14 @@ namespace DesktopPet.Wpf
         private List<PetQuickMenuWindow.QuickActionOption> BuildMoreQuickOptions()
         {
             var list = new List<PetQuickMenuWindow.QuickActionOption>();
-            list.Add(new PetQuickMenuWindow.QuickActionOption
+            if (DesktopPetAiService.IsLocalAiConfigured())
             {
-                Label = "🎵 AI 锐评正在听的歌",
-                OnClick = () => AiCommentSongRequested?.Invoke()
-            });
+                list.Add(new PetQuickMenuWindow.QuickActionOption
+                {
+                    Label = "🎵 锐评歌曲",
+                    OnClick = () => AiCommentSongRequested?.Invoke()
+                });
+            }
 
             if (currentPomodoroPhase != PomodoroPhase.Idle)
             {
@@ -1306,6 +1311,7 @@ namespace DesktopPet.Wpf
             }
 
             double targetTop = Top;
+            double targetOpacity = config != null ? config.Opacity : 1.0;
             double startOffset = 18.0;
             Opacity = 0.0;
             Top = targetTop + startOffset;
@@ -1322,7 +1328,7 @@ namespace DesktopPet.Wpf
                 {
                     entranceTimer.Stop();
                     entranceTimer = null;
-                    Opacity = 1.0;
+                    Opacity = targetOpacity;
                     Top = targetTop;
                     springVelY -= 1.4;
 
@@ -1341,7 +1347,7 @@ namespace DesktopPet.Wpf
                 }
 
                 double ease = 1.0 - Math.Pow(1.0 - p, 3.0);
-                Opacity = ease;
+                Opacity = targetOpacity * ease;
                 Top = targetTop + startOffset * (1.0 - ease);
             };
             entranceTimer.Start();
@@ -1379,6 +1385,7 @@ namespace DesktopPet.Wpf
             if (dist > 20.0) PlayLifePose(McPetPose.Walk, walkDuration + 0.5);
 
             DateTime startUtc = DateTime.UtcNow;
+            double startOpacity = config != null ? config.Opacity : 1.0;
             bool fadeStarted = false;
 
             walkMergeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
@@ -1410,13 +1417,13 @@ namespace DesktopPet.Wpf
                     walkMergeTimer.Stop();
                     walkMergeTimer = null;
                     Hide();
-                    Opacity = 1.0;
+                    Opacity = startOpacity;
                     isMergingTransition = false;
                     onCompleted?.Invoke();
                     return;
                 }
 
-                Opacity = Math.Max(0.0, 1.0 - fp);
+                Opacity = Math.Max(0.0, startOpacity * (1.0 - fp));
             };
             walkMergeTimer.Start();
         }

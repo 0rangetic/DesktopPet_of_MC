@@ -29,11 +29,14 @@ namespace DesktopPet.Wpf
         private const int MaxSummaryLength = 300;
 
         private readonly object memoryLock = new object();
+        private int memoryGeneration;
+        private static readonly object aiConfigFileLock = new object();
         private readonly Dictionary<string, PetMemoryData> memories =
             new Dictionary<string, PetMemoryData>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> summarizingPets =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly DesktopPetLyricProvider lyricProvider = new DesktopPetLyricProvider();
+        private readonly OfflineChatResponder offlineResponder = new OfflineChatResponder();
 
         public DesktopPetAiService()
         {
@@ -195,29 +198,63 @@ namespace DesktopPet.Wpf
 
         private static void AppendLyricDiagnosticLog(string message)
         {
-            // 同时写入统一运行日志，分发后排查只要看一份文件
+            // 统一写入按大小轮转的运行日志，避免独立日志文件无限增长
             DesktopPetLogger.Info("歌词诊断", message);
-            try
-            {
-                string path = LyricDiagnosticLogPath;
-                string dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + (message ?? "") + Environment.NewLine;
-                File.AppendAllText(path, line, Encoding.UTF8);
-            }
-            catch { }
         }
 
         public void ClearHistory(string petId = null)
         {
             lock (memoryLock)
             {
+                memoryGeneration++;
                 if (string.IsNullOrWhiteSpace(petId))
                     memories.Clear();
                 else
                     memories.Remove(NormalizePetId(petId));
                 SaveMemoriesUnlocked();
             }
+        }
+
+        public static bool IsLocalAiConfigured()
+        {
+            string _, __, ___;
+            bool isUnconfigured;
+            string cfgErr = LoadAiEndpoint(out _, out __, out ___, out isUnconfigured);
+            return cfgErr == null && !isUnconfigured;
+        }
+
+        public bool IsAiConfigured()
+        {
+            return IsLocalAiConfigured();
+        }
+
+        public Task<Tuple<bool, string>> ReactToPatAsync(
+            double intensity,
+            int rapidCount,
+            string persona,
+            PomodoroStateSnapshot pomodoroSnap,
+            string listeningSummary = null,
+            string audioAtmosphere = null,
+            string bondContext = null,
+            string petId = null)
+        {
+            return Task.Run(() =>
+            {
+                if (!IsAiConfigured())
+                    return Tuple.Create(false, "");
+
+                string stage = intensity < 0.35 ? "刚认识不久、还有点拘谨"
+                    : (intensity > 0.70 ? "非常亲近、喜欢黏着对方" : "比较熟悉、日常相处融洽");
+
+                var prompt = new StringBuilder();
+                prompt.Append("（用户刚刚用鼠标左键摸了摸你的头；当前亲密阶段：").Append(stage);
+                if (rapidCount >= 5)
+                    prompt.Append("；而且已经连续摸了 ").Append(rapidCount).Append(" 下");
+                prompt.Append("）\n");
+                prompt.Append("请用你的人设随口给出 1 句简短可爱的反应（控制在 25 字以内，口语化，不要解释）。");
+
+                return ChatInternal(prompt.ToString(), persona, pomodoroSnap, listeningSummary, audioAtmosphere, bondContext, petId, false);
+            });
         }
 
         public Task<Tuple<bool, string>> ChatAsync(
@@ -242,6 +279,14 @@ namespace DesktopPet.Wpf
         {
             return Task.Run(() =>
             {
+                string _, __, ___;
+                bool isUnconfigured;
+                string cfgErr = LoadAiEndpoint(out _, out __, out ___, out isUnconfigured);
+                if (cfgErr != null && isUnconfigured)
+                {
+                    return Tuple.Create(false, "未配置 API Key，锐评歌曲功能已禁用。请在设置中填写 API Key。");
+                }
+
                 var snap = NetEaseTransport.GetTrackSnapshot();
                 if (string.IsNullOrEmpty(snap.DisplayName))
                 {
@@ -297,9 +342,16 @@ namespace DesktopPet.Wpf
             string model = "";
             try
             {
-                string cfgErr = LoadAiEndpoint(out baseUrl, out model, out apiKey);
+                string cfgErr = LoadAiEndpoint(out baseUrl, out model, out apiKey, out bool isUnconfigured);
                 if (cfgErr != null)
                 {
+                    if (isUnconfigured)
+                    {
+                        var offlineTrack = NetEaseTransport.GetTrackSnapshot();
+                        string offlineReply = offlineResponder.Reply(userMessage, pomodoroSnap, offlineTrack, bondContext);
+                        DesktopPetLogger.Info("AI 离线回退", "未配置 API Key，已使用内置离线回复。");
+                        return Tuple.Create(true, offlineReply);
+                    }
                     DesktopPetLogger.Warn("AI 请求", cfgErr);
                     return Tuple.Create(false, cfgErr);
                 }
@@ -366,6 +418,7 @@ namespace DesktopPet.Wpf
                 if (recordToHistory)
                 {
                     bool shouldSummarize = false;
+                    int capturedGen = 0;
                     lock (memoryLock)
                     {
                         var mem = GetOrCreateMemoryUnlocked(petKey);
@@ -378,6 +431,7 @@ namespace DesktopPet.Wpf
                         if (mem.TurnsSinceSummary >= SummarizeEveryTurns && !summarizingPets.Contains(petKey))
                         {
                             summarizingPets.Add(petKey);
+                            capturedGen = memoryGeneration;
                             shouldSummarize = true;
                         }
                     }
@@ -387,7 +441,7 @@ namespace DesktopPet.Wpf
                         string capturedUrl = baseUrl;
                         string capturedModel = model;
                         string capturedKey = apiKey;
-                        Task.Run(() => UpdateLongTermMemoryBackground(petKey, capturedUrl, capturedModel, capturedKey));
+                        Task.Run(() => UpdateLongTermMemoryBackground(petKey, capturedUrl, capturedModel, capturedKey, capturedGen));
                     }
                 }
 
@@ -395,29 +449,33 @@ namespace DesktopPet.Wpf
             }
             catch (WebException wex)
             {
-                string detail = wex.Message;
+                string detail = SanitizeSecret(wex.Message, apiKey);
                 try
                 {
-                    if (wex.Response != null)
+                    using (var errResp = wex.Response)
                     {
-                        using (var sr = new StreamReader(wex.Response.GetResponseStream(), Encoding.UTF8))
+                        if (errResp != null)
                         {
-                            string errBody = sr.ReadToEnd();
-                            if (!string.IsNullOrWhiteSpace(errBody))
-                                detail = errBody.Length > 140 ? errBody.Substring(0, 140) : errBody;
+                            using (var respStream = errResp.GetResponseStream())
+                            {
+                                string errBody = ReadTextBounded(respStream, 4096);
+                                if (!string.IsNullOrWhiteSpace(errBody))
+                                    detail = errBody.Length > 140 ? errBody.Substring(0, 140) : errBody;
+                            }
                         }
                     }
                 }
                 catch { }
                 string msg = "AI 请求失败：" + SanitizeSecret(detail, apiKey);
                 DesktopPetLogger.Error("AI 请求",
-                    "接口=" + baseUrl + "；模型=" + model + "；" + SanitizeSecret(msg, apiKey), wex);
+                    "接口=" + baseUrl + "；模型=" + model + "；" + msg);
                 return Tuple.Create(false, msg);
             }
             catch (Exception ex)
             {
-                DesktopPetLogger.Error("AI 请求", "AI 对话异常（接口=" + baseUrl + "；模型=" + model + "）", ex);
-                return Tuple.Create(false, "AI 对话异常：" + ex.Message);
+                string safeErr = SanitizeSecret(ex.Message, apiKey);
+                DesktopPetLogger.Error("AI 请求", "AI 对话异常（接口=" + baseUrl + "；模型=" + model + "）：" + safeErr);
+                return Tuple.Create(false, "AI 对话异常：" + safeErr);
             }
         }
 
@@ -459,14 +517,14 @@ namespace DesktopPet.Wpf
 
             string respText;
             using (var resp = (HttpWebResponse)req.GetResponse())
-            using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
-                respText = sr.ReadToEnd();
+            using (var respStream = resp.GetResponseStream())
+                respText = ReadTextBounded(respStream, 2 * 1024 * 1024);
 
             var root = serializer.DeserializeObject(respText) as Dictionary<string, object>;
             return ExtractReply(root);
         }
 
-        private void UpdateLongTermMemoryBackground(string petKey, string baseUrl, string model, string apiKey)
+        private void UpdateLongTermMemoryBackground(string petKey, string baseUrl, string model, string apiKey, int capturedGen)
         {
             try
             {
@@ -474,6 +532,7 @@ namespace DesktopPet.Wpf
                 List<Dictionary<string, string>> recentHistory;
                 lock (memoryLock)
                 {
+                    if (capturedGen != memoryGeneration) return;
                     var mem = GetOrCreateMemoryUnlocked(petKey);
                     oldSummary = mem.Summary ?? "";
                     recentHistory = new List<Dictionary<string, string>>(mem.History.Count);
@@ -509,6 +568,7 @@ namespace DesktopPet.Wpf
 
                 lock (memoryLock)
                 {
+                    if (capturedGen != memoryGeneration) return;
                     var mem = GetOrCreateMemoryUnlocked(petKey);
                     mem.Summary = newSummary;
                     mem.TurnsSinceSummary = 0;
@@ -517,7 +577,7 @@ namespace DesktopPet.Wpf
             }
             catch (Exception ex)
             {
-                DesktopPetLogger.Warn("AI 记忆", "后台提炼长期记忆失败：" + ex.Message);
+                DesktopPetLogger.Warn("AI 记忆", "后台提炼长期记忆失败：" + SanitizeSecret(ex.Message, apiKey));
             }
             finally
             {
@@ -525,6 +585,41 @@ namespace DesktopPet.Wpf
                 {
                     summarizingPets.Remove(petKey);
                 }
+            }
+        }
+
+        internal static byte[] ReadBytesBounded(Stream stream, int maxBytes)
+        {
+            if (stream == null || maxBytes <= 0) return Array.Empty<byte>();
+            var buf = new byte[8192];
+            using (var ms = new MemoryStream())
+            {
+                int read;
+                while ((read = stream.Read(buf, 0, buf.Length)) > 0)
+                {
+                    if (ms.Length + read > maxBytes)
+                        throw new InvalidDataException("数据大小超过上限 (" + maxBytes + " 字节)");
+                    ms.Write(buf, 0, read);
+                }
+                return ms.ToArray();
+            }
+        }
+
+        internal static string ReadTextBounded(Stream stream, int maxBytes)
+        {
+            if (stream == null || maxBytes <= 0) return "";
+            var buf = new byte[4096];
+            using (var ms = new MemoryStream())
+            {
+                int remaining = maxBytes;
+                while (remaining > 0)
+                {
+                    int read = stream.Read(buf, 0, Math.Min(buf.Length, remaining));
+                    if (read <= 0) break;
+                    ms.Write(buf, 0, read);
+                    remaining -= read;
+                }
+                return Encoding.UTF8.GetString(ms.ToArray());
             }
         }
 
@@ -575,51 +670,73 @@ namespace DesktopPet.Wpf
                     catch { }
                 }
                 if (string.IsNullOrEmpty(apiKey))
+                {
                     apiKey = ReadAny(dict, "api_key", "apiKey", "key");
+                    if (!string.IsNullOrEmpty(apiKey))
+                    {
+                        try { SaveLocalAiConfig(baseUrl, model, apiKey); } catch { }
+                    }
+                }
             }
             catch { }
         }
 
         public static void SaveLocalAiConfig(string baseUrl, string model, string apiKey)
         {
-            string dir = Path.GetDirectoryName(LocalAiConfigPath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-
-            var dict = new Dictionary<string, object>();
-            dict["url"] = (baseUrl ?? "").Trim();
-            dict["model"] = (model ?? "").Trim();
-
-            string trimmedKey = (apiKey ?? "").Trim();
-            if (!string.IsNullOrEmpty(trimmedKey))
+            lock (aiConfigFileLock)
             {
-                byte[] plain = Encoding.UTF8.GetBytes(trimmedKey);
-                byte[] encrypted = ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser);
-                dict["secret"] = Convert.ToBase64String(encrypted);
-            }
-            else
-            {
-                dict["secret"] = "";
-            }
+                string dir = Path.GetDirectoryName(LocalAiConfigPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
-            string json = new JavaScriptSerializer().Serialize(dict);
-            File.WriteAllText(LocalAiConfigPath, json, new UTF8Encoding(false));
+                var dict = new Dictionary<string, object>();
+                dict["url"] = (baseUrl ?? "").Trim();
+                dict["model"] = (model ?? "").Trim();
+
+                string trimmedKey = (apiKey ?? "").Trim();
+                if (!string.IsNullOrEmpty(trimmedKey))
+                {
+                    byte[] plain = Encoding.UTF8.GetBytes(trimmedKey);
+                    byte[] encrypted = ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser);
+                    dict["secret"] = Convert.ToBase64String(encrypted);
+                }
+                else
+                {
+                    dict["secret"] = "";
+                }
+
+                string json = new JavaScriptSerializer().Serialize(dict);
+                string tmpPath = LocalAiConfigPath + ".tmp";
+                File.WriteAllText(tmpPath, json, new UTF8Encoding(false));
+                File.Copy(tmpPath, LocalAiConfigPath, true);
+                try { File.Delete(tmpPath); } catch { }
+            }
         }
 
-        private static string LoadAiEndpoint(out string baseUrl, out string model, out string apiKey)
+        private static string LoadAiEndpoint(out string baseUrl, out string model, out string apiKey, out bool isUnconfigured)
         {
-            baseUrl = ""; model = ""; apiKey = "";
-            if (!File.Exists(LocalAiConfigPath))
-                return "尚未配置 AI 接口：请在设置面板「AI 陪听与聊天」中填写接口地址、模型与 API Key。";
+            lock (aiConfigFileLock)
+            {
+                baseUrl = ""; model = ""; apiKey = ""; isUnconfigured = false;
+                if (!File.Exists(LocalAiConfigPath))
+                {
+                    isUnconfigured = true;
+                    return "尚未配置 AI 接口：请在设置面板「AI 陪听与聊天」中填写接口地址、模型与 API Key。";
+                }
 
-            return TryLoadAiEndpointFromFile(LocalAiConfigPath, out baseUrl, out model, out apiKey);
+                return TryLoadAiEndpointFromFile(LocalAiConfigPath, out baseUrl, out model, out apiKey, out isUnconfigured);
+            }
         }
 
-        private static string TryLoadAiEndpointFromFile(string path, out string baseUrl, out string model, out string apiKey)
+        private static string TryLoadAiEndpointFromFile(string path, out string baseUrl, out string model, out string apiKey, out bool isUnconfigured)
         {
-            baseUrl = ""; model = ""; apiKey = "";
+            baseUrl = ""; model = ""; apiKey = ""; isUnconfigured = false;
             try
             {
-                string json = File.ReadAllText(path, Encoding.UTF8);
+                string json;
+                lock (aiConfigFileLock)
+                {
+                    json = File.ReadAllText(path, Encoding.UTF8);
+                }
                 var dict = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;
                 if (dict == null) return "AI 配置文件格式无效。";
 
@@ -640,10 +757,19 @@ namespace DesktopPet.Wpf
                     }
                 }
                 if (string.IsNullOrEmpty(apiKey))
+                {
                     apiKey = ReadAny(dict, "api_key", "apiKey", "key");
+                    if (!string.IsNullOrEmpty(apiKey))
+                    {
+                        try { SaveLocalAiConfig(baseUrl, model, apiKey); } catch { }
+                    }
+                }
 
                 if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(model))
+                {
+                    isUnconfigured = true;
                     return "AI 接口地址或模型为空，请在设置面板「AI 陪听与聊天」中补全配置。";
+                }
 
                 Uri parsedUri;
                 if (!Uri.TryCreate(baseUrl.Trim(), UriKind.Absolute, out parsedUri))
@@ -656,7 +782,10 @@ namespace DesktopPet.Wpf
 
                 baseUrl = parsedUri.AbsoluteUri.TrimEnd('/');
                 if (string.IsNullOrWhiteSpace(apiKey))
+                {
+                    isUnconfigured = true;
                     return "未配置 API Key，请在设置面板「AI 陪听与聊天」中填写 API Key。";
+                }
                 return null;
             }
             catch (Exception ex)

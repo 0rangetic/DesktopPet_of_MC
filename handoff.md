@@ -1,8 +1,8 @@
 ﻿# DeskCraft 研发交接与更新日志
 
-- **当前正式版本**：`1.27.0.0`（2026-12-11 16:49，品牌、程序名 `DeskCraft.exe` 与数据目录 `%LOCALAPPDATA%\DeskCraft\` 全量更名；此前 `1.26.0.0`：草地方块图标）
-- **正式发布文件**：`DeskCraft.exe`（638.5 KB / 653824 bytes / `FileVersion=1.27.0.0`）
-- **最近备份**：`backups\DesktopPet_v1.26.0.0_20261211_164819.exe`、`backups\DesktopPet_v1.25.0.1_20261211_162526.exe`
+- **当前正式版本**：`1.29.0.0`（2026-12-11 21:10，正版玩家 ID 一键拉取皮肤 + 树叶染色与花朵/盆栽渲染修复 + 交互链路全面修复）
+- **正式发布文件**：`DeskCraft.exe`（688.0 KB / 704512 bytes / `FileVersion=1.29.0.0`）
+- **最近备份**：`backups\DeskCraft_v1.28.0.2_20261211_2110.exe`、`backups\DeskCraft_v1.27.0.3_20261211_1949.exe`
 - **版本控制**：git 仓库（基线 `c33ef96`，最近提交 `0184739`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
 - **下一步方向**：重新编译 `mc-bridge-mod`（本机无 Gradle 环境，需在有 Gradle/JDK 的环境编译 `desktoppet-bridge-1.0.0.jar` 使次元零食箱同步写入 `%LOCALAPPDATA%\DeskCraft\`）；实机测试 MC 1.20.1 车万女仆双向同步、次元零食箱与桌面投喂链路；后续规划：轻量联机串门
 - **待用户实测（本机无法替代）**：
@@ -26,7 +26,19 @@
 
 ---
 
-## 近期版本日志（v1.22.0.0 ~ v1.27.0.0）
+## 近期版本日志（v1.22.0.0 ~ v1.29.0.0）
+
+### v1.29.0.0 (2026-12-11) — 正版玩家皮肤拉取 + 场景植物渲染与交互修复（antigravity）
+- **正版玩家皮肤一键拉取**（[MojangSkinFetcher.cs](MojangSkinFetcher.cs)、[DesktopPetView.xaml](DesktopPetView.xaml)、[DesktopPetView.xaml.cs](DesktopPetView.xaml.cs)）：在外观设置区新增「正版玩家 ID + 拉取正版皮肤」入口，通过 Mojang 官方接口获取 UUID 与皮肤 PNG，校验 PNG 文件头后缓存至 `%LOCALAPPDATA%\DeskCraft\skins\{name}_{hash8}.png`（自动清理同玩家旧缓存），后续离线可用。
+- **树叶与花草/盆栽渲染修复**（[MinecraftBlockGeometry.cs](MinecraftBlockGeometry.cs)、[LitematicParser.cs](LitematicParser.cs)、[MinecraftSkinRenderer.cs](MinecraftSkinRenderer.cs)）：为原版树叶/草/蕨补充生物群系绿染（樱花/杜鹃/苍白橡木保持原色）；新增 `DrawCrossPlant` 双面 X 型交叉花片渲染、双格高花上下半贴图、`potted_*` 盆栽植物叠加及贴地花瓣薄片，并禁止植物剔除下方地面顶面。
+- **交互全面修复**（`v1.28.0.1`）：修复多宠合体宿主隐藏/删除变幽灵、合体过渡并发锁、滚轮缩放未写盘、入场/分体透明度重置、左右键抢占捕获、设置页 6 位自定义色/热键单键劫持/滑杆防抖/导航高亮、番茄钟旧配置写盘与 `WaitingSongEnd` 退出竞态、生活作息 `Quiet` 卡死及 AI 记忆清空复活等交互问题。
+
+### v1.28.0.0 (2026-12-11) — 离线陪伴聊天、摸头候选池扩充与开源准备
+- **内置离线聊天**（[OfflineChatResponder.cs](OfflineChatResponder.cs)、[DesktopPetAiService.cs](DesktopPetAiService.cs)、[DesktopPetView.xaml.cs](DesktopPetView.xaml.cs)）：未配置 API Key 时自动进入内置离线陪伴模式（支持时段问候、情绪安抚、当前曲目/番茄钟/好感上下文回应及防复读），配置错误仍保留真实报错。
+- **摸头候选池与 AI 惊喜**（[PatReactionPool.cs](PatReactionPool.cs)、[DesktopPetWindow.xaml.cs](DesktopPetWindow.xaml.cs)、[DesktopPetController.cs](DesktopPetController.cs)）：陌生/熟悉/亲近各 25 条 + 连点彩蛋 20 条 + 深夜/放歌专属 12 条（共 107 条，最近 10 条防复读）；已配置 API Key 时按 45 秒冷却偶发触发 AI 摸头回应（不污染对话历史）。
+- **锐评歌曲改名与无 Key 禁用**（[DesktopPetView.xaml](DesktopPetView.xaml)、[App.xaml.cs](App.xaml.cs)、[DesktopPetWindow.xaml.cs](DesktopPetWindow.xaml.cs)）：三处入口统一更名为「锐评歌曲」，未配置 API Key 时禁用/隐藏。
+- **开源仓库准备**：新增 MIT [LICENSE](LICENSE)、[.github/ISSUE_TEMPLATE/bug_report.yml](.github/ISSUE_TEMPLATE/bug_report.yml)，更新 [README.md](README.md) 下载/AI/兼容性说明，并在 [.gitignore](.gitignore) 忽略 `*.lnk`。
+- **验证**：`build.ps1` 0 警告 0 错误，antigravity 于 2026-12-11 19:49 发布 `v1.28.0.0` 至根目录 `DeskCraft.exe`。
 
 ### v1.27.0.0 (2026-12-11) — 品牌与程序全量更名为 DeskCraft
 - **程序与构建**（[DesktopPet.csproj](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPet.csproj)、[build.ps1](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/build.ps1)、[AutoStartService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/AutoStartService.cs)）：`AssemblyName` 与 `Product` 改为 `DeskCraft`，正式输出 `DeskCraft.exe`（移除根目录旧 `DesktopPet.exe`），注册表自启动项同步改为 `DeskCraft`。
@@ -82,3 +94,8 @@
 ## 最近维护留痕
 - 2026-12-11 antigravity：压缩 `handoff.md`（历史明细归档至 git 历史 `0184739`），并按 `v1.26.0.0` 项目现状重写 `README.md`。
 - 2026-12-11 antigravity：发布 `v1.27.0.0`，完成 `DeskCraft` 全量品牌、可执行文件（`DeskCraft.exe`）与数据目录（`%LOCALAPPDATA%\DeskCraft\`）更名；`build.ps1` 0 警告 0 错误通过。
+- 2026-12-11 workbuddy：扩充美化双人舞台投影素材 `D:/PCLce/.minecraft/versions/26.1.2mod/schematics/8.litematic`（5×6×5 / 27 块 → 5×7×7 / 76 块；阶梯黑石托底 + 正面小台阶 + 对称翼状灯架 + 唱片机 C 位；13 盏红石灯保留律动主视觉）。原底稿摘要（如需回滚）：27 块 = redstone_lamp×20 + gold_block×5 + shroomlight×2，Position=(4,0,4)/Size=(-5,6,-5)。生成器 `.workbuddy/stage_gen.py`。按 `LitematicParser.cs` 同款算法端到端验证：双盔甲架锚点 (3.5,2,2.5)/(1.5,2,2.5) 不变、脚下菌光体对齐、头顶与正前方净空。纯素材改动，不涉及 exe 发布 / 版本号 / 备份。
+- 2026-12-11 workbuddy（同日再改，用户要求背后红石灯改「矩形频段墙谱」）：`8.litematic` 迭代为 **6×7×7 / 98 块**，红石灯收拢为 z=0 单层 **6 列×4 行=24 盏规整矩形墙**（此前是翼状散灯，会污染频段列包围盒）。依据 `MinecraftSkinRenderer.cs` 的 `EvaluateRedstoneLampIntensity`(meter 模式)：列轴取红石灯包围盒跨度最大的水平轴、bandIdx=round(colNorm×5) 映射 6 个 FFT 频段、每列自下而上填充。6 列正好 1:1 对应 6 频段，墙中心 x=2.5 对齐双人 C 位；宽度 5→6 仍在 7 格内。顶沿菌光暖光带、底沿金块+中央 jukebox、两侧云杉栅栏，头顶/正前方净空保持。渲染器同款算法验证通过（bandIdx=[0..5]、阶梯填充模拟正常）。纯素材改动，无 exe/版本/备份变动。
+- 2026-12-11 workbuddy（第三次微调，用户指出 duo 与菌光体不对称）：`8.litematic` 盔甲架锚点由 (1.5,2,2.5)/(3.5,2,2.5) 改为 **(1.5,2,2.5)/(4.5,2,2.5)**，菌光体基座方块由 x=1/3 改为 **x=1/4**，中线金块拆为 x=2/3 两块（98 块不变）。原因：6 格宽墙的方块中心(x+0.5)中心=3.0，原 duo 中心 2.5 偏左半格；现墙/锚点/菌光三者中心均=3.0，高台行呈 `B M G G M B` 严格镜像。频谱墙 bbox 与 bandIdx=[0..5] 不受影响，净空保持。纯素材改动。
+- 2026-12-11 workbuddy（第四次微调，用户要求下界主题加两团火焰）：`8.litematic` 在高台前沿左右角 **(0,2,3)/(5,2,3)** 各放 1 格 `minecraft:fire`（替换原该处云杉栅栏，栅栏仅保留 z=2 两格），总块数仍 98。已确认渲染器原生支持：交叉面片几何(0.9 格宽)、isEmissive、`fire_0` 动画帧+橙色贴图 fallback；fire 不参与红石灯包围盒，6 频段映射 bandIdx=[0..5] 不变。端到端验证：火焰坐标/对称/频谱墙/头顶与正前方净空全通过。纯素材改动，无 exe/版本/备份变动。
+- 2026-12-11 workbuddy（同日回退上一步火焰）：用户反馈火焰渲染形态不符预期（"井字变十字"），要求改了就回退。核查确认工作区 .cs 改动均为其他工具遗留、本次未改任何渲染源码；火焰"十字交叉面片"是 `MinecraftBlockGeometry.cs` 既有实现，非本次引入。已将 `8.litematic` 恢复至加火前状态：palette 移除 fire（回到 9 项），(0,2,3)/(5,2,3) 恢复云杉栅栏（4 格栅栏全回到位），总块数 98。端到端验证：无 fire、锚点/频谱墙/对称不变。纯素材改动。

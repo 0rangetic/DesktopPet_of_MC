@@ -130,6 +130,8 @@ namespace DesktopPet.Wpf
             public bool IsFluid;
             public bool IsFire;
             public bool IsSoulFire;
+            public bool IsCrossPlant;
+            public bool IsFlowerPot;
             public bool IsTransparent;
             public int LampOrderIndex;
             public byte VisibleFaceMask; // bit 0..5: Front(+Z), Back(-Z), Right(+X), Left(-X), Top(+Y), Bottom(-Y)
@@ -138,7 +140,7 @@ namespace DesktopPet.Wpf
             public float BlockLightLevel;
             public float AoFactor;
             public BlockBoxPart[] Parts;
-            public Tex2D Top, Bottom, Side, Front;
+            public Tex2D Top, Bottom, Side, Front, PottedPlantTex;
         }
 
         private sealed class CachedLitematicScene
@@ -603,6 +605,8 @@ namespace DesktopPet.Wpf
             LoadedSkin cached;
             if (extraSkinCache.TryGetValue(normalized, out cached)) return cached;
 
+            if (extraSkinCache.Count >= 16) extraSkinCache.Clear();
+
             if (BedrockModelLoader.IsBedrockModelFile(normalized))
             {
                 var model = BedrockModelLoader.LoadModel(normalized);
@@ -662,6 +666,8 @@ namespace DesktopPet.Wpf
             bedrockPlayableAnimations = new string[0];
 
             if (string.IsNullOrEmpty(normalized) || !File.Exists(normalized)) return false;
+
+            if (extraSkinCache.Count >= 16) extraSkinCache.Clear();
 
             if (BedrockModelLoader.IsBedrockModelFile(normalized))
             {
@@ -737,6 +743,84 @@ namespace DesktopPet.Wpf
             if (tex == null) tex = MakeSolidTex(fallbackR, fallbackG, fallbackB);
             blockTexCache[cacheKey] = tex;
             return tex;
+        }
+
+        private Tex2D GetBlockTexTinted(string name, byte fallbackR, byte fallbackG, byte fallbackB, float tr, float tg, float tb)
+        {
+            string cacheKey = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0}|tint:{1:0.##},{2:0.##},{3:0.##}", name, tr, tg, tb);
+            Tex2D cached;
+            if (blockTexCache.TryGetValue(cacheKey, out cached)) return cached;
+
+            Tex2D tex = null;
+            if (!string.IsNullOrEmpty(loadedBlockDir) && Directory.Exists(loadedBlockDir))
+            {
+                string file = Path.Combine(loadedBlockDir, name + ".png");
+                tex = LoadTextureFile(file);
+                if (tex != null) tex = CloneWithTint(tex, tr, tg, tb);
+            }
+
+            if (tex == null) tex = MakeSolidTex(fallbackR, fallbackG, fallbackB);
+            blockTexCache[cacheKey] = tex;
+            return tex;
+        }
+
+        private static bool TryGetFoliageTint(string id, out float tr, out float tg, out float tb)
+        {
+            tr = tg = tb = 1f;
+            if (string.IsNullOrEmpty(id)) return false;
+            if (id == "cherry_leaves" || id == "azalea_leaves" || id == "flowering_azalea_leaves" || id == "pale_oak_leaves")
+                return false;
+            if (id == "spruce_leaves")
+            {
+                tr = 0.38f; tg = 0.60f; tb = 0.38f;
+                return true;
+            }
+            if (id == "birch_leaves")
+            {
+                tr = 0.50f; tg = 0.65f; tb = 0.33f;
+                return true;
+            }
+            if (id.EndsWith("_leaves", StringComparison.Ordinal))
+            {
+                tr = 0.47f; tg = 0.72f; tb = 0.30f;
+                return true;
+            }
+            if (id == "short_grass" || id == "grass" || id == "tall_grass" ||
+                id == "fern" || id == "large_fern" || id == "vine" ||
+                id == "lily_pad" || id == "sugar_cane")
+            {
+                tr = 0.49f; tg = 0.75f; tb = 0.42f;
+                return true;
+            }
+            return false;
+        }
+
+        private static void GetPlantFallbackColor(string id, out byte r, out byte g, out byte b)
+        {
+            switch (id)
+            {
+                case "dandelion":
+                case "sunflower":
+                case "wildflowers": r = 245; g = 210; b = 65; return;
+                case "poppy":
+                case "red_tulip":
+                case "rose_bush": r = 215; g = 55; b = 55; return;
+                case "blue_orchid": r = 65; g = 185; b = 235; return;
+                case "cornflower": r = 75; g = 120; b = 225; return;
+                case "allium":
+                case "lilac": r = 185; g = 110; b = 210; return;
+                case "pink_tulip":
+                case "peony":
+                case "pink_petals": r = 235; g = 145; b = 185; return;
+                case "orange_tulip":
+                case "torchflower": r = 240; g = 135; b = 45; return;
+                case "azure_bluet":
+                case "white_tulip":
+                case "oxeye_daisy":
+                case "lily_of_the_valley": r = 235; g = 238; b = 242; return;
+                case "wither_rose": r = 55; g = 45; b = 48; return;
+                default: r = 95; g = 165; b = 75; return;
+            }
         }
 
         public void Render(McPetPose pose, double time, float energy, float beat, double lookX, double lookY, float[] spectrumBands = null)
@@ -1537,6 +1621,9 @@ namespace DesktopPet.Wpf
 
                 string shortId = (b.Name ?? "").Replace("minecraft:", "").Trim().ToLowerInvariant();
                 bool isFluid = shortId == "water" || shortId == "lava";
+                bool isCrossPlant = MinecraftBlockGeometry.IsCrossPlant(shortId);
+                bool isGroundPetal = MinecraftBlockGeometry.IsGroundPetal(shortId);
+                bool isFlowerPot = MinecraftBlockGeometry.IsFlowerPot(shortId);
 
                 BlockGeometryResult geom;
                 string jsonPrimaryTex = null;
@@ -1544,7 +1631,7 @@ namespace DesktopPet.Wpf
                 {
                     geom = new BlockGeometryResult { IsFullCube = true };
                 }
-                else if (!isFluid && jsonModelLoader.TryResolve(b, out geom, out jsonPrimaryTex))
+                else if (!isFluid && !isCrossPlant && !isGroundPetal && !isFlowerPot && jsonModelLoader.TryResolve(b, out geom, out jsonPrimaryTex))
                 {
                     // 已由 MC 原版 blockstates + models JSON 解析
                 }
@@ -1563,11 +1650,15 @@ namespace DesktopPet.Wpf
                 if (baseZ < minWZ) minWZ = baseZ;
                 if (baseZ + B > maxWZ) maxWZ = baseZ + B;
 
-                Tex2D top = null, bot = null, side = null, front = null;
+                Tex2D top = null, bot = null, side = null, front = null, pottedPlantTex = null;
                 byte frontFaceBit = 0;
                 if (!isBeacon && !isLamp)
                 {
                     ResolveBlockTextures(b, out top, out bot, out side, out front, out frontFaceBit);
+                    if (isFlowerPot && shortId.StartsWith("potted_", StringComparison.Ordinal))
+                    {
+                        pottedPlantTex = ResolvePottedPlantTexture(shortId.Substring(7));
+                    }
                     if (!string.IsNullOrEmpty(jsonPrimaryTex) && TryBlockFileExists(jsonPrimaryTex))
                     {
                         var jTex = GetBlockTex(jsonPrimaryTex, 165, 175, 185);
@@ -1641,6 +1732,8 @@ namespace DesktopPet.Wpf
                     IsFluid = isFluid,
                     IsFire = shortId == "fire",
                     IsSoulFire = shortId == "soul_fire",
+                    IsCrossPlant = isCrossPlant,
+                    IsFlowerPot = isFlowerPot,
                     IsTransparent = geom.IsTransparent,
                     LampOrderIndex = orderIdx,
                     VisibleFaceMask = faceMask,
@@ -1652,7 +1745,8 @@ namespace DesktopPet.Wpf
                     Top = top,
                     Bottom = bot,
                     Side = side,
-                    Front = front
+                    Front = front,
+                    PottedPlantTex = pottedPlantTex
                 };
 
                 if (item.IsTransparent)
@@ -1830,12 +1924,12 @@ namespace DesktopPet.Wpf
                         }
                     }
                 }
-                else if (cb.IsFire || cb.IsSoulFire)
-                {
-                    var frames = GetFireFrames(cb.IsSoulFire);
-                    int idx = Math.Abs((int)(time * 16f)) % frames.Length;
-                    top = bot = side = frames[idx];
-                }
+                    else if (cb.IsFire || cb.IsSoulFire)
+                    {
+                        var frames = GetFireFrames(cb.IsSoulFire);
+                        int idx = ((int)(time * 16f) & int.MaxValue) % frames.Length;
+                        top = bot = side = frames[idx];
+                    }
                 else
                 {
                     top = cb.Top;
@@ -1844,6 +1938,12 @@ namespace DesktopPet.Wpf
                 }
 
                 ApplyBlockLightTint(cb, emissive || cb.IsLantern, dayW, sunsetW, nightW);
+
+                if (cb.IsCrossPlant)
+                {
+                    DrawCrossPlant(cb.CenterX, cb.BaseY, cb.CenterZ, B * 0.90f, B, cb.Side, camRot, camCenter);
+                    continue;
+                }
 
                 if (!cb.IsFullCube && !cb.IsFluid && cb.Parts != null && cb.Parts.Length > 0)
                 {
@@ -1872,6 +1972,10 @@ namespace DesktopPet.Wpf
                         DrawTexturedBlock(
                             new SceneBlock { Center = partCenter, Size = partSize, Top = partTop, Bottom = partBot, Side = partSide },
                             partRot, camRot, camCenter, partEmissive);
+                    }
+                    if (cb.IsFlowerPot && cb.PottedPlantTex != null)
+                    {
+                        DrawCrossPlant(cb.CenterX, cb.BaseY + B * 0.32f, cb.CenterZ, B * 0.62f, B * 0.68f, cb.PottedPlantTex, camRot, camCenter);
                     }
                     continue;
                 }
@@ -1928,10 +2032,19 @@ namespace DesktopPet.Wpf
             return continuousHeight - rowIndex;
         }
 
+        private static readonly Dictionary<long, Tex2D> blendedLampCache = new Dictionary<long, Tex2D>();
+
         private static Tex2D MakeVerticalBlendedLampTex(Tex2D onTex, Tex2D offTex, float fill)
         {
             if (onTex == null || offTex == null || onTex.W != offTex.W || onTex.H != offTex.H)
                 return fill >= 0.5f ? onTex : offTex;
+
+            int level = Math.Max(0, Math.Min(15, (int)Math.Round(fill * 15f)));
+            long key = ((long)onTex.GetHashCode() << 24) ^ ((long)offTex.GetHashCode() << 8) ^ level;
+            Tex2D cached;
+            if (blendedLampCache.TryGetValue(key, out cached)) return cached;
+            if (blendedLampCache.Count >= 32) blendedLampCache.Clear();
+            float qFill = level / 15f;
 
             int w = onTex.W, h = onTex.H;
             byte[] dst = new byte[w * h * 4];
@@ -1940,7 +2053,7 @@ namespace DesktopPet.Wpf
             {
                 // 当前像素在单格内的高度 (0=底部, 1=顶部)，带 0.2 格渐暗过渡带 [fill - 0.1, fill + 0.1]
                 float y = (h - 1 - py + 0.5f) / h;
-                float t = (fill + 0.1f - y) / 0.2f;
+                float t = (qFill + 0.1f - y) / 0.2f;
                 if (t < 0f) t = 0f; else if (t > 1f) t = 1f;
                 float invT = 1f - t;
                 int rowOff = py * w * 4;
@@ -1953,7 +2066,9 @@ namespace DesktopPet.Wpf
                     dst[i + 3] = 255;
                 }
             }
-            return new Tex2D { Bgra = dst, W = w, H = h };
+            var res = new Tex2D { Bgra = dst, W = w, H = h };
+            blendedLampCache[key] = res;
+            return res;
         }
 
         private float EvaluateRedstoneLampIntensity(LitematicBlock b, int orderIndex, int totalLamps,
@@ -2160,7 +2275,45 @@ namespace DesktopPet.Wpf
                 bottom = CropBlockSubTex(raw, 0, 14, 2, 2);
                 return;
             }
+            if (MinecraftBlockGeometry.IsDoublePlant(id))
+            {
+                bool isUpper = block != null && string.Equals(block.GetProp("half", "lower"), "upper", StringComparison.OrdinalIgnoreCase);
+                string texName;
+                if (id == "sunflower")
+                {
+                    texName = isUpper
+                        ? (TryBlockFileExists("sunflower_front") ? "sunflower_front" : "sunflower_top")
+                        : "sunflower_bottom";
+                }
+                else
+                {
+                    texName = id + (isUpper ? "_top" : "_bottom");
+                }
+                byte pr, pg, pb;
+                GetPlantFallbackColor(id, out pr, out pg, out pb);
+                float tr, tg, tb;
+                Tex2D plantTex = TryGetFoliageTint(id, out tr, out tg, out tb)
+                    ? GetBlockTexTinted(texName, pr, pg, pb, tr, tg, tb)
+                    : GetBlockTex(texName, pr, pg, pb);
+                top = bottom = side = plantTex;
+                return;
+            }
             ResolveBlockTextures(fullName, out top, out bottom, out side);
+        }
+
+        private Tex2D ResolvePottedPlantTexture(string plantId)
+        {
+            if (string.IsNullOrEmpty(plantId)) return null;
+            if (plantId == "cactus") return GetBlockTex("cactus_side", 65, 130, 50);
+            if (plantId == "bamboo") return GetBlockTex("bamboo_stalk", 105, 165, 55);
+            if (plantId == "azalea_bush") return GetBlockTex("azalea_plant", 100, 155, 70);
+            if (plantId == "flowering_azalea_bush") return GetBlockTex("flowering_azalea_side", 160, 110, 185);
+            byte pr, pg, pb;
+            GetPlantFallbackColor(plantId, out pr, out pg, out pb);
+            float tr, tg, tb;
+            if (TryGetFoliageTint(plantId, out tr, out tg, out tb))
+                return GetBlockTexTinted(plantId, pr, pg, pb, tr, tg, tb);
+            return GetBlockTex(plantId, pr, pg, pb);
         }
 
         private void ResolveBlockTextures(string fullName, out Tex2D top, out Tex2D bottom, out Tex2D side)
@@ -2394,6 +2547,29 @@ namespace DesktopPet.Wpf
                 side = GetBlockTex(id, 100, 75, 48);
                 return;
             }
+            if (MinecraftBlockGeometry.IsFlowerPot(id))
+            {
+                var rawPot = GetBlockTex("flower_pot", 140, 82, 62);
+                side = bottom = CropBlockSubTex(rawPot, 5, 10, 6, 6);
+                top = GetBlockTex("dirt", 134, 96, 67);
+                return;
+            }
+            float ftr, ftg, ftb;
+            if (TryGetFoliageTint(id, out ftr, out ftg, out ftb))
+            {
+                byte fr = (byte)(ftr * 185f);
+                byte fg = (byte)(ftg * 195f);
+                byte fb = (byte)(ftb * 185f);
+                top = bottom = side = GetBlockTexTinted(id, fr, fg, fb, ftr, ftg, ftb);
+                return;
+            }
+            if (MinecraftBlockGeometry.IsCrossPlant(id) || MinecraftBlockGeometry.IsGroundPetal(id))
+            {
+                byte pr, pg, pb;
+                GetPlantFallbackColor(id, out pr, out pg, out pb);
+                top = bottom = side = GetBlockTex(id, pr, pg, pb);
+                return;
+            }
             top = bottom = side = GetBlockTex(id, 165, 175, 185);
         }
 
@@ -2474,6 +2650,23 @@ namespace DesktopPet.Wpf
                 : 110f;
         }
 
+        private void DrawCrossPlant(float centerX, float baseY, float centerZ, float width, float height, Tex2D tex, Mat3 camRot, Vec3 camCenter)
+        {
+            if (tex == null) return;
+            float r = width * 0.5f * 0.70710678f;
+            Vec3 pivot = new Vec3(centerX, baseY + height * 0.5f, centerZ);
+            float hh = height * 0.5f;
+            Mat3 identity = Mat3.RotY(0f);
+
+            // 平面 1（东北-西南对角，正反双面）
+            DrawFullTexQuad(new Vec3(-r, hh, -r), new Vec3(r, hh, r), new Vec3(r, -hh, r), new Vec3(-r, -hh, -r), tex, 0.98f, identity, pivot, camRot, camCenter);
+            DrawFullTexQuad(new Vec3(r, hh, r), new Vec3(-r, hh, -r), new Vec3(-r, -hh, -r), new Vec3(r, -hh, r), tex, 0.98f, identity, pivot, camRot, camCenter);
+
+            // 平面 2（西北-东南对角，正反双面）
+            DrawFullTexQuad(new Vec3(-r, hh, r), new Vec3(r, hh, -r), new Vec3(r, -hh, -r), new Vec3(-r, -hh, r), tex, 0.94f, identity, pivot, camRot, camCenter);
+            DrawFullTexQuad(new Vec3(r, hh, -r), new Vec3(-r, hh, r), new Vec3(-r, -hh, r), new Vec3(r, -hh, -r), tex, 0.94f, identity, pivot, camRot, camCenter);
+        }
+
         private void DrawFullTexQuad(Vec3 v0, Vec3 v1, Vec3 v2, Vec3 v3, Tex2D tex, float shade, Mat3 rot, Vec3 pivot, Mat3 camRot, Vec3 camCenter)
         {
             if (tex == null) return;
@@ -2548,9 +2741,9 @@ namespace DesktopPet.Wpf
 
         private void RenderBedrockBone(BedrockBone bone, Vec3 parentPivot, Vec3 parentWorldPos, Mat3 parentWorldRot,
             float modelScale, Dictionary<string, BedrockBonePose> bonePoses, double lookX, double lookY,
-            Mat3 charCamRot, Vec3 charCamCenter)
+            Mat3 charCamRot, Vec3 charCamCenter, int depth = 0)
         {
-            if (bone == null || !bone.Visible) return;
+            if (bone == null || !bone.Visible || depth > 64) return;
 
             BedrockBonePose bp = BedrockBonePose.Identity;
             if (bonePoses != null)
@@ -2592,7 +2785,7 @@ namespace DesktopPet.Wpf
 
             foreach (var child in bone.Children)
             {
-                RenderBedrockBone(child, curPivot, worldPos, worldRot, modelScale, bonePoses, lookX, lookY, charCamRot, charCamCenter);
+                RenderBedrockBone(child, curPivot, worldPos, worldRot, modelScale, bonePoses, lookX, lookY, charCamRot, charCamCenter, depth + 1);
             }
         }
 
@@ -2787,6 +2980,7 @@ namespace DesktopPet.Wpf
                     if (z <= ssZBuf[idx]) continue;
 
                     float invZ = w0 * p0.InvZ + w1 * p1.InvZ + w2 * p2.InvZ;
+                    if (invZ <= 1e-9f) continue;
                     float u = (w0 * p0u + w1 * p1u + w2 * p2u) / invZ;
                     float v = (w0 * p0v + w1 * p1v + w2 * p2v) / invZ;
 

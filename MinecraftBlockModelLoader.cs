@@ -404,13 +404,23 @@ namespace DesktopPet.Wpf
             AddSingleApply(applyObj as Dictionary<string, object>, output);
         }
 
+        private static int SafeToInt(object v)
+        {
+            if (v == null) return 0;
+            if (v is int i) return i;
+            if (v is long l) return (int)l;
+            if (v is double d && !double.IsNaN(d) && !double.IsInfinity(d)) return (int)Math.Round(d);
+            int parsed;
+            return int.TryParse(Convert.ToString(v, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed) ? parsed : 0;
+        }
+
         private static void AddSingleApply(Dictionary<string, object> dict, List<Tuple<string, int, int>> output)
         {
             if (dict == null) return;
             object modelObj;
             if (!dict.TryGetValue("model", out modelObj) || modelObj == null) return;
-            int x = dict.ContainsKey("x") ? Convert.ToInt32(dict["x"], CultureInfo.InvariantCulture) : 0;
-            int y = dict.ContainsKey("y") ? Convert.ToInt32(dict["y"], CultureInfo.InvariantCulture) : 0;
+            int x = dict.ContainsKey("x") ? SafeToInt(dict["x"]) : 0;
+            int y = dict.ContainsKey("y") ? SafeToInt(dict["y"]) : 0;
             output.Add(Tuple.Create(Convert.ToString(modelObj), x, y));
         }
 

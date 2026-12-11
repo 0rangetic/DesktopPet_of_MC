@@ -15,28 +15,68 @@ namespace DesktopPet.Wpf
     {
         private readonly DesktopPetController controller;
         private readonly DispatcherTimer statusTimer;
+        private DispatcherTimer sliderDebounceTimer;
+        private bool eventsSubscribed;
         private bool syncingUi = true;
         private string selectedPetId = "";
+        private string cachedLitematicPath = "";
+        private DateTime cachedLitematicMtimeUtc = DateTime.MinValue;
+        private string cachedLitematicSummary = "";
+        private string lastLifeBlocksFingerprint = "";
+        private string transientMcStatusNote = "";
 
         internal DesktopPetView(DesktopPetController petController)
         {
             controller = petController ?? throw new ArgumentNullException(nameof(petController));
             InitializeComponent();
-            controller.ConfigChanged += OnControllerConfigChanged;
-            controller.PomodoroChanged += OnPomodoroChanged;
+            SubscribeControllerEvents();
 
             statusTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
             statusTimer.Tick += delegate { RefreshLiveStatus(); };
 
             Loaded += delegate
             {
+                SetActive(true);
+                UpdateCurrentCard();
+            };
+            Unloaded += delegate
+            {
+                SetActive(false);
+            };
+        }
+
+        internal void SetActive(bool active)
+        {
+            if (active)
+            {
+                SubscribeControllerEvents();
                 SyncFromConfig(controller.Config);
                 OnPomodoroChanged(controller.Pomodoro.GetSnapshot());
                 RefreshLiveStatus();
-                statusTimer.Start();
-                UpdateCurrentCard();
-            };
-            Unloaded += delegate { statusTimer.Stop(); };
+                if (!statusTimer.IsEnabled) statusTimer.Start();
+            }
+            else
+            {
+                statusTimer.Stop();
+                sliderDebounceTimer?.Stop();
+                UnsubscribeControllerEvents();
+            }
+        }
+
+        private void SubscribeControllerEvents()
+        {
+            if (eventsSubscribed) return;
+            controller.ConfigChanged += OnControllerConfigChanged;
+            controller.PomodoroChanged += OnPomodoroChanged;
+            eventsSubscribed = true;
+        }
+
+        private void UnsubscribeControllerEvents()
+        {
+            if (!eventsSubscribed) return;
+            controller.ConfigChanged -= OnControllerConfigChanged;
+            controller.PomodoroChanged -= OnPomodoroChanged;
+            eventsSubscribed = false;
         }
 
         // ===== 设置页导航：跳转到指定卡片 + 滚动时上报当前所在卡片 =====
@@ -295,21 +335,31 @@ namespace DesktopPet.Wpf
                 UpdateLitematicSummary(activeLitematicPath);
                 RefreshMultiPetSlotsUi(cfg, activePet);
                 string activePersona = activePet != null ? activePet.AiPersona : cfg.AiPersona;
-                AiPersonaBox.Text = string.IsNullOrWhiteSpace(activePersona)
-                    ? DesktopPetAiService.DefaultPersona
-                    : activePersona;
+                if (!AiPersonaBox.IsKeyboardFocusWithin)
+                {
+                    AiPersonaBox.Text = string.IsNullOrWhiteSpace(activePersona)
+                        ? DesktopPetAiService.DefaultPersona
+                        : activePersona;
+                }
                 string aiUrl, aiModel, aiKey;
                 DesktopPetAiService.LoadLocalAiConfig(out aiUrl, out aiModel, out aiKey);
                 AiBaseUrlBox.Text = aiUrl ?? "";
                 AiModelBox.Text = aiModel ?? "";
                 AiApiKeyBox.Password = aiKey ?? "";
-                AiConfigStatusText.Text = string.IsNullOrWhiteSpace(aiKey) ? "未配置 API Key" : "已加载本地配置";
+                AiConfigStatusText.Text = string.IsNullOrWhiteSpace(aiKey)
+                    ? "未配置 API Key（当前使用内置离线聊天）"
+                    : "已加载本地配置";
+                UpdateCommentSongButtonState();
                 RefreshPresetCombo(cfg);
 
-                FocusMinutesBox.Text = cfg.FocusMinutes.ToString(CultureInfo.InvariantCulture);
-                ShortBreakMinutesBox.Text = cfg.ShortBreakMinutes.ToString(CultureInfo.InvariantCulture);
-                LongBreakMinutesBox.Text = cfg.LongBreakMinutes.ToString(CultureInfo.InvariantCulture);
-                TargetSongBox.Text = cfg.TargetSongInput ?? "";
+                if (!FocusMinutesBox.IsKeyboardFocusWithin)
+                    FocusMinutesBox.Text = cfg.FocusMinutes.ToString(CultureInfo.InvariantCulture);
+                if (!ShortBreakMinutesBox.IsKeyboardFocusWithin)
+                    ShortBreakMinutesBox.Text = cfg.ShortBreakMinutes.ToString(CultureInfo.InvariantCulture);
+                if (!LongBreakMinutesBox.IsKeyboardFocusWithin)
+                    LongBreakMinutesBox.Text = cfg.LongBreakMinutes.ToString(CultureInfo.InvariantCulture);
+                if (!TargetSongBox.IsKeyboardFocusWithin)
+                    TargetSongBox.Text = cfg.TargetSongInput ?? "";
 
                 string preset = (cfg.PomodoroPreset ?? "classic").Trim().ToLowerInvariant();
                 foreach (ComboBoxItem item in PomodoroPresetCombo.Items)
@@ -320,7 +370,8 @@ namespace DesktopPet.Wpf
                         break;
                     }
                 }
-                CustomStepsBox.Text = BuildCustomStepsText(cfg);
+                if (!CustomStepsBox.IsKeyboardFocusWithin)
+                    CustomStepsBox.Text = BuildCustomStepsText(cfg);
                 RefreshPresetHint(preset);
 
                 foreach (ComboBoxItem item in FocusEndActionCombo.Items)
@@ -631,6 +682,12 @@ namespace DesktopPet.Wpf
             }
             else if (File.Exists(input))
             {
+                string ext = Path.GetExtension(input).ToLowerInvariant();
+                if (ext != ".mp3" && ext != ".wav" && ext != ".flac" && ext != ".m4a" && ext != ".wma" && ext != ".aac" && ext != ".ogg")
+                {
+                    MessageBox.Show("仅支持试听常见本地音频文件（.mp3 / .wav / .flac / .m4a / .wma / .aac / .ogg）。", "试听切歌", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
                 try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(input) { UseShellExecute = true }); }
                 catch { }
             }
@@ -658,6 +715,87 @@ namespace DesktopPet.Wpf
             }
         }
 
+        private void OnMojangUsernameKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Enter)
+            {
+                e.Handled = true;
+                OnFetchMojangSkinClick(sender, e);
+            }
+        }
+
+        private async void OnFetchMojangSkinClick(object sender, RoutedEventArgs e)
+        {
+            if (controller == null || MojangUsernameBox == null || FetchMojangSkinButton == null) return;
+            string username = (MojangUsernameBox.Text ?? "").Trim();
+            if (string.IsNullOrEmpty(username))
+            {
+                if (MojangSkinStatusText != null)
+                {
+                    MojangSkinStatusText.Text = "请先输入正版玩家 ID。";
+                    MojangSkinStatusText.Visibility = Visibility.Visible;
+                }
+                return;
+            }
+
+            FetchMojangSkinButton.IsEnabled = false;
+            if (MojangSkinStatusText != null)
+            {
+                MojangSkinStatusText.Text = "正在从 Mojang 拉取「" + username + "」的皮肤…";
+                MojangSkinStatusText.Visibility = Visibility.Visible;
+            }
+
+            try
+            {
+                var res = await MojangSkinFetcher.FetchAsync(username);
+                if (!IsLoaded || controller == null) return;
+
+                if (res != null && res.Success)
+                {
+                    CommitPetConfig((cfg, pet) =>
+                    {
+                        pet.SkinPath = res.FilePath;
+                        pet.BedrockTextureIndex = 0;
+                        if (cfg.Pets != null && cfg.Pets.Count > 0 && cfg.Pets[0] == pet)
+                        {
+                            cfg.SkinPath = res.FilePath;
+                            cfg.BedrockTextureIndex = 0;
+                        }
+                        cfg.Enabled = true;
+                    });
+                    if (MojangSkinStatusText != null)
+                    {
+                        MojangSkinStatusText.Text = "✔ 已拉取并应用正版皮肤：" + res.CanonicalName + "（已缓存到本地，后续可离线使用）";
+                        MojangSkinStatusText.Visibility = Visibility.Visible;
+                    }
+                    DesktopPetLogger.Info("皮肤", "已拉取正版玩家皮肤：" + res.CanonicalName + " -> " + res.FilePath);
+                }
+                else
+                {
+                    string err = res != null && !string.IsNullOrEmpty(res.Error) ? res.Error : "拉取正版皮肤失败。";
+                    if (MojangSkinStatusText != null)
+                    {
+                        MojangSkinStatusText.Text = "✘ " + err;
+                        MojangSkinStatusText.Visibility = Visibility.Visible;
+                    }
+                    DesktopPetLogger.Warn("皮肤", "拉取正版皮肤失败（" + username + "）：" + err);
+                }
+            }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Error("皮肤", "拉取正版皮肤异常", ex);
+                if (MojangSkinStatusText != null)
+                {
+                    MojangSkinStatusText.Text = "✘ 拉取皮肤异常：" + ex.Message;
+                    MojangSkinStatusText.Visibility = Visibility.Visible;
+                }
+            }
+            finally
+            {
+                if (FetchMojangSkinButton != null) FetchMojangSkinButton.IsEnabled = true;
+            }
+        }
+
         private void UpdateLitematicSummary(string path)
         {
             if (McLitematicStatusText == null) return;
@@ -666,16 +804,23 @@ namespace DesktopPet.Wpf
                 McLitematicStatusText.Text = "Litematica 投影：未导入（最大支持 6×6×6，可放盔甲架标注人物站位，滚轮放缩/右键旋转）";
                 return;
             }
+            DateTime mtime = DateTime.MinValue;
+            try { if (File.Exists(path)) mtime = File.GetLastWriteTimeUtc(path); } catch { }
+            if (string.Equals(cachedLitematicPath, path, StringComparison.OrdinalIgnoreCase) &&
+                cachedLitematicMtimeUtc == mtime &&
+                !string.IsNullOrEmpty(cachedLitematicSummary))
+            {
+                McLitematicStatusText.Text = cachedLitematicSummary;
+                return;
+            }
             string err;
             var model = LitematicParser.Load(path, out err);
-            if (model == null)
-            {
-                McLitematicStatusText.Text = "Litematica 投影加载失败：" + err;
-            }
-            else
-            {
-                McLitematicStatusText.Text = "Litematica 投影：" + Path.GetFileName(path) + "（" + model.Summary + "）";
-            }
+            cachedLitematicPath = path;
+            cachedLitematicMtimeUtc = mtime;
+            cachedLitematicSummary = model == null
+                ? ("Litematica 投影加载失败：" + err)
+                : ("Litematica 投影：" + Path.GetFileName(path) + "（" + model.Summary + "）");
+            McLitematicStatusText.Text = cachedLitematicSummary;
         }
 
         private void OnImportLitematicClick(object sender, RoutedEventArgs e)
@@ -741,12 +886,25 @@ namespace DesktopPet.Wpf
             try
             {
                 DesktopPetAiService.SaveLocalAiConfig(AiBaseUrlBox.Text, AiModelBox.Text, AiApiKeyBox.Password);
-                AiConfigStatusText.Text = "已保存";
+                AiConfigStatusText.Text = string.IsNullOrWhiteSpace(AiApiKeyBox.Password)
+                    ? "已保存（未填 API Key，当前使用内置离线聊天）"
+                    : "已保存";
+                UpdateCommentSongButtonState();
             }
             catch (Exception ex)
             {
                 AiConfigStatusText.Text = "保存失败：" + ex.Message;
             }
+        }
+
+        private void UpdateCommentSongButtonState()
+        {
+            if (CommentSongButton == null) return;
+            bool configured = DesktopPetAiService.IsLocalAiConfigured();
+            CommentSongButton.IsEnabled = configured;
+            CommentSongButton.ToolTip = configured
+                ? "让 AI 锐评当前正在播放的歌曲"
+                : "未配置 API Key，锐评歌曲已禁用";
         }
 
         private void OnCommentCurrentSongClick(object sender, RoutedEventArgs e)
@@ -1136,8 +1294,17 @@ namespace DesktopPet.Wpf
                 }
             }
 
-            LifeBlocksHost.Children.Clear();
             var blocks = cfg.LifeBlocks ?? new System.Collections.Generic.List<LifeBlockConfig>();
+            string fingerprint = string.Join("|", blocks.Select(b => b == null ? "" : (b.StartMinutes + "-" + b.EndMinutes + ":" + b.Activity + ":" + b.Pose)));
+            if (string.Equals(fingerprint, lastLifeBlocksFingerprint, StringComparison.Ordinal) &&
+                LifeBlocksHost.Children.Count == blocks.Count)
+            {
+                return;
+            }
+            if (LifeBlocksHost.IsKeyboardFocusWithin) return;
+
+            lastLifeBlocksFingerprint = fingerprint;
+            LifeBlocksHost.Children.Clear();
             for (int i = 0; i < blocks.Count; i++)
             {
                 LifeBlocksHost.Children.Add(BuildLifeRow(blocks[i], i, blocks.Count));
@@ -1269,6 +1436,7 @@ namespace DesktopPet.Wpf
             };
             delBtn.Click += delegate
             {
+                delBtn.IsEnabled = false;
                 CommitConfig(c =>
                 {
                     if (c.LifeBlocks != null && c.LifeBlocks.Count > 1 && index < c.LifeBlocks.Count)
@@ -1389,12 +1557,24 @@ namespace DesktopPet.Wpf
             if (SizeValueText != null) SizeValueText.Text = Math.Round(SizeSlider.Value).ToString(CultureInfo.InvariantCulture) + "px";
             if (OpacityValueText != null) OpacityValueText.Text = Math.Round(OpacitySlider.Value).ToString(CultureInfo.InvariantCulture) + "%";
             if (SensitivityValueText != null) SensitivityValueText.Text = SensitivitySlider.Value.ToString("0.00", CultureInfo.InvariantCulture) + "x";
-            CommitConfig(cfg =>
+
+            if (sliderDebounceTimer == null)
             {
-                cfg.SizePx = SizeSlider.Value;
-                cfg.Opacity = OpacitySlider.Value / 100.0;
-                cfg.AudioSensitivity = SensitivitySlider.Value;
-            });
+                sliderDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+                sliderDebounceTimer.Tick += delegate
+                {
+                    sliderDebounceTimer.Stop();
+                    if (controller == null || SizeSlider == null || OpacitySlider == null || SensitivitySlider == null) return;
+                    CommitConfig(cfg =>
+                    {
+                        cfg.SizePx = SizeSlider.Value;
+                        cfg.Opacity = OpacitySlider.Value / 100.0;
+                        cfg.AudioSensitivity = SensitivitySlider.Value;
+                    });
+                };
+            }
+            sliderDebounceTimer.Stop();
+            sliderDebounceTimer.Start();
         }
 
         private void OnRenderResolutionChanged(object sender, SelectionChangedEventArgs e)
@@ -1411,11 +1591,25 @@ namespace DesktopPet.Wpf
         // 热键录入：焦点在输入框时按下组合键即录入。不校验组合是否"合理"，只靠试注册判断是否被占用。
         private void OnHotkeyBoxKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
         {
-            e.Handled = true; // 别让按键在输入框里产生副作用
-            if (syncingUi || controller == null) return;
             var key = e.Key;
             if (key == System.Windows.Input.Key.System) key = e.SystemKey;
             if (key == System.Windows.Input.Key.ImeProcessed) key = e.ImeProcessedKey;
+
+            if (key == System.Windows.Input.Key.Tab)
+            {
+                e.Handled = false;
+                return;
+            }
+            e.Handled = true; // 别让按键在输入框里产生副作用
+            if (syncingUi || controller == null) return;
+
+            if (key == System.Windows.Input.Key.Escape)
+            {
+                HotkeyStatusText.Text = "已取消热键录入";
+                System.Windows.Input.Keyboard.ClearFocus();
+                return;
+            }
+
             // 只按了修饰键：继续等主键
             if (key == System.Windows.Input.Key.LeftCtrl || key == System.Windows.Input.Key.RightCtrl
                 || key == System.Windows.Input.Key.LeftAlt || key == System.Windows.Input.Key.RightAlt
@@ -1429,6 +1623,14 @@ namespace DesktopPet.Wpf
             if ((m & System.Windows.Input.ModifierKeys.Control) != 0) mods |= 0x0002;
             if ((m & System.Windows.Input.ModifierKeys.Shift) != 0) mods |= 0x0004;
             if ((m & System.Windows.Input.ModifierKeys.Windows) != 0) mods |= 0x0008;
+
+            bool isFunctionKey = key >= System.Windows.Input.Key.F1 && key <= System.Windows.Input.Key.F24;
+            if (mods == 0 && !isFunctionKey)
+            {
+                HotkeyStatusText.Text = "⚠ 请配合 Ctrl / Alt / Shift / Win 修饰键，或使用 F1–F24";
+                return;
+            }
+
             int vk = System.Windows.Input.KeyInterop.VirtualKeyFromKey(key);
             if (vk == 0) return;
 
@@ -1556,7 +1758,7 @@ namespace DesktopPet.Wpf
 
             string savePath = activePet != null ? (activePet.McSavePath ?? "") : "";
             string boundUuid = activePet != null ? (activePet.McMaidUuid ?? "") : "";
-            McSavePathBox.Text = savePath;
+            if (!McSavePathBox.IsKeyboardFocusWithin) McSavePathBox.Text = savePath;
 
             var maids = controller != null ? controller.McSync.GetAllCachedMaids() : new List<McMaidSnapshot>();
             if (maids.Count == 0 && !string.IsNullOrWhiteSpace(savePath))
@@ -1589,6 +1791,12 @@ namespace DesktopPet.Wpf
                 McSyncStatusText.Text = (string.IsNullOrWhiteSpace(status) ? "已绑定：" + boundUuid : status)
                     + " · 桌面零食袋存量：" + snackCount + " 份";
             }
+            if (!string.IsNullOrWhiteSpace(transientMcStatusNote))
+            {
+                McSyncStatusText.Text = transientMcStatusNote.StartsWith("正在扫描", StringComparison.Ordinal)
+                    ? transientMcStatusNote
+                    : (McSyncStatusText.Text + "\n" + transientMcStatusNote);
+            }
         }
 
         private void OnBrowseMcSaveClick(object sender, RoutedEventArgs e)
@@ -1612,19 +1820,31 @@ namespace DesktopPet.Wpf
         private async void OnScanMcMaidsClick(object sender, RoutedEventArgs e)
         {
             if (controller == null) return;
-            string savePath = McSavePathBox != null ? McSavePathBox.Text.Trim() : "";
-            CommitPetConfig((cfg, pet) => pet.McSavePath = savePath);
-            if (McSyncStatusText != null) McSyncStatusText.Text = "正在扫描 MC 实时桥接与存档备份…";
-            await controller.RefreshMcSyncAsync();
-            var activePet = GetSelectedPet(controller.Config);
-            syncingUi = true;
             try
             {
-                SyncMcMaidUi(activePet);
+                string savePath = McSavePathBox != null ? McSavePathBox.Text.Trim() : "";
+                transientMcStatusNote = "正在扫描 MC 实时桥接与存档备份…";
+                CommitPetConfig((cfg, pet) => pet.McSavePath = savePath);
+                if (McSyncStatusText != null) McSyncStatusText.Text = transientMcStatusNote;
+                await controller.RefreshMcSyncAsync();
+                transientMcStatusNote = "";
+                if (controller == null || !IsLoaded) return;
+                var activePet = GetSelectedPet(controller.Config);
+                syncingUi = true;
+                try
+                {
+                    SyncMcMaidUi(activePet);
+                }
+                finally
+                {
+                    syncingUi = false;
+                }
             }
-            finally
+            catch (Exception ex)
             {
-                syncingUi = false;
+                transientMcStatusNote = "";
+                DesktopPetLogger.Error("MC 同步", "扫描女仆存档失败", ex);
+                if (McSyncStatusText != null) McSyncStatusText.Text = "扫描失败：" + ex.Message;
             }
         }
 
@@ -1651,6 +1871,8 @@ namespace DesktopPet.Wpf
                 McMaidSyncService.TryBuildPersonaForMaid(maid, out matchedPersona, out personaNote);
             }
 
+            string bindNote = string.Join("\n", new[] { skinNote, personaNote }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            transientMcStatusNote = bindNote;
             CommitPetConfig((cfg, pet) =>
             {
                 pet.McSavePath = savePath;
@@ -1679,15 +1901,11 @@ namespace DesktopPet.Wpf
             try
             {
                 SyncFromConfig(controller.Config);
-                string bindNote = string.Join("\n", new[] { skinNote, personaNote }.Where(s => !string.IsNullOrWhiteSpace(s)));
-                if (!string.IsNullOrWhiteSpace(bindNote) && McSyncStatusText != null)
-                {
-                    McSyncStatusText.Text = McSyncStatusText.Text + "\n" + bindNote;
-                }
             }
             finally
             {
                 syncingUi = false;
+                transientMcStatusNote = "";
             }
         }
 

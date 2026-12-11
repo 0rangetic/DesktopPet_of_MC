@@ -95,11 +95,19 @@ namespace DesktopPet
             lock (lifecycle)
             {
                 if (!enabled) return;
-                // 若在等待期间有其他线程启动了新实例，先清理后再启动
                 if (worker != null || cts != null)
                 {
                     DetachWorkerLocked(out oldCts, out oldWorker);
                 }
+            }
+            if (oldCts != null || oldWorker != null)
+            {
+                WaitAndDisposeWorker(oldCts, oldWorker);
+            }
+
+            lock (lifecycle)
+            {
+                if (!enabled) return;
                 int gen = Interlocked.Increment(ref sessionGeneration);
                 cts = new CancellationTokenSource();
                 var token = cts.Token;
@@ -224,7 +232,8 @@ namespace DesktopPet
                 using (var capture = client.AudioCaptureClient)
                 {
                     client.Start();
-                    statusText = "已连接 " + playerName + " 音频流 (PID " + pid + ")";
+                    if (IsCurrentSession(token, gen))
+                        statusText = "已连接 " + playerName + " 音频流 (PID " + pid + ")";
 
                     // 简易一阶低通滤波器提取低频鼓点（约 180Hz 截止）
                     float lowpass = 0f;
@@ -469,19 +478,22 @@ namespace DesktopPet
                     var procs = System.Diagnostics.Process.GetProcessesByName(target.Item1);
                     if (procs == null || procs.Length == 0) continue;
                     int fallbackPid = 0;
+                    int matchedPid = 0;
                     foreach (var p in procs)
                     {
                         try
                         {
                             if (fallbackPid == 0) fallbackPid = p.Id;
-                            if (p.MainWindowHandle != IntPtr.Zero)
-                            {
-                                playerName = target.Item2;
-                                return p.Id;
-                            }
+                            if (matchedPid == 0 && p.MainWindowHandle != IntPtr.Zero)
+                                matchedPid = p.Id;
                         }
                         catch { }
                         finally { p.Dispose(); }
+                    }
+                    if (matchedPid > 0)
+                    {
+                        playerName = target.Item2;
+                        return matchedPid;
                     }
                     if (fallbackPid > 0)
                     {

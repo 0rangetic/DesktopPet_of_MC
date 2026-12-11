@@ -42,6 +42,10 @@ namespace DesktopPet.Wpf
         private readonly Dictionary<string, string> mergedGuests = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         // 记录宿主做客前的场景开关状态，分开到剩最后一人时自动恢复
         private readonly Dictionary<string, bool> hostPreMergeSceneState = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        // 合体动画过渡中占位，防止互吃或超容并发合并
+        private readonly HashSet<string> mergingPets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // 正在进行 AI 对话/锐评的桌宠 ID，避免并发请求写乱记忆
+        private readonly HashSet<string> aiChatInFlight = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public event Action<string, string, string> ReportTask;
         public event Action<DesktopPetConfig> ConfigChanged;
@@ -124,7 +128,11 @@ namespace DesktopPet.Wpf
             };
 
             mcSyncTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) };
-            mcSyncTimer.Tick += async (s, e) => await RefreshMcSyncAsync();
+            mcSyncTimer.Tick += async (s, e) =>
+            {
+                try { await RefreshMcSyncAsync(); }
+                catch (Exception ex) { DesktopPetLogger.Error("MC 同步", "定时刷新异常", ex); }
+            };
             mcSyncTimer.Start();
             var _initMc = RefreshMcSyncAsync();
 
@@ -267,7 +275,7 @@ namespace DesktopPet.Wpf
             foreach (var kv in petWindows)
             {
                 if (kv.Value == null) continue;
-                if (!anyVisible && mergedGuests.ContainsKey(kv.Key)) continue;
+                if (mergedGuests.ContainsKey(kv.Key)) continue;
                 try
                 {
                     kv.Value.SetHiddenByUser(anyVisible);
@@ -335,9 +343,11 @@ namespace DesktopPet.Wpf
             SyncActiveWindow(true);
             if (enabled)
             {
-                // 从托盘/热键显式开启时，清掉「用户主动隐藏」标记，确保桌宠真的回到桌面上
-                foreach (var win in petWindows.Values)
+                // 从托盘/热键显式开启时，清掉「用户主动隐藏」标记，确保桌宠真的回到桌面上（跳过合体做客中的访客）
+                foreach (var kv in petWindows)
                 {
+                    if (mergedGuests.ContainsKey(kv.Key)) continue;
+                    var win = kv.Value;
                     if (win != null && win.IsHiddenByUser) win.SetHiddenByUser(false);
                 }
             }
@@ -422,9 +432,9 @@ namespace DesktopPet.Wpf
                     if (shouldNotifyAccent && (!hasAppliedUiAccent || !Nullable.Equals(lastAppliedUiAccent, nextColor) || forceAccentRefresh))
                     {
                         hasAppliedUiAccent = true;
-                        lastAppliedUiAccent = nextColor;
                         uiDispatcher.BeginInvoke(new Action(() =>
                         {
+                            lastAppliedUiAccent = nextColor;
                             UiAccentChanged?.Invoke(nextColor);
                             ForEachPetWindow(w => w.ApplyThemeAccent(nextColor));
                         }));
@@ -492,6 +502,38 @@ namespace DesktopPet.Wpf
                 action(win);
         }
 
+        private void ForPetWindowAnyVisibility(string petId, Action<DesktopPetWindow> action)
+        {
+            if (action == null) return;
+            if (string.IsNullOrWhiteSpace(petId))
+            {
+                ForEachPetWindow(action);
+                return;
+            }
+            DesktopPetWindow win;
+            if (petWindows.TryGetValue(petId, out win) && win != null)
+                action(win);
+        }
+
+        private string ResolveEffectivePetId(string petId)
+        {
+            if (!string.IsNullOrWhiteSpace(petId)) return petId.Trim();
+            if (config.Pets != null)
+            {
+                foreach (var p in config.Pets)
+                {
+                    if (p == null || string.IsNullOrWhiteSpace(p.Id) || !p.Visible) continue;
+                    DesktopPetWindow w;
+                    if (petWindows.TryGetValue(p.Id, out w) && w != null && w.IsVisible) return p.Id;
+                }
+                foreach (var p in config.Pets)
+                {
+                    if (p != null && !string.IsNullOrWhiteSpace(p.Id)) return p.Id;
+                }
+            }
+            return "pet_default";
+        }
+
         private string ResolveAiPersona(string petId)
         {
             var pet = config.Pets != null && !string.IsNullOrWhiteSpace(petId)
@@ -509,80 +551,122 @@ namespace DesktopPet.Wpf
         public async void SendAiChatAsync(string userText, string petId = null)
         {
             if (string.IsNullOrWhiteSpace(userText)) return;
-            var snap = NetEaseTransport.GetTrackSnapshot();
-            UpdateListeningHistory(snap);
-            string listeningSummary = BuildListeningContextSummary(snap);
-            string audioAtmosphere = audioMeter.GetAtmosphereSummary();
-            string persona = ResolveAiPersona(petId);
-            string bondContext = bond.DescribeForAi(petId);
-            string maidUuid = GetBoundMaidUuid(petId);
-            string mcDesc = !string.IsNullOrEmpty(maidUuid) ? mcSync.DescribeForAi(maidUuid) : null;
-            if (!string.IsNullOrEmpty(mcDesc))
-                bondContext = string.IsNullOrEmpty(bondContext) ? mcDesc : (bondContext + "；" + mcDesc);
-
-            ForPetWindow(petId, w => w.SetAiThinking(true));
-            ShowBubbleToPet("💭 思考中…", petId);
-            var res = await aiService.ChatAsync(userText.Trim(), persona, pomodoro.GetSnapshot(), listeningSummary, audioAtmosphere, bondContext, petId);
-            ForPetWindow(petId, w => w.SetAiThinking(false));
-            if (res.Item1)
+            petId = ResolveEffectivePetId(petId);
+            if (aiChatInFlight.Contains(petId))
             {
-                int upgradedTier;
-                bond.RecordChat(petId, out upgradedTier);
-                if (!string.IsNullOrEmpty(maidUuid))
-                {
-                    var _ = ApplyMcFavorabilityDeltaAsync(petId, maidUuid, 2, isPat: false, showFeedback: false);
-                }
-                ForPetWindow(petId, w =>
-                {
-                    w.TriggerHappyReaction();
-                    if (upgradedTier > 0) w.NotifyTierUp(upgradedTier);
-                });
-                ShowBubbleToPet(res.Item2, petId);
+                ShowBubbleToPet("还在想上一句呢，稍等一下~", petId);
+                return;
             }
-            else
+            aiChatInFlight.Add(petId);
+            try
             {
-                ShowBubbleToPet(res.Item2, petId);
-                ReportTask?.Invoke("桌宠 AI 对话", "失败", res.Item2);
+                var snap = NetEaseTransport.GetTrackSnapshot();
+                UpdateListeningHistory(snap);
+                string listeningSummary = BuildListeningContextSummary(snap);
+                string audioAtmosphere = audioMeter.GetAtmosphereSummary();
+                string persona = ResolveAiPersona(petId);
+                string bondContext = bond.DescribeForAi(petId);
+                string maidUuid = GetBoundMaidUuid(petId);
+                string mcDesc = !string.IsNullOrEmpty(maidUuid) ? mcSync.DescribeForAi(maidUuid) : null;
+                if (!string.IsNullOrEmpty(mcDesc))
+                    bondContext = string.IsNullOrEmpty(bondContext) ? mcDesc : (bondContext + "；" + mcDesc);
+
+                ForPetWindow(petId, w => w.SetAiThinking(true));
+                ShowBubbleToPet("💭 思考中…", petId);
+                var res = await aiService.ChatAsync(userText.Trim(), persona, pomodoro.GetSnapshot(), listeningSummary, audioAtmosphere, bondContext, petId);
+                ForPetWindowAnyVisibility(petId, w => w.SetAiThinking(false));
+                if (res.Item1)
+                {
+                    int upgradedTier;
+                    bond.RecordChat(petId, out upgradedTier);
+                    if (!string.IsNullOrEmpty(maidUuid))
+                    {
+                        var _ = ApplyMcFavorabilityDeltaAsync(petId, maidUuid, 2, isPat: false, showFeedback: false);
+                    }
+                    ForPetWindow(petId, w =>
+                    {
+                        w.TriggerHappyReaction();
+                        if (upgradedTier > 0) w.NotifyTierUp(upgradedTier);
+                    });
+                    ShowBubbleToPet(res.Item2, petId);
+                }
+                else
+                {
+                    ShowBubbleToPet(res.Item2, petId);
+                    ReportTask?.Invoke("桌宠 AI 对话", "失败", res.Item2);
+                }
+            }
+            catch (Exception ex)
+            {
+                ForPetWindowAnyVisibility(petId, w => w.SetAiThinking(false));
+                DesktopPetLogger.Error("桌宠 AI", "SendAiChatAsync 异常", ex);
+                ShowBubbleToPet("对话出了点小状况，请稍后再试。", petId);
+            }
+            finally
+            {
+                aiChatInFlight.Remove(petId);
+                ForPetWindowAnyVisibility(petId, w => w.SetAiThinking(false));
             }
         }
 
         public async void CommentCurrentSongAsync(string petId = null)
         {
-            if (!config.Enabled) SetPetEnabled(true, true);
-            var snap = NetEaseTransport.GetTrackSnapshot();
-            UpdateListeningHistory(snap);
-            string listeningSummary = BuildListeningContextSummary(snap);
-            string audioAtmosphere = audioMeter.GetAtmosphereSummary();
-            string persona = ResolveAiPersona(petId);
-            string bondContext = bond.DescribeForAi(petId);
-            string maidUuid2 = GetBoundMaidUuid(petId);
-            string mcDesc2 = !string.IsNullOrEmpty(maidUuid2) ? mcSync.DescribeForAi(maidUuid2) : null;
-            if (!string.IsNullOrEmpty(mcDesc2))
-                bondContext = string.IsNullOrEmpty(bondContext) ? mcDesc2 : (bondContext + "；" + mcDesc2);
-
-            ForPetWindow(petId, w => w.SetAiThinking(true));
-            ShowBubbleToPet("🎵 正在听这首歌…", petId);
-            var res = await aiService.CommentCurrentSongAsync(persona, pomodoro.GetSnapshot(), listeningSummary, audioAtmosphere, bondContext, petId);
-            ForPetWindow(petId, w => w.SetAiThinking(false));
-            if (res.Item1)
+            petId = ResolveEffectivePetId(petId);
+            if (aiChatInFlight.Contains(petId))
             {
-                int upgradedTier;
-                bond.RecordChat(petId, out upgradedTier);
-                if (!string.IsNullOrEmpty(maidUuid2))
-                {
-                    var _ = ApplyMcFavorabilityDeltaAsync(petId, maidUuid2, 2, isPat: false, showFeedback: false);
-                }
-                ForPetWindow(petId, w =>
-                {
-                    w.TriggerHappyReaction();
-                    if (upgradedTier > 0) w.NotifyTierUp(upgradedTier);
-                });
-                ShowBubbleToPet(res.Item2, petId);
+                ShowBubbleToPet("还在听上一句呢，稍等一下~", petId);
+                return;
             }
-            else
+            aiChatInFlight.Add(petId);
+            try
             {
-                ShowBubbleToPet(res.Item2, petId);
-                ReportTask?.Invoke("桌宠 AI 锐评", "失败", res.Item2);
+                if (!config.Enabled) SetPetEnabled(true, true);
+                var snap = NetEaseTransport.GetTrackSnapshot();
+                UpdateListeningHistory(snap);
+                string listeningSummary = BuildListeningContextSummary(snap);
+                string audioAtmosphere = audioMeter.GetAtmosphereSummary();
+                string persona = ResolveAiPersona(petId);
+                string bondContext = bond.DescribeForAi(petId);
+                string maidUuid2 = GetBoundMaidUuid(petId);
+                string mcDesc2 = !string.IsNullOrEmpty(maidUuid2) ? mcSync.DescribeForAi(maidUuid2) : null;
+                if (!string.IsNullOrEmpty(mcDesc2))
+                    bondContext = string.IsNullOrEmpty(bondContext) ? mcDesc2 : (bondContext + "；" + mcDesc2);
+
+                ForPetWindow(petId, w => w.SetAiThinking(true));
+                ShowBubbleToPet("🎵 正在听这首歌…", petId);
+                var res = await aiService.CommentCurrentSongAsync(persona, pomodoro.GetSnapshot(), listeningSummary, audioAtmosphere, bondContext, petId);
+                ForPetWindowAnyVisibility(petId, w => w.SetAiThinking(false));
+                if (res.Item1)
+                {
+                    int upgradedTier;
+                    bond.RecordChat(petId, out upgradedTier);
+                    if (!string.IsNullOrEmpty(maidUuid2))
+                    {
+                        var _ = ApplyMcFavorabilityDeltaAsync(petId, maidUuid2, 2, isPat: false, showFeedback: false);
+                    }
+                    ForPetWindow(petId, w =>
+                    {
+                        w.TriggerHappyReaction();
+                        if (upgradedTier > 0) w.NotifyTierUp(upgradedTier);
+                    });
+                    ShowBubbleToPet(res.Item2, petId);
+                }
+                else
+                {
+                    ShowBubbleToPet(res.Item2, petId);
+                    ReportTask?.Invoke("桌宠 AI 锐评", "失败", res.Item2);
+                }
+            }
+            catch (Exception ex)
+            {
+                ForPetWindowAnyVisibility(petId, w => w.SetAiThinking(false));
+                DesktopPetLogger.Error("桌宠 AI", "CommentCurrentSongAsync 异常", ex);
+                ShowBubbleToPet("听歌锐评出了点小状况，请稍后再试。", petId);
+            }
+            finally
+            {
+                aiChatInFlight.Remove(petId);
+                ForPetWindowAnyVisibility(petId, w => w.SetAiThinking(false));
             }
         }
 
@@ -714,6 +798,11 @@ namespace DesktopPet.Wpf
             var pet = config.Pets.Find(p => string.Equals(p.Id, petId, StringComparison.OrdinalIgnoreCase));
             if (pet == null) return;
             pet.Visible = !pet.Visible;
+            if (!pet.Visible)
+            {
+                SplitAllGuestsOfHost(pet.Id);
+                mergedGuests.Remove(pet.Id);
+            }
             DesktopPetStore.Save(config);
             SyncActiveWindow(false);
             ConfigChanged?.Invoke(config.Clone());
@@ -727,6 +816,8 @@ namespace DesktopPet.Wpf
                 SetPetEnabled(false, true);
                 return;
             }
+            SplitAllGuestsOfHost(petId);
+            mergedGuests.Remove(petId);
             config.Pets.RemoveAll(p => string.Equals(p.Id, petId, StringComparison.OrdinalIgnoreCase));
             DesktopPetStore.Save(config);
             SyncActiveWindow(false);
@@ -792,6 +883,7 @@ namespace DesktopPet.Wpf
 
                 if (!pet.Visible)
                 {
+                    SplitAllGuestsOfHost(pet.Id);
                     mergedGuests.Remove(pet.Id);
                     if (win != null)
                     {
@@ -816,6 +908,12 @@ namespace DesktopPet.Wpf
                         win = new DesktopPetWindow(pet.Id, winCfg, audioMeter, pomodoro, bond);
                         win.PositionCommitted += (left, top) => OnPetPositionCommitted(capturedId, left, top);
                         win.DragFinished += (cx, cy) => HandlePetDragFinished(capturedId, cx, cy);
+                        win.SizeCommitted += size =>
+                        {
+                            var updated = config.Clone();
+                            updated.SizePx = size;
+                            ApplyConfig(updated, true);
+                        };
                         win.OpenSettingsRequested += () => OpenPageRequested?.Invoke();
                         win.ToggleClickThroughRequested += () =>
                         {
@@ -845,6 +943,7 @@ namespace DesktopPet.Wpf
                         win.FeedMcSnackRequested = itemId => { var _ = FeedPetFromMcPantryAsync(capturedId, itemId); };
                         win.FeedMcSnackAsync = itemId => FeedPetFromMcPantryAsync(capturedId, itemId);
                         win.PetPatted += () => OnPetPattedForMc(capturedId);
+                        win.PetPattedDetailed += (intensity, rapidCount) => TryTriggerAiPatReactionAsync(capturedId, intensity, rapidCount);
                         win.PomodoroPresetChangeRequested += preset =>
                         {
                             var updated = config.Clone();
@@ -899,6 +998,8 @@ namespace DesktopPet.Wpf
             }
             foreach (var id in toRemove)
             {
+                SplitAllGuestsOfHost(id);
+                mergedGuests.Remove(id);
                 try { petWindows[id].Close(); } catch { }
                 petWindows.Remove(id);
             }
@@ -937,6 +1038,7 @@ namespace DesktopPet.Wpf
                 if (snap.TotalCompleted > lastCompletedPomodoros)
                 {
                     lastCompletedPomodoros = snap.TotalCompleted;
+                    DesktopPetStore.Save(config);
                     foreach (var kv in petWindows)
                     {
                         var w = kv.Value;
@@ -1115,9 +1217,23 @@ namespace DesktopPet.Wpf
             }
         }
 
+        private void SplitAllGuestsOfHost(string hostId)
+        {
+            if (string.IsNullOrWhiteSpace(hostId)) return;
+            var guests = mergedGuests
+                .Where(kv => string.Equals(kv.Value, hostId, StringComparison.OrdinalIgnoreCase))
+                .Select(kv => kv.Key)
+                .ToList();
+            foreach (var gid in guests)
+            {
+                SplitGuest(gid);
+            }
+        }
+
         private void StartMergeSequence(string guestId, string hostId)
         {
             if (string.Equals(guestId, hostId, StringComparison.OrdinalIgnoreCase)) return;
+            if (mergingPets.Contains(guestId) || mergingPets.Contains(hostId)) return;
             if (mergedGuests.ContainsKey(guestId) || mergedGuests.ContainsKey(hostId)) return;
             // 若 guest 自身已是宿主，暂不套娃合并
             if (mergedGuests.Values.Any(v => string.Equals(v, guestId, StringComparison.OrdinalIgnoreCase))) return;
@@ -1133,12 +1249,26 @@ namespace DesktopPet.Wpf
                 return;
             }
 
+            mergingPets.Add(guestId);
+            mergingPets.Add(hostId);
+
             double sideOffset = guestWin.Left < hostWin.Left ? -guestWin.ActualWidth * 0.45 : hostWin.ActualWidth * 0.45;
             double targetLeft = hostWin.Left + sideOffset;
             double targetTop = hostWin.Top;
 
             guestWin.WalkToAndFadeOut(targetLeft, targetTop, "来找你玩啦！", () =>
             {
+                mergingPets.Remove(guestId);
+                mergingPets.Remove(hostId);
+
+                DesktopPetWindow curHost, curGuest;
+                if (!petWindows.TryGetValue(hostId, out curHost) || curHost == null || !curHost.IsVisible ||
+                    mergedGuests.ContainsKey(hostId) || GetHostGuestCount(hostId) >= GetHostGuestCapacity(hostId))
+                {
+                    if (petWindows.TryGetValue(guestId, out curGuest) && curGuest != null) curGuest.Show();
+                    return;
+                }
+
                 mergedGuests[guestId] = hostId;
                 // 仅在合并瞬间帮宿主自动展开场景，之后右键「收起/展开场景」可自由切换
                 if (config.Pets != null)
@@ -1154,7 +1284,7 @@ namespace DesktopPet.Wpf
                     }
                 }
                 RefreshSinglePetWindow(hostId);
-                hostWin.PlayBouncePop("欢迎来做客~");
+                curHost.PlayBouncePop("欢迎来做客~");
             });
         }
 
@@ -1212,6 +1342,7 @@ namespace DesktopPet.Wpf
         {
             mergedGuests.Clear();
             hostPreMergeSceneState.Clear();
+            mergingPets.Clear();
             foreach (var w in petWindows.Values)
             {
                 try { if (w != null) w.Close(); } catch { }
@@ -1246,44 +1377,54 @@ namespace DesktopPet.Wpf
                 title, mode, snap.FavorabilityLevel, snap.Favorability, snap.Hunger, snap.Health, snap.MaxHealth);
         }
 
+        private int mcSyncBusy;
+
         public async System.Threading.Tasks.Task RefreshMcSyncAsync()
         {
-            var savePaths = (config.Pets ?? new List<PetProfile>())
-                .Where(p => p != null && !string.IsNullOrWhiteSpace(p.McSavePath))
-                .Select(p => p.McSavePath)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            await mcSync.RefreshAsync(savePaths);
-
-            if (config.Pets == null) return;
-            foreach (var pet in config.Pets)
+            if (Interlocked.Exchange(ref mcSyncBusy, 1) == 1) return;
+            try
             {
-                if (pet == null || string.IsNullOrWhiteSpace(pet.McMaidUuid)) continue;
-                var snap = mcSync.GetCachedMaid(pet.McMaidUuid);
-                if (snap == null) continue;
+                var savePaths = (config.Pets ?? new List<PetProfile>())
+                    .Where(p => p != null && !string.IsNullOrWhiteSpace(p.McSavePath))
+                    .Select(p => p.McSavePath)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
 
-                bond.SyncFromMcFavorability(pet.Id, snap.Favorability);
+                await mcSync.RefreshAsync(savePaths);
 
-                // 低饱食或低血量轻提示（30 分钟冷却，且仅在窗口可见时）
-                DesktopPetWindow win;
-                if (petWindows.TryGetValue(pet.Id, out win) && win != null && win.IsVisible)
+                if (config.Pets == null) return;
+                foreach (var pet in config.Pets)
                 {
-                    bool lowHunger = snap.Hunger <= 4;
-                    bool lowHp = snap.MaxHealth > 0 && snap.Health < snap.MaxHealth * 0.4;
-                    if (lowHunger || lowHp)
+                    if (pet == null || string.IsNullOrWhiteSpace(pet.McMaidUuid)) continue;
+                    var snap = mcSync.GetCachedMaid(pet.McMaidUuid);
+                    if (snap == null) continue;
+
+                    bond.SyncFromMcFavorability(pet.Id, snap.Favorability);
+
+                    // 低饱食或低血量轻提示（30 分钟冷却，且仅在窗口可见时）
+                    DesktopPetWindow win;
+                    if (petWindows.TryGetValue(pet.Id, out win) && win != null && win.IsVisible)
                     {
-                        DateTime lastWarn;
-                        if (!lastMcWarnUtc.TryGetValue(pet.Id, out lastWarn) || (DateTime.UtcNow - lastWarn).TotalMinutes >= 30)
+                        bool lowHunger = snap.Hunger <= 4;
+                        bool lowHp = snap.MaxHealth > 0 && snap.Health < snap.MaxHealth * 0.4;
+                        if (lowHunger || lowHp)
                         {
-                            lastMcWarnUtc[pet.Id] = DateTime.UtcNow;
-                            string msg = lowHp
-                                ? "呜…MC 里血量有点低了，喂点好吃的吧~"
-                                : "肚子咕咕叫啦…右键「投喂零食」给我吃点东西吧~";
-                            win.ShowLifeBubble(msg, 4.0);
+                            DateTime lastWarn;
+                            if (!lastMcWarnUtc.TryGetValue(pet.Id, out lastWarn) || (DateTime.UtcNow - lastWarn).TotalMinutes >= 30)
+                            {
+                                lastMcWarnUtc[pet.Id] = DateTime.UtcNow;
+                                string msg = lowHp
+                                    ? "呜…MC 里血量有点低了，喂点好吃的吧~"
+                                    : "肚子咕咕叫啦…右键「投喂零食」给我吃点东西吧~";
+                                win.ShowLifeBubble(msg, 4.0);
+                            }
                         }
                     }
                 }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref mcSyncBusy, 0);
             }
         }
 
@@ -1314,6 +1455,50 @@ namespace DesktopPet.Wpf
                 ShowBubbleToPet(string.IsNullOrEmpty(res.Error) ? "零食袋空啦，去 MC 次元箱补点货吧~" : res.Error, petId);
             }
             return res;
+        }
+
+        private const double AiPatCooldownSeconds = 45.0;
+        private readonly Dictionary<string, DateTime> lastAiPatUtc =
+            new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        private readonly Random patAiRng = new Random();
+
+        private async void TryTriggerAiPatReactionAsync(string petId, double intensity, int rapidCount)
+        {
+            if (!aiService.IsAiConfigured()) return;
+
+            string key = string.IsNullOrWhiteSpace(petId) ? "default" : petId.Trim();
+            DateTime now = DateTime.UtcNow;
+            DateTime last;
+            if (lastAiPatUtc.TryGetValue(key, out last) && (now - last).TotalSeconds < AiPatCooldownSeconds)
+                return;
+
+            if (rapidCount < 5 && patAiRng.NextDouble() >= 0.40)
+                return;
+
+            lastAiPatUtc[key] = now;
+            try
+            {
+                var snap = NetEaseTransport.GetTrackSnapshot();
+                UpdateListeningHistory(snap);
+                string listeningSummary = BuildListeningContextSummary(snap);
+                string audioAtmosphere = audioMeter.GetAtmosphereSummary();
+                string persona = ResolveAiPersona(petId);
+                string bondContext = bond.DescribeForAi(petId);
+                string maidUuid = GetBoundMaidUuid(petId);
+                string mcDesc = !string.IsNullOrEmpty(maidUuid) ? mcSync.DescribeForAi(maidUuid) : null;
+                if (!string.IsNullOrEmpty(mcDesc))
+                    bondContext = string.IsNullOrEmpty(bondContext) ? mcDesc : (bondContext + "；" + mcDesc);
+
+                var res = await aiService.ReactToPatAsync(intensity, rapidCount, persona, pomodoro.GetSnapshot(), listeningSummary, audioAtmosphere, bondContext, petId);
+                if (res != null && res.Item1 && !string.IsNullOrWhiteSpace(res.Item2))
+                {
+                    ShowBubbleToPet(res.Item2, petId);
+                }
+            }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Warn("AI 摸头回应", ex.Message);
+            }
         }
 
         private async void OnPetPattedForMc(string petId)

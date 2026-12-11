@@ -53,6 +53,7 @@ namespace DesktopPet.Wpf
         private const int MusicDailyCap = 6;
         private const int PatRewardCooldownSec = 30;
 
+        private readonly object syncLock = new object();
         private readonly Dictionary<string, PetBondState> states =
             new Dictionary<string, PetBondState>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, DateTime> lastPatRewardUtc =
@@ -73,12 +74,15 @@ namespace DesktopPet.Wpf
         internal PetBondState Get(string petId)
         {
             if (string.IsNullOrWhiteSpace(petId)) return new PetBondState();
-            PetBondState state;
-            if (states.TryGetValue(petId, out state)) return state;
-            state = new PetBondState();
-            states[petId] = state;
-            Save();
-            return state;
+            lock (syncLock)
+            {
+                PetBondState state;
+                if (states.TryGetValue(petId, out state)) return state;
+                state = new PetBondState();
+                states[petId] = state;
+                Save();
+                return state;
+            }
         }
 
         /// <summary>记录一次互动。返回更新后的状态，供调用方即时调整表现。</summary>
@@ -94,22 +98,25 @@ namespace DesktopPet.Wpf
             var state = Get(petId);
             DateTime now = DateTime.UtcNow;
             bool allowReward = true;
-            if (!string.IsNullOrWhiteSpace(petId))
+            lock (syncLock)
             {
-                DateTime lastReward;
-                if (lastPatRewardUtc.TryGetValue(petId, out lastReward) &&
-                    (now - lastReward).TotalSeconds < PatRewardCooldownSec)
+                if (!string.IsNullOrWhiteSpace(petId))
                 {
-                    allowReward = false;
+                    DateTime lastReward;
+                    if (lastPatRewardUtc.TryGetValue(petId, out lastReward) &&
+                        (now - lastReward).TotalSeconds < PatRewardCooldownSec)
+                    {
+                        allowReward = false;
+                    }
                 }
-            }
 
-            if (Enabled && allowReward)
-            {
-                state.Bond = Math.Min(BondCap, state.Bond + PatWeight * (1.0 - state.Bond / BondCap));
-                state.Mood = Math.Min(1.0, state.Mood + 0.12);
-                if (!string.IsNullOrWhiteSpace(petId)) lastPatRewardUtc[petId] = now;
-                upgradedTier = CheckTierUpgrade(state);
+                if (Enabled && allowReward)
+                {
+                    state.Bond = Math.Min(BondCap, state.Bond + PatWeight * (1.0 - state.Bond / BondCap));
+                    state.Mood = Math.Min(1.0, state.Mood + 0.12);
+                    if (!string.IsNullOrWhiteSpace(petId)) lastPatRewardUtc[petId] = now;
+                    upgradedTier = CheckTierUpgrade(state);
+                }
             }
             state.LastInteractUtc = now;
             state.PatCount++;
@@ -204,17 +211,20 @@ namespace DesktopPet.Wpf
         {
             if (!Enabled || elapsed.TotalSeconds <= 0) return;
             double k = 1.0 - Math.Exp(-elapsed.TotalHours / 4.0);
-            bool dirty = false;
-            foreach (var state in states.Values)
+            lock (syncLock)
             {
-                double next = state.Mood + (0.5 - state.Mood) * k;
-                if (Math.Abs(next - state.Mood) > 0.0005)
+                bool dirty = false;
+                foreach (var state in states.Values)
                 {
-                    state.Mood = next;
-                    dirty = true;
+                    double next = state.Mood + (0.5 - state.Mood) * k;
+                    if (Math.Abs(next - state.Mood) > 0.0005)
+                    {
+                        state.Mood = next;
+                        dirty = true;
+                    }
                 }
+                if (dirty) Save();
             }
-            if (dirty) Save();
         }
 
         /// <summary>设置页用的只读文案，例如「相处 12 天 · 熟悉」。</summary>
@@ -298,8 +308,7 @@ namespace DesktopPet.Wpf
             if (Math.Abs(state.Bond - mapped) > 0.2)
             {
                 state.Bond = mapped;
-                int tier = TierLevel(state.Bond);
-                if (tier > state.NotifiedTier) state.NotifiedTier = tier;
+                state.NotifiedTier = TierLevel(state.Bond);
                 Save();
             }
         }
@@ -307,10 +316,14 @@ namespace DesktopPet.Wpf
         internal void Reset(string petId)
         {
             if (string.IsNullOrWhiteSpace(petId)) return;
-            if (states.Remove(petId))
+            lock (syncLock)
             {
-                Save();
-                DesktopPetLogger.Info("关系", "已重置桌宠关系：" + petId);
+                lastPatRewardUtc.Remove(petId);
+                if (states.Remove(petId))
+                {
+                    Save();
+                    DesktopPetLogger.Info("关系", "已重置桌宠关系：" + petId);
+                }
             }
         }
 
@@ -361,37 +374,43 @@ namespace DesktopPet.Wpf
 
         private void Save()
         {
-            try
+            lock (syncLock)
             {
-                var pets = new Dictionary<string, object>();
-                foreach (var kv in states)
+                try
                 {
-                    pets[kv.Key] = new Dictionary<string, object>
+                    var pets = new Dictionary<string, object>();
+                    foreach (var kv in states)
                     {
-                        { "bond", Math.Round(kv.Value.Bond, 3) },
-                        { "mood", Math.Round(kv.Value.Mood, 4) },
-                        { "firstMeetUtc", kv.Value.FirstMeetUtc.ToString("o", CultureInfo.InvariantCulture) },
-                        { "lastInteractUtc", kv.Value.LastInteractUtc.ToString("o", CultureInfo.InvariantCulture) },
-                        { "patCount", kv.Value.PatCount },
-                        { "chatCount", kv.Value.ChatCount },
-                        { "greeted", kv.Value.Greeted },
-                        { "musicRewardDate", kv.Value.MusicRewardDate ?? string.Empty },
-                        { "musicRewardCountToday", kv.Value.MusicRewardCountToday },
-                        { "musicAccompanyMinutes", kv.Value.MusicAccompanyMinutes },
-                        { "notifiedTier", kv.Value.NotifiedTier }
+                        pets[kv.Key] = new Dictionary<string, object>
+                        {
+                            { "bond", Math.Round(kv.Value.Bond, 3) },
+                            { "mood", Math.Round(kv.Value.Mood, 4) },
+                            { "firstMeetUtc", kv.Value.FirstMeetUtc.ToString("o", CultureInfo.InvariantCulture) },
+                            { "lastInteractUtc", kv.Value.LastInteractUtc.ToString("o", CultureInfo.InvariantCulture) },
+                            { "patCount", kv.Value.PatCount },
+                            { "chatCount", kv.Value.ChatCount },
+                            { "greeted", kv.Value.Greeted },
+                            { "musicRewardDate", kv.Value.MusicRewardDate ?? string.Empty },
+                            { "musicRewardCountToday", kv.Value.MusicRewardCountToday },
+                            { "musicAccompanyMinutes", kv.Value.MusicAccompanyMinutes },
+                            { "notifiedTier", kv.Value.NotifiedTier }
+                        };
+                    }
+                    var root = new Dictionary<string, object>
+                    {
+                        { "version", 1 },
+                        { "pets", pets }
                     };
+                    Directory.CreateDirectory(DesktopPetStore.ConfigFolder);
+                    string tmp = path + ".tmp";
+                    File.WriteAllText(tmp, serializer.Serialize(root), new UTF8Encoding(false));
+                    File.Copy(tmp, path, true);
+                    try { File.Delete(tmp); } catch { }
                 }
-                var root = new Dictionary<string, object>
+                catch (Exception ex)
                 {
-                    { "version", 1 },
-                    { "pets", pets }
-                };
-                Directory.CreateDirectory(DesktopPetStore.ConfigFolder);
-                File.WriteAllText(path, serializer.Serialize(root), new UTF8Encoding(false));
-            }
-            catch (Exception ex)
-            {
-                DesktopPetLogger.Warn("关系", "保存 pet-bond.json 失败", ex);
+                    DesktopPetLogger.Warn("关系", "保存 pet-bond.json 失败", ex);
+                }
             }
         }
 

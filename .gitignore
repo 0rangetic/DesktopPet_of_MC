@@ -19,6 +19,7 @@ backups/
 *.suo
 Thumbs.db
 desktop.ini
+*.lnk
 
 # Agent 运行痕迹（保留 memory 与 skills 文档）
 .workbuddy/tmp/

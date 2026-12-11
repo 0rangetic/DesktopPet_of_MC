@@ -760,9 +760,9 @@ namespace DesktopPet.Wpf
                 }
             }
             using (var resp = (HttpWebResponse)await req.GetResponseAsync().ConfigureAwait(false))
-            using (var reader = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+            using (var stream = resp.GetResponseStream())
             {
-                return await reader.ReadToEndAsync().ConfigureAwait(false);
+                return DesktopPetAiService.ReadTextBounded(stream, 2 * 1024 * 1024);
             }
         }
 
@@ -799,10 +799,8 @@ namespace DesktopPet.Wpf
                 byte[] raw;
                 using (var fs = File.OpenRead(filePath))
                 using (var gz = new GZipStream(fs, CompressionMode.Decompress))
-                using (var ms = new MemoryStream())
                 {
-                    gz.CopyTo(ms);
-                    raw = ms.ToArray();
+                    raw = DesktopPetAiService.ReadBytesBounded(gz, 32 * 1024 * 1024);
                 }
 
                 int off = 0;
@@ -1521,10 +1519,8 @@ namespace DesktopPet.Wpf
                                 if (entry != null)
                                 {
                                     using (var es = entry.Open())
-                                    using (var ms = new MemoryStream())
+                                    using (var ms = new MemoryStream(DesktopPetAiService.ReadBytesBounded(es, 2 * 1024 * 1024)))
                                     {
-                                        es.CopyTo(ms);
-                                        ms.Position = 0;
                                         var bmp = new System.Windows.Media.Imaging.BitmapImage();
                                         bmp.BeginInit();
                                         bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;

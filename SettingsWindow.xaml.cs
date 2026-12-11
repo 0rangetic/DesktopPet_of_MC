@@ -30,6 +30,7 @@ namespace DesktopPet.Wpf
             SyncAccentCombo(controller.Config.UiAccentMode);
             ThemeManager.Current.ActualApplicationThemeChanged += (s, e) => UpdateThemeButtonText();
             controller.ConfigChanged += cfg => Dispatcher.BeginInvoke(new Action(() => SyncAccentCombo(cfg.UiAccentMode)));
+            IsVisibleChanged += (s, e) => settingsView?.SetActive(IsVisible);
         }
 
         // ===== 设置页导航 =====
@@ -50,8 +51,8 @@ namespace DesktopPet.Wpf
 
         private void UpdateNavHighlight(string cardName)
         {
-            var active = FindName("NavItemActiveStyle") as Style;
-            var normal = FindName("NavItemStyle") as Style;
+            var active = TryFindResource("NavItemActiveStyle") as Style;
+            var normal = TryFindResource("NavItemStyle") as Style;
             if (active == null || normal == null) return;
 
             foreach (var btn in new[] { NavAppearance, NavRhythm, NavPomodoro, NavAi, NavLife, NavMc })
@@ -98,7 +99,10 @@ namespace DesktopPet.Wpf
                     customAccentColor = parsed;
                     AccentModeCombo.SelectedItem = customItem ?? AccentModeCombo.Items[0];
                     SetCustomPanelVisible(true);
-                    UpdateAccentPreview();
+                    if (AccentHexBox != null && AccentHexBox.IsKeyboardFocusWithin)
+                        UpdateAccentSwatch();
+                    else
+                        UpdateAccentPreview();
                 }
                 else
                 {
@@ -165,7 +169,9 @@ namespace DesktopPet.Wpf
         private void OnAccentHexChanged(object sender, TextChangedEventArgs e)
         {
             if (syncingAccentCombo || updatingAccentText || controller == null) return;
-            if (!TryParseAccentHex(AccentHexBox.Text, out Color parsed))
+            string raw = (AccentHexBox.Text ?? "").Trim();
+            string hexDigits = raw.StartsWith("#", StringComparison.Ordinal) ? raw.Substring(1) : raw;
+            if (!TryParseAccentHex(raw, out Color parsed))
             {
                 AccentHexBox.BorderBrush = new SolidColorBrush(Color.FromRgb(0xE7, 0x6F, 0x51));
                 return;
@@ -174,7 +180,10 @@ namespace DesktopPet.Wpf
             customAccentColor = parsed;
             AccentHexBox.ClearValue(BorderBrushProperty);
             UpdateAccentSwatch();
-            ApplyAccentHex(FormatHex(parsed));
+            if (hexDigits.Length == 6)
+            {
+                ApplyAccentHex(FormatHex(parsed));
+            }
         }
 
         private void OnAccentHexLostFocus(object sender, RoutedEventArgs e)
@@ -259,7 +268,7 @@ namespace DesktopPet.Wpf
 
         private void OnOpenLogClick(object sender, RoutedEventArgs e)
         {
-            LogWindow.ShowWindow(this);
+            LogWindow.ShowWindow(null);
         }
 
         private void UpdateThemeButtonText()

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -111,12 +112,56 @@ namespace DesktopPet.Wpf
             }
         }
 
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT { public int X; public int Y; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private struct MONITORINFO
+        {
+            public int cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public int dwFlags;
+        }
+
+        private Rect GetWorkAreaDipAt(Point dipPoint)
+        {
+            try
+            {
+                DpiScale dpi = VisualTreeHelper.GetDpi(this);
+                double sx = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+                double sy = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+                var pt = new POINT { X = (int)Math.Round(dipPoint.X * sx), Y = (int)Math.Round(dipPoint.Y * sy) };
+                IntPtr mon = MonitorFromPoint(pt, 2 /* MONITOR_DEFAULTTONEAREST */);
+                var mi = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
+                if (mon != IntPtr.Zero && GetMonitorInfo(mon, ref mi))
+                {
+                    return new Rect(
+                        mi.rcWork.Left / sx,
+                        mi.rcWork.Top / sy,
+                        (mi.rcWork.Right - mi.rcWork.Left) / sx,
+                        (mi.rcWork.Bottom - mi.rcWork.Top) / sy);
+                }
+            }
+            catch { }
+            return SystemParameters.WorkArea;
+        }
+
         public void PositionNear(Point screenPoint)
         {
             UpdateLayout();
             double w = ActualWidth > 0 ? ActualWidth : 292;
             double h = ActualHeight > 0 ? ActualHeight : 300;
-            Rect work = SystemParameters.WorkArea;
+            Rect work = GetWorkAreaDipAt(screenPoint);
 
             double left = screenPoint.X + 10;
             if (left + w > work.Right - 8) left = screenPoint.X - w - 10;
@@ -285,6 +330,10 @@ namespace DesktopPet.Wpf
                             RefreshStatusCard(PetTitleText.Text, res.UpdatedSnapshot ?? (getSnapshot != null ? getSnapshot() : null));
                             RebuildSnackList();
                         }
+                    }
+                    catch (Exception ex)
+                    {
+                        DesktopPetLogger.Error("快捷菜单", "投喂零食异常", ex);
                     }
                     finally
                     {

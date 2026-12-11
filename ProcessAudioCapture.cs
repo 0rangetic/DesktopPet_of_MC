@@ -89,7 +89,9 @@ namespace DesktopPet
                 if (!completion.Ready.WaitOne(10000)) {
                     var retainedMemory = memory; memory = IntPtr.Zero;
                     var retainedOperation = operation; operation = null;
-                    ThreadPool.RegisterWaitForSingleObject(completion.Ready, delegate {
+                    RegisteredWaitHandle reg = null;
+                    reg = ThreadPool.RegisterWaitForSingleObject(completion.Ready, delegate {
+                        reg?.Unregister(null);
                         if (completion.Client != null && Marshal.IsComObject(completion.Client)) Marshal.ReleaseComObject(completion.Client);
                         if (retainedOperation != null) Marshal.ReleaseComObject(retainedOperation);
                         Marshal.FreeHGlobal(retainedMemory); completion.Ready.Dispose();

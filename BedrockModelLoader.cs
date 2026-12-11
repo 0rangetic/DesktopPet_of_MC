@@ -383,18 +383,28 @@ namespace DesktopPet.Wpf
                     parsedBones.Add((bone, parentName));
                 }
 
+                var parentOf = new Dictionary<BedrockBone, BedrockBone>();
                 foreach (var item in parsedBones)
                 {
                     if (!string.IsNullOrEmpty(item.ParentName) &&
                         boneByName.TryGetValue(item.ParentName, out var parentBone) &&
                         !ReferenceEquals(parentBone, item.Bone))
                     {
-                        parentBone.Children.Add(item.Bone);
+                        bool createsCycle = false;
+                        var cur = parentBone;
+                        for (int hops = 0; cur != null && hops < parsedBones.Count; hops++)
+                        {
+                            if (ReferenceEquals(cur, item.Bone)) { createsCycle = true; break; }
+                            parentOf.TryGetValue(cur, out cur);
+                        }
+                        if (!createsCycle)
+                        {
+                            parentBone.Children.Add(item.Bone);
+                            parentOf[item.Bone] = parentBone;
+                            continue;
+                        }
                     }
-                    else
-                    {
-                        model.RootBones.Add(item.Bone);
-                    }
+                    model.RootBones.Add(item.Bone);
                 }
 
                 ApplyDefaultAnimationVisibility(path, boneByName);
@@ -714,11 +724,20 @@ namespace DesktopPet.Wpf
                 .Replace("query.is_in_water", "0")
                 .Replace("q.is_in_water", "0");
 
-            // 简单三元运算符 cond ? trueVal : falseVal
+            // 简单三元运算符 cond ? trueVal : falseVal（支持嵌套）
             int qIdx = s.IndexOf('?');
             if (qIdx > 0)
             {
-                int cIdx = s.IndexOf(':', qIdx + 1);
+                int depth = 0, cIdx = -1;
+                for (int i = qIdx + 1; i < s.Length; i++)
+                {
+                    if (s[i] == '?') depth++;
+                    else if (s[i] == ':')
+                    {
+                        if (depth == 0) { cIdx = i; break; }
+                        depth--;
+                    }
+                }
                 if (cIdx > qIdx)
                 {
                     string cond = s.Substring(0, qIdx).Trim();
@@ -901,8 +920,9 @@ namespace DesktopPet.Wpf
             };
         }
 
-        private static BedrockBone ParseBone(Dictionary<string, object> dict, Dictionary<string, BedrockCube> cubeMap)
+        private static BedrockBone ParseBone(Dictionary<string, object> dict, Dictionary<string, BedrockCube> cubeMap, int depth = 0)
         {
+            if (depth > 64) return null;
             var bone = new BedrockBone
             {
                 Uuid = GetString(dict, "uuid", ""),
@@ -925,7 +945,7 @@ namespace DesktopPet.Wpf
                     }
                     else if (child is Dictionary<string, object> subDict)
                     {
-                        var subBone = ParseBone(subDict, cubeMap);
+                        var subBone = ParseBone(subDict, cubeMap, depth + 1);
                         if (subBone != null) bone.Children.Add(subBone);
                     }
                 }
@@ -1055,7 +1075,8 @@ namespace DesktopPet.Wpf
 
         private static bool TryParseFloat(string s, out float value)
         {
-            return float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+            return float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                && !float.IsNaN(value) && !float.IsInfinity(value);
         }
 
         private static Dictionary<string, object> GetDict(Dictionary<string, object> dict, string key)
@@ -1092,7 +1113,12 @@ namespace DesktopPet.Wpf
         private static float ToFloat(object v, float fallback)
         {
             if (v == null) return fallback;
-            try { return Convert.ToSingle(v, CultureInfo.InvariantCulture); } catch { return fallback; }
+            try
+            {
+                float f = Convert.ToSingle(v, CultureInfo.InvariantCulture);
+                return (float.IsNaN(f) || float.IsInfinity(f)) ? fallback : f;
+            }
+            catch { return fallback; }
         }
 
         private static int ToInt(object v, int fallback)

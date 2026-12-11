@@ -223,6 +223,7 @@ namespace DesktopPet.Wpf
             var result = new Dictionary<string, BedrockBonePose>(StringComparer.OrdinalIgnoreCase);
             if (anim == null || anim.TracksByUuid.Count == 0) return result;
 
+            if (float.IsNaN(time) || float.IsInfinity(time)) time = 0f;
             float t = Math.Max(0f, time);
             if (anim.Length > 1e-4f)
             {
@@ -384,8 +385,15 @@ namespace DesktopPet.Wpf
             {
                 int start = pos;
                 while (pos < s.Length && (char.IsDigit(s[pos]) || s[pos] == '.')) pos++;
+                if (pos < s.Length && (s[pos] == 'e' || s[pos] == 'E'))
+                {
+                    pos++;
+                    if (pos < s.Length && (s[pos] == '+' || s[pos] == '-')) pos++;
+                    while (pos < s.Length && char.IsDigit(s[pos])) pos++;
+                }
                 float num;
-                if (float.TryParse(s.Substring(start, pos - start), NumberStyles.Float, CultureInfo.InvariantCulture, out num))
+                if (float.TryParse(s.Substring(start, pos - start), NumberStyles.Float, CultureInfo.InvariantCulture, out num)
+                    && !float.IsNaN(num) && !float.IsInfinity(num))
                     return num;
                 return 0f;
             }

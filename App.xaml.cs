@@ -192,11 +192,11 @@ namespace DesktopPet.Wpf
         private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
         {
             DesktopPetLogger.Error("崩溃", "UI 线程未处理异常：" + e.Exception.Message, e.Exception);
+            e.Handled = true;
 
             // 连续异常只提示一次，避免弹窗风暴；后续仍完整写日志
             if (crashDialogShown) return;
             crashDialogShown = true;
-            e.Handled = true;
 
             try
             {
@@ -352,11 +352,18 @@ namespace DesktopPet.Wpf
             togglePetMenuItem = new ToolStripMenuItem("🐾 开启/隐藏桌宠", null, (s, e) => controller?.TogglePet());
             var spawnPetItem = new ToolStripMenuItem("➕ 召唤新桌宠", null, (s, e) => controller?.SpawnNewPet());
             petsListMenuItem = new ToolStripMenuItem("👥 桌宠列表");
-            var commentItem = new ToolStripMenuItem("🎵 立即锐评当前歌曲", null, (s, e) => controller?.CommentCurrentSongAsync());
+            var commentItem = new ToolStripMenuItem("🎵 锐评歌曲", null, (s, e) => controller?.CommentCurrentSongAsync());
             var settingsItem = new ToolStripMenuItem("⚙ 打开设置与番茄钟", null, (s, e) => ShowSettingsWindow());
             var logItem = new ToolStripMenuItem("📜 查看运行日志", null, (s, e) => ShowLogWindow());
             var logFolderItem = new ToolStripMenuItem("📂 打开日志文件夹", null, (s, e) => OpenLogFolder());
             var exitItem = new ToolStripMenuItem("✕ 退出桌宠", null, (s, e) => ExitApp());
+
+            menu.Opening += (s, e) =>
+            {
+                bool aiReady = DesktopPetAiService.IsLocalAiConfigured();
+                commentItem.Enabled = aiReady;
+                commentItem.ToolTipText = aiReady ? "" : "未配置 API Key，锐评歌曲已禁用";
+            };
 
             menu.Items.Add(togglePetMenuItem);
             menu.Items.Add(spawnPetItem);
@@ -376,22 +383,35 @@ namespace DesktopPet.Wpf
                 ContextMenuStrip = menu
             };
             // 把实际生效的热键组合写进托盘提示，避免用户不知道 Ctrl+Alt+P 已被占用后换成了哪个
-            string hotkey = controller != null ? controller.HotkeyLabel : "";
-            if (!string.IsNullOrEmpty(hotkey))
-            {
-                trayIcon.Text = "DeskCraft（" + hotkey + " 隐藏/恢复）";
-            }
+            UpdateTrayTooltipText();
             trayIcon.DoubleClick += (s, e) => ShowSettingsWindow();
+        }
+
+        private void UpdateTrayTooltipText()
+        {
+            if (trayIcon == null) return;
+            string hotkey = controller != null ? controller.HotkeyLabel : "";
+            string tip = string.IsNullOrEmpty(hotkey) ? "DeskCraft" : ("DeskCraft（" + hotkey + " 隐藏/恢复）");
+            if (tip.Length > 63) tip = tip.Substring(0, 63);
+            trayIcon.Text = tip;
         }
 
         private void UpdateTrayMenu(DesktopPetConfig cfg)
         {
             if (togglePetMenuItem == null || cfg == null) return;
             togglePetMenuItem.Text = cfg.Enabled ? "🐾 隐藏全部桌宠" : "🐾 开启桌宠";
+            UpdateTrayTooltipText();
 
             if (petsListMenuItem != null)
             {
+                var oldItems = new System.Collections.Generic.List<ToolStripItem>();
+                foreach (ToolStripItem old in petsListMenuItem.DropDownItems) oldItems.Add(old);
                 petsListMenuItem.DropDownItems.Clear();
+                foreach (var old in oldItems)
+                {
+                    try { old.Dispose(); } catch { }
+                }
+
                 if (cfg.Pets != null && cfg.Pets.Count > 0)
                 {
                     foreach (var pet in cfg.Pets)
@@ -442,16 +462,16 @@ namespace DesktopPet.Wpf
                 trayIcon.Dispose();
                 trayIcon = null;
             }
-            if (controller != null)
-            {
-                controller.Dispose();
-                controller = null;
-            }
             if (settingsWindow != null)
             {
                 settingsWindow.AllowClose = true;
                 settingsWindow.Close();
                 settingsWindow = null;
+            }
+            if (controller != null)
+            {
+                controller.Dispose();
+                controller = null;
             }
             Shutdown();
         }

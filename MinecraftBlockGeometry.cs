@@ -85,6 +85,77 @@ namespace DesktopPet.Wpf
             return (colon >= 0 ? name.Substring(colon + 1) : name).Trim().ToLowerInvariant();
         }
 
+        public static bool IsCrossPlant(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            switch (id)
+            {
+                case "dandelion":
+                case "poppy":
+                case "blue_orchid":
+                case "allium":
+                case "azure_bluet":
+                case "red_tulip":
+                case "orange_tulip":
+                case "white_tulip":
+                case "pink_tulip":
+                case "oxeye_daisy":
+                case "cornflower":
+                case "lily_of_the_valley":
+                case "wither_rose":
+                case "torchflower":
+                case "closed_eyeblossom":
+                case "open_eyeblossom":
+                case "sunflower":
+                case "lilac":
+                case "rose_bush":
+                case "peony":
+                case "pitcher_plant":
+                case "short_grass":
+                case "grass":
+                case "tall_grass":
+                case "fern":
+                case "large_fern":
+                case "dead_bush":
+                case "brown_mushroom":
+                case "red_mushroom":
+                case "crimson_fungus":
+                case "warped_fungus":
+                case "crimson_roots":
+                case "warped_roots":
+                case "nether_sprouts":
+                case "sugar_cane":
+                case "sweet_berry_bush":
+                case "bamboo_sapling":
+                case "cobweb":
+                case "seagrass":
+                case "tall_seagrass":
+                case "kelp":
+                case "kelp_plant":
+                    return true;
+            }
+            return id.EndsWith("_sapling", StringComparison.Ordinal) ||
+                   id.EndsWith("_tulip", StringComparison.Ordinal) ||
+                   id.EndsWith("_roots", StringComparison.Ordinal) ||
+                   id.EndsWith("_sprouts", StringComparison.Ordinal);
+        }
+
+        public static bool IsDoublePlant(string id)
+        {
+            return id == "sunflower" || id == "lilac" || id == "rose_bush" || id == "peony" ||
+                   id == "tall_grass" || id == "large_fern" || id == "pitcher_plant";
+        }
+
+        public static bool IsGroundPetal(string id)
+        {
+            return id == "pink_petals" || id == "wildflowers" || id == "leaf_litter" || id == "lily_pad";
+        }
+
+        public static bool IsFlowerPot(string id)
+        {
+            return !string.IsNullOrEmpty(id) && (id == "flower_pot" || id.StartsWith("potted_", StringComparison.Ordinal));
+        }
+
         private static bool IsNeighborConnectedType(string id)
         {
             return (id.EndsWith("_fence") && !id.EndsWith("_fence_gate")) ||
@@ -378,6 +449,43 @@ namespace DesktopPet.Wpf
                     IsFullCube = false,
                     IsTransparent = false,
                     IsEmissive = true
+                };
+            }
+
+            // 22. 贴地花瓣/睡莲 (Pink Petals / Wildflowers / Leaf Litter / Lily Pad)
+            if (IsGroundPetal(id))
+            {
+                return new BlockGeometryResult
+                {
+                    Parts = new[] { Box(0.5f, 1f / 32f, 0.5f, 1f, 1f / 16f, 1f) },
+                    IsFullCube = false,
+                    IsTransparent = false,
+                    IsEmissive = false
+                };
+            }
+
+            // 23. 交叉平面植物/花/树苗 (Cross Plant) —— 实际由渲染器走双面交叉平面 DrawCrossPlant
+            if (IsCrossPlant(id))
+            {
+                return new BlockGeometryResult
+                {
+                    Parts = new[] { Box(0.5f, 0.5f, 0.5f, 0.9f, 1f, 0.9f) },
+                    IsFullCube = false,
+                    IsTransparent = false,
+                    IsEmissive = false
+                };
+            }
+
+            // 24. 花盆与盆栽 (Flower Pot / Potted Plant)
+            if (IsFlowerPot(id))
+            {
+                const float p = 1f / 16f;
+                return new BlockGeometryResult
+                {
+                    Parts = new[] { Box(0.5f, 3f * p, 0.5f, 6f * p, 6f * p, 6f * p) },
+                    IsFullCube = false,
+                    IsTransparent = false,
+                    IsEmissive = false
                 };
             }
 

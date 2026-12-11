@@ -18,6 +18,7 @@ namespace DesktopPet.Wpf
 
         private static LogWindow current;
         private readonly DispatcherTimer refreshTimer;
+        private DispatcherTimer copyResetTimer;
         private string lastText = string.Empty;
         private long lastFileLength = -1;
 
@@ -36,9 +37,15 @@ namespace DesktopPet.Wpf
                 Reload(true);
                 refreshTimer.Start();
             };
+            IsVisibleChanged += (s, e) =>
+            {
+                if (IsVisible) refreshTimer.Start();
+                else refreshTimer.Stop();
+            };
             Closed += (s, e) =>
             {
                 refreshTimer.Stop();
+                copyResetTimer?.Stop();
                 if (ReferenceEquals(current, this)) current = null;
             };
         }
@@ -48,7 +55,6 @@ namespace DesktopPet.Wpf
             if (current == null)
             {
                 current = new LogWindow();
-                if (owner != null && owner.IsVisible) current.Owner = owner;
             }
             if (!current.IsVisible) current.Show();
             if (current.WindowState == WindowState.Minimized) current.WindowState = WindowState.Normal;
@@ -134,13 +140,17 @@ namespace DesktopPet.Wpf
                 sb.Append(LogBox.Text ?? string.Empty);
                 Clipboard.SetText(sb.ToString());
                 CopyButton.Content = "已复制";
-                var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-                timer.Tick += (s2, e2) =>
+                if (copyResetTimer == null)
                 {
-                    timer.Stop();
-                    CopyButton.Content = "复制全部";
-                };
-                timer.Start();
+                    copyResetTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                    copyResetTimer.Tick += (s2, e2) =>
+                    {
+                        copyResetTimer.Stop();
+                        CopyButton.Content = "复制全部";
+                    };
+                }
+                copyResetTimer.Stop();
+                copyResetTimer.Start();
             }
             catch (Exception ex)
             {

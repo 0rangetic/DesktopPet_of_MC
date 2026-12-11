@@ -1,0 +1,64 @@
+name: Bug 反馈
+description: 报告程序异常、渲染问题、启动失败或播放器兼容性问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请尽量补充以下信息，方便快速定位问题。
+
+  - type: input
+    id: app_version
+    attributes:
+      label: DeskCraft 版本号
+      description: 可在托盘/设置页或程序属性中查看
+      placeholder: 例如 v1.27.0.3
+    validations:
+      required: true
+
+  - type: input
+    id: os_version
+    attributes:
+      label: Windows 系统版本
+      placeholder: 例如 Windows 11 23H2 (x64)
+    validations:
+      required: true
+
+  - type: input
+    id: music_player
+    attributes:
+      label: 使用的音乐播放器
+      description: 若问题与音乐律动、歌词或切歌控制有关，请填写播放器名称与版本；无关可填「未使用」
+      placeholder: 例如 网易云音乐 / QQ 音乐 / 酷狗音乐 / 未使用
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 问题描述与复现步骤
+      description: 请描述发生了什么，以及如何一步步触发该问题
+      placeholder: |
+        1. 解压后双击 DeskCraft.exe 启动
+        2. 在设置中导入...
+        3. 出现...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: 预期行为与实际表现
+      placeholder: |
+        预期：...
+        实际：...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 运行日志（如有）
+      description: 可通过右键托盘图标「运行日志」、设置页，或运行 `DeskCraft.exe --logs` 查看并粘贴关键报错信息（请勿粘贴个人 API Key）。
+      render: text

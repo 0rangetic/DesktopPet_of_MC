@@ -73,7 +73,9 @@ namespace DesktopPet.Wpf
 
         public static long PackCoord(int x, int y, int z)
         {
-            return ((long)(x + 32768) << 32) | ((long)(y + 32768) << 16) | (uint)(z + 32768);
+            return ((long)(x + 32768) & 0xFFFFFFFFL) << 32
+                 | (((long)(y + 32768) & 0xFFFFL) << 16)
+                 | ((long)(z + 32768) & 0xFFFFL);
         }
     }
 
@@ -99,10 +101,8 @@ namespace DesktopPet.Wpf
                 byte[] raw;
                 using (var fs = File.OpenRead(filePath))
                 using (var gz = new GZipStream(fs, CompressionMode.Decompress))
-                using (var ms = new MemoryStream())
                 {
-                    gz.CopyTo(ms);
-                    raw = ms.ToArray();
+                    raw = DesktopPetAiService.ReadBytesBounded(gz, 64 * 1024 * 1024);
                 }
 
                 var reader = new NbtReader(raw);
@@ -150,7 +150,15 @@ namespace DesktopPet.Wpf
                     if (sz == null) continue;
 
                     int sx = GetInt(sz, "x"), sy = GetInt(sz, "y"), szz = GetInt(sz, "z");
+                    if (sx == int.MinValue || sy == int.MinValue || szz == int.MinValue) continue;
                     int ax = Math.Abs(sx), ay = Math.Abs(sy), az = Math.Abs(szz);
+                    if (ax == 0 || ay == 0 || az == 0) continue;
+                    long volume = (long)ax * ay * az;
+                    if (volume > 2_000_000L)
+                    {
+                        error = "投影区域体积过大。";
+                        return null;
+                    }
 
                     int px = pos != null ? GetInt(pos, "x") : 0;
                     int py = pos != null ? GetInt(pos, "y") : 0;
@@ -169,14 +177,13 @@ namespace DesktopPet.Wpf
 
                         int bits = Math.Max(2, BitLength(palette.Count - 1));
                         ulong mask = (1UL << bits) - 1UL;
-                        int volume = ax * ay * az;
 
-                        for (int idx = 0; idx < volume; idx++)
+                        for (long idx = 0; idx < volume; idx++)
                         {
-                            int bitIdx = idx * bits;
-                            int longIdx = bitIdx >> 6;
-                            int bitOff = bitIdx & 63;
-                            if (longIdx >= states.Length) break;
+                            long bitIdx = idx * bits;
+                            long longIdx = bitIdx >> 6;
+                            int bitOff = (int)(bitIdx & 63);
+                            if (longIdx < 0 || longIdx >= states.Length) break;
 
                             ulong val = unchecked((ulong)states[longIdx]) >> bitOff;
                             if (bitOff + bits > 64 && longIdx + 1 < states.Length)
@@ -192,9 +199,9 @@ namespace DesktopPet.Wpf
                                 bName == "minecraft:barrier" || bName == "minecraft:structure_void" || bName == "minecraft:light")
                                 continue;
 
-                            int lx = idx % ax;
-                            int lz = (idx / ax) % az;
-                            int ly = idx / (ax * az);
+                            int lx = (int)(idx % ax);
+                            int lz = (int)((idx / ax) % az);
+                            int ly = (int)(idx / ((long)ax * az));
                             int wx = ox + lx, wy = oy + ly, wz = oz + lz;
 
                             var block = new LitematicBlock
@@ -386,6 +393,12 @@ namespace DesktopPet.Wpf
         {
             if (string.IsNullOrEmpty(blockName)) return false;
             string n = blockName.ToLowerInvariant();
+            int colon = n.IndexOf(':');
+            string shortId = (colon >= 0 ? n.Substring(colon + 1) : n).Trim();
+            if (MinecraftBlockGeometry.IsCrossPlant(shortId) ||
+                MinecraftBlockGeometry.IsGroundPetal(shortId) ||
+                MinecraftBlockGeometry.IsFlowerPot(shortId))
+                return false;
             if (n.EndsWith("enchanting_table") || n.EndsWith("beacon") || n.EndsWith("_carpet") ||
                 n.EndsWith("_slab") || n.EndsWith("_stairs") || n.EndsWith("_door") ||
                 n.EndsWith("_trapdoor") || n.EndsWith("_fence") || n.EndsWith("_fence_gate") ||
@@ -532,8 +545,15 @@ namespace DesktopPet.Wpf
                 return ReadPayload(10) as Dictionary<string, object>;
             }
 
-            private object ReadPayload(byte tag)
+            private void EnsureBytes(long count)
             {
+                if (count < 0 || count > data.Length - pos)
+                    throw new InvalidDataException("NBT 数据长度越界。");
+            }
+
+            private object ReadPayload(byte tag, int depth = 0)
+            {
+                if (depth > 64) throw new InvalidDataException("NBT 嵌套层数过深。");
                 switch (tag)
                 {
                     case 1: return (sbyte)ReadByte();
@@ -545,6 +565,7 @@ namespace DesktopPet.Wpf
                     case 7:
                     {
                         int len = ReadInt();
+                        EnsureBytes(len);
                         var arr = new byte[len];
                         Buffer.BlockCopy(data, pos, arr, 0, len);
                         pos += len;
@@ -555,8 +576,10 @@ namespace DesktopPet.Wpf
                     {
                         byte elemType = ReadByte();
                         int len = ReadInt();
-                        var list = new List<object>(Math.Max(0, len));
-                        for (int i = 0; i < len; i++) list.Add(ReadPayload(elemType));
+                        if (len < 0 || len > data.Length - pos)
+                            throw new InvalidDataException("NBT List 长度越界。");
+                        var list = new List<object>(Math.Min(len, 4096));
+                        for (int i = 0; i < len; i++) list.Add(ReadPayload(elemType, depth + 1));
                         return list;
                     }
                     case 10:
@@ -567,13 +590,14 @@ namespace DesktopPet.Wpf
                             byte ct = ReadByte();
                             if (ct == 0) break;
                             string name = ReadString();
-                            dict[name] = ReadPayload(ct);
+                            dict[name] = ReadPayload(ct, depth + 1);
                         }
                         return dict;
                     }
                     case 11:
                     {
                         int len = ReadInt();
+                        EnsureBytes((long)len * 4);
                         var arr = new int[len];
                         for (int i = 0; i < len; i++) arr[i] = ReadInt();
                         return arr;
@@ -581,6 +605,7 @@ namespace DesktopPet.Wpf
                     case 12:
                     {
                         int len = ReadInt();
+                        EnsureBytes((long)len * 8);
                         var arr = new long[len];
                         for (int i = 0; i < len; i++) arr[i] = ReadLong();
                         return arr;
@@ -590,9 +615,9 @@ namespace DesktopPet.Wpf
                 }
             }
 
-            private byte ReadByte() { return data[pos++]; }
-            private short ReadShort() { short v = (short)((data[pos] << 8) | data[pos + 1]); pos += 2; return v; }
-            private int ReadInt() { int v = (data[pos] << 24) | (data[pos + 1] << 16) | (data[pos + 2] << 8) | data[pos + 3]; pos += 4; return v; }
+            private byte ReadByte() { EnsureBytes(1); return data[pos++]; }
+            private short ReadShort() { EnsureBytes(2); short v = (short)((data[pos] << 8) | data[pos + 1]); pos += 2; return v; }
+            private int ReadInt() { EnsureBytes(4); int v = (data[pos] << 24) | (data[pos + 1] << 16) | (data[pos + 2] << 8) | data[pos + 3]; pos += 4; return v; }
             private long ReadLong()
             {
                 long hi = (uint)ReadInt();
@@ -601,20 +626,24 @@ namespace DesktopPet.Wpf
             }
             private float ReadFloat()
             {
+                EnsureBytes(4);
                 byte[] b = { data[pos + 3], data[pos + 2], data[pos + 1], data[pos] };
                 pos += 4;
                 return BitConverter.ToSingle(b, 0);
             }
             private double ReadDouble()
             {
+                EnsureBytes(8);
                 byte[] b = { data[pos + 7], data[pos + 6], data[pos + 5], data[pos + 4], data[pos + 3], data[pos + 2], data[pos + 1], data[pos] };
                 pos += 8;
                 return BitConverter.ToDouble(b, 0);
             }
             private string ReadString()
             {
+                EnsureBytes(2);
                 int len = (data[pos] << 8) | data[pos + 1];
                 pos += 2;
+                EnsureBytes(len);
                 string s = Encoding.UTF8.GetString(data, pos, len);
                 pos += len;
                 return s;

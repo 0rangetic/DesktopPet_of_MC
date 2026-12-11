@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>把 Minecraft 角色、建筑与女仆搬上 Windows 桌面 —— 跟着音乐律动，陪你专注工作，还能与游戏存档双向互动。</strong><br />
-  <sub>当前正式版本：<code>v1.27.0.0</code> · 纯 C# / WPF 单体程序 + 自研 3D 软件光栅器，零游戏引擎依赖</sub>
+  <sub>当前正式版本：<code>v1.28.0.0</code> · 纯 C# / WPF 单体程序 + 自研 3D 软件光栅器，零游戏引擎依赖</sub>
 </p>
 
 <p align="center">
@@ -38,8 +38,9 @@
 - **真实食物图标与强反馈**：喂食面板自动从 MC 版本 jar 提取原版 16×16 食物图标（Mod 食物匹配分类图标），摸头与投喂均带头顶飘字、弹簧弹跳与台词反馈。
 - **轻陪伴成长**：按相处天数、亲密度与心情逐步解锁挥手、坐下晃腿、打盹等动作；平时会自己东张西望、发呆或伸懒腰，但在专注、放歌或安静时段绝不打扰。
 
-### 3. 音乐律动与多播放器适配
-- **系统音频捕获**：基于 WASAPI 环回实时捕获音频流并分析节拍脉冲与频谱能量，支持 **QQ 音乐、网易云音乐、酷狗音乐** 及 Windows SMTC 活跃媒体会话。
+### 3. 音乐律动与播放器适配
+- **系统音频捕获**：基于 WASAPI 环回实时捕获音频流并分析节拍脉冲与频谱能量；媒体会话基于 Windows SMTC 读取曲目与进度。
+- **已验证播放器**：**网易云音乐**（已完成本机实测验证）。QQ 音乐、酷狗音乐及其他支持 Windows SMTC 的播放器为通用适配，尚未在所有版本上完整验证，欢迎在 Issue 中反馈实测结果。
 - **歌词同步与场景联动**：实时获取当前曲目与同步歌词；红石灯支持彗星追光、频谱墙、星空闪烁等模式，信标光柱颜色可调，桌宠随鼓点切换舞步。
 
 ### 4. 专注番茄钟与生活作息
@@ -48,12 +49,13 @@
 - **可编辑作息表**：支持分段设置学习、吃饭、放松、玩耍、睡觉等时段，搭配低/中/高三档随机生活事件。
 
 ### 5. AI 陪听、长期记忆与角色人设
-- **任意 OpenAI 兼容接口**：自填接口地址、模型与 API Key，密钥经 Windows DPAPI 加密存放在本地。
-- **场景化歌曲锐评**：结合正在播放的曲目与实时歌词进行多视角闲聊式锐评。
-- **持久化记忆与状态注入**：按桌宠隔离保存短期对话（10 轮），每 4 轮后台自动提炼长期记忆摘要，并注入相处天数、亲密度、心情及 MC 女仆实时状态。
+- **使用前提（必读）**：完整 AI 对话与歌词锐评功能**需要自行配置 API Key**；**未配置 Key 时会自动使用内置离线陪伴聊天**（支持日常问候、听歌互动与番茄钟状态回应），配置 API Key 后可解锁完整大语言模型对话与长期记忆。
+- **配置入口与接口类型**：右键桌宠或托盘图标 → 打开设置 → **「AI 陪听与人设」**卡片 → 展开折叠区，填写 **OpenAI 兼容接口**（Chat Completions）的地址、模型名与 API Key。
+- **Key 存储位置**：API Key 经 Windows DPAPI 加密后保存在本机 `%LOCALAPPDATA%\DeskCraft\` 目录下，仅本地存储，不会上传到第三方仓库。
+- **发送给外部 AI 服务的数据**：启用并触发对话时，会向你配置的接口发送当前输入内容、角色人设、短期对话（最多 10 轮）与后台提炼的长期记忆摘要、相处天数/亲密度/心情及（若已联动）MC 女仆实时状态；开启歌曲锐评时还会附带当前播放曲目名、歌手与同步歌词。
 
 ### 6. Minecraft 车万女仆双向联动
-- **在线实时同步 + 离线无缝衔接**：配套 **Forge 1.20.1** 桥接 Mod（源码在 [mc-bridge-mod/](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/)），MC 运行时通过本地 `127.0.0.1:28945` 实时读写女仆好感、饱食度与血量；关闭 MC 后自动降级读取存档备份，桌宠运行期间每 45 分钟自然消耗 1 点饱食度（下限 0，不掉血不饿死），桌面互动收益自动排队并在下次进存档时补发。
+- **在线实时同步 + 离线无缝衔接**：配套 **Forge 1.20.1** 桥接 Mod（源码在 [mc-bridge-mod/](mc-bridge-mod/)），MC 运行时通过本地 `127.0.0.1:28945` 实时读写女仆好感、饱食度与血量；关闭 MC 后自动降级读取存档备份，桌宠运行期间每 45 分钟自然消耗 1 点饱食度（下限 0，不掉血不饿死），桌面互动收益自动排队并在下次进存档时补发。
 - **次元零食箱**：配套游戏内方块，支持 GUI 手动传送、漏斗输入与红石脉冲上升沿自动将食物同步到桌面零食袋。
 - **绑定即同步皮肤与人设**：绑定女仆时自动匹配本地/自定义包中的 `.bbmodel` 与 `.png` 皮肤（对齐多贴图索引），并按角色自动生成 AI 人设（内置 10 位车万角色性格速写，解绑自动还原）。
 
@@ -70,14 +72,21 @@
 | :---: | :---: |
 | <img src="screenshots/cabin-day.jpg" alt="白昼木屋实机截图" width="380" /> | <img src="screenshots/cabin-night.jpg" alt="夜晚木屋实机截图" width="380" /> |
 
-[assets/schematics/](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/assets/schematics/) 下内置 **11 个** `.litematic` 示例投影（含樱花石英露台、书房微缩盒、派对露台、乡村小屋等），开箱即可体验，也可从自己的存档导出建筑。
+[assets/schematics/](assets/schematics/) 下内置 **11 个** `.litematic` 示例投影（含樱花石英露台、书房微缩盒、派对露台、乡村小屋等），开箱即可体验，也可从自己的存档导出建筑。
 
 ---
 
-## 运行与构建
+## 下载与运行
 
-### 直接运行
-双击仓库根目录的 `DeskCraft.exe` 即可启动。右键托盘图标可打开设置、切换显示/隐藏、查看运行日志或退出。
+### 从 Release 下载运行（推荐）
+1. 前往仓库 [Releases](../../releases) 页面下载最新压缩包。
+2. **完整解压到独立文件夹**（请勿在压缩包内直接双击运行）。
+3. 双击解压目录中的 `DeskCraft.exe` 启动；右键系统托盘图标或桌宠可打开设置、切换显示/隐藏、查看运行日志或退出。
+4. 在设置页导入皮肤（`.png`）或模型（`.bbmodel`），并选择内置或自定义的 `.litematic` 投影即可进入场景。
+
+**下载包内容说明：**
+- **已包含**：`DeskCraft.exe` 主程序、运行所需的依赖 DLL，以及 `assets/schematics/` 下的 **11 个内置示例投影**。
+- **未包含**：Mojang 原版方块贴图（未配置时自动退回内置像素色块，可按下方「首次配置」自行提取或指定材质包）、个人皮肤/模型文件，以及 AI API Key。
 
 ### 从源码构建
 需要可构建 `.NET Framework 4.8`（`x64`）的 .NET SDK：
@@ -86,7 +95,7 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 ```
 
-脚本会自动编译并把正式产物覆盖到根目录。配套 Forge 1.20.1 桥接 Mod 源码位于 [mc-bridge-mod/](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/)。开发规范见 [AGENTS.md](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/AGENTS.md)，研发交接与版本演进见 [handoff.md](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/handoff.md)。
+脚本会自动编译并把正式产物覆盖到根目录。配套 Forge 1.20.1 桥接 Mod 源码位于 [mc-bridge-mod/](mc-bridge-mod/)。开发规范见 [AGENTS.md](AGENTS.md)，研发交接与版本演进见 [handoff.md](handoff.md)。
 
 ---
 
@@ -111,13 +120,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 
 ---
 
-## 系统要求与已知限制
+## 系统要求与兼容性
 
-- **系统**：Windows 10 / 11（64 位），.NET Framework 4.8。
-- **MC 联动前置**：Minecraft Forge 1.20.1 与车万女仆（Touhou Little Maid）模组。
+- **系统与运行环境**：Windows 10 / 11（64 位），需要 `.NET Framework 4.8`（Windows 10 1903 及以上与 Windows 11 通常已内置，无需额外安装）。
+- **播放器兼容性**：
+  - **已验证**：本机音频 + **网易云音乐**。
+  - **通用适配（未全面验证）**：QQ 音乐、酷狗音乐及其他支持 Windows SMTC 的播放器，欢迎通过 Issue 反馈兼容情况。
+- **MC 联动前置（可选）**：Minecraft Forge 1.20.1 与车万女仆（Touhou Little Maid）模组。
 - **已知限制**：
   - 床、画、展示框、旗帜、头颅等方块实体暂不支持完整原版模型，会退回简化占位几何。
   - 上万方块的大型投影在纯 CPU 光栅下帧率明显下降，日常建议 `6×6×6 ~ 12×10×12` 规模。
+  - 未配置 AI API Key 时使用内置离线陪伴聊天（支持基础互动与状态回应），配置后可解锁完整 AI 对话与长期记忆。
 
 <details>
 <summary>技术实现（面向开发者）</summary>
@@ -134,5 +147,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 
 ## 开源协议与声明
 
-- 源码按 **MIT License** 开源。
+- 源码按 [MIT License](LICENSE) 开源。
 - **非官方声明**：本项目是独立的 Minecraft 粉丝向工具，与 Mojang AB / Microsoft 无任何关联。请在遵守 Minecraft EULA 的前提下使用你自己的本地资源包与皮肤文件。
