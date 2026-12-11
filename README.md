@@ -6,12 +6,26 @@
 
 <p align="center">
   <strong>把 Minecraft 角色、建筑与女仆搬上 Windows 桌面 —— 跟着音乐律动，陪你专注工作，还能与游戏存档双向互动。</strong><br />
-  <sub>当前正式版本：<code>v1.28.0.0</code> · 纯 C# / WPF 单体程序 + 自研 3D 软件光栅器，零游戏引擎依赖</sub>
+  <sub>当前正式版本：<code>v1.29.0.0</code> · 纯 C# / WPF 单体程序 + 自研 3D 软件光栅器，零游戏引擎依赖</sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/0rangetic/DesktopPet_of_MC/releases/latest"><img src="https://img.shields.io/github/v/release/0rangetic/DesktopPet_of_MC?label=Release&color=2A9D8F" alt="Latest Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D4" alt="Windows 10/11 x64" />
 </p>
 
 <p align="center">
   <img src="screenshots/hero-sakura-balcony.jpg" alt="多人樱花露台实机效果" width="760" />
 </p>
+
+---
+
+## 30 秒快速上手
+
+1. 前往 [Releases](https://github.com/0rangetic/DesktopPet_of_MC/releases/latest) 下载 `DeskCraft_v1.29.0.0.zip` 并**完整解压**。
+2. 双击 `DeskCraft/DeskCraft.exe` 启动，右键桌宠或系统托盘图标打开设置。
+3. 在「桌宠外观与投影」中输入**正版 Minecraft 玩家 ID** 点击「拉取正版皮肤」（自动缓存本地，后续离线可用），或直接导入 `.png` / `.bbmodel` / `.json` 模型，再导入同级 `预设场景包/` 中的 `.litematic` 即可开始陪伴。
 
 ---
 
@@ -28,8 +42,8 @@
 ## 主要功能
 
 ### 1. 3D 桌宠与微缩生态箱
-- **皮肤与骨骼模型**：支持 64×64 / 128×128 Minecraft 皮肤 PNG，以及 YSM / Blockbench `.bbmodel` 骨骼模型（支持专属动作轮盘、并行眨眼/耳动/摇尾巴与内嵌多贴图一键切换）。
-- **建筑投影与多宠同框**：导入任意 `.litematic` 投影，按包围盒自动居中并匹配相机；投影中的盔甲架自动作为角色站位锚点，支持多只桌宠独立运行，也可拖拽靠近或右键「去找 TA 玩」合体串门，场景支持一键展开/收起。
+- **正版皮肤一键拉取 & 多格式模型**：支持输入**正版玩家 ID** 从 Mojang 接口一键获取皮肤（缓存本地、离线可用，自动识别 Alex 细臂 / Steve 粗臂）；同时支持本地 64×64 / 128×128 `.png` 皮肤、Blockbench `.bbmodel` 以及 Bedrock `.json`（车万女仆等）骨骼模型（支持专属动作轮盘、并行眨眼/耳动/摇尾巴与内嵌多贴图一键切换）。
+- **建筑投影与多宠同框**：导入任意 `.litematic` 投影，按包围盒自动居中并匹配相机；支持原版楼梯、台阶、栅栏、墙、活板门、地毯、灯笼、蜡烛、火把、玻璃板、花盆与盆栽、单/双格花草及树叶生物群系着色；投影中的盔甲架自动作为角色站位锚点，支持多只桌宠独立运行，也可拖拽靠近或右键「去找 TA 玩」合体串门，场景支持一键展开/收起。
 - **真实昼夜双光源**：跟随系统时间在白天、黄昏、夜晚间平滑切换（也可手动锁定生态光影），入夜后室内灯火亮起，采用 3D BFS 体素暖光传播与 Voxel AO 角落阴影，光照不穿墙。
 - **高清渲染与自由缩放**：支持 `1024` / `1536` / `2048`（默认）三档渲染分辨率，桌宠显示尺寸最高 `1000 px`、镜头缩放最高 `4.0×`。
 
@@ -61,7 +75,7 @@
 
 ### 7. 不碍事与便捷运维
 - **自动隐藏与停渲染**：支持全屏应用/游戏自动隐藏（多屏按显示器独立判定），窗口不可见时自动停止渲染定时器大幅降低 CPU 占用。
-- **全局热键与开机自启**：默认 `Ctrl+Alt+P` 一键隐藏/恢复（被占用时自动退让至 `Ctrl+Alt+H` / `Ctrl+Alt+D`），支持设置页自定义与可选开机延迟 10 秒静默自启动。
+- **全局热键与开机自启**：默认 `Ctrl+Alt+P` 一键隐藏/恢复（若被其他程序占用可在设置页点击输入框自定义修饰键组合或 `F1–F24`），支持可选开机延迟 10 秒静默自启动。
 - **运行日志与崩溃捕获**：内置实时日志窗口（托盘、设置页或 `DeskCraft.exe --logs` 应急模式可打开），异常自动落盘并弹窗提示。
 
 ---
@@ -72,21 +86,21 @@
 | :---: | :---: |
 | <img src="screenshots/cabin-day.jpg" alt="白昼木屋实机截图" width="380" /> | <img src="screenshots/cabin-night.jpg" alt="夜晚木屋实机截图" width="380" /> |
 
-[assets/schematics/](assets/schematics/) 下内置 **11 个** `.litematic` 示例投影（含樱花石英露台、书房微缩盒、派对露台、乡村小屋等），开箱即可体验，也可从自己的存档导出建筑。
+Release 压缩包同级附带精选 `预设场景包/`（含樱花木阳台、村庄、舞台等 `.litematic` 投影与说明），解压后直接导入即可体验，也可从自己的存档导出建筑。
 
 ---
 
 ## 下载与运行
 
 ### 从 Release 下载运行（推荐）
-1. 前往仓库 [Releases](../../releases) 页面下载最新压缩包。
+1. 前往仓库 [Releases](../../releases) 页面下载最新压缩包（如 `DeskCraft_v1.29.0.0.zip`）。
 2. **完整解压到独立文件夹**（请勿在压缩包内直接双击运行）。
-3. 双击解压目录中的 `DeskCraft.exe` 启动；右键系统托盘图标或桌宠可打开设置、切换显示/隐藏、查看运行日志或退出。
-4. 在设置页导入皮肤（`.png`）或模型（`.bbmodel`），并选择内置或自定义的 `.litematic` 投影即可进入场景。
+3. 双击解压目录 `DeskCraft/` 中的 `DeskCraft.exe` 启动；右键系统托盘图标或桌宠可打开设置、切换显示/隐藏、查看运行日志或退出。
+4. 在设置页输入正版玩家 ID 拉取皮肤（或导入本地 `.png` / `.bbmodel` / `.json` 模型），并选择同级 `预设场景包/` 中的 `.litematic` 投影即可进入场景；如需联动 MC 1.20.1 车万女仆，将同级的 `desktoppet-bridge-1.0.0.jar` 放入游戏 `mods/` 文件夹即可。
 
 **下载包内容说明：**
-- **已包含**：`DeskCraft.exe` 主程序、运行所需的依赖 DLL，以及 `assets/schematics/` 下的 **11 个内置示例投影**。
-- **未包含**：Mojang 原版方块贴图（未配置时自动退回内置像素色块，可按下方「首次配置」自行提取或指定材质包）、个人皮肤/模型文件，以及 AI API Key。
+- **已包含**：`DeskCraft/` 主程序与运行依赖、`desktoppet-bridge-1.0.0.jar`（MC 1.20.1 桥接 Mod）、`预设场景包/`（精选 `.litematic` 场景与说明）。
+- **未包含**：任何个人配置、缓存角色、AI API Key 或测试投影；未配置外部方块材质包时会自动退回内置色块/基础贴图，也可按下方「首次配置」指定材质目录。
 
 ### 从源码构建
 需要可构建 `.NET Framework 4.8`（`x64`）的 .NET SDK：
@@ -105,7 +119,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 
 | 顺序 | 卡片 | 要做的事 |
 | :---: | :--- | :--- |
-| 1 | 桌宠外观与投影 | 导入 `.png` 皮肤 / `.bbmodel` 模型、选择 `.litematic` 建筑投影 |
+| 1 | 桌宠外观与投影 | 输入正版 ID 拉取皮肤（或导入 `.png` / `.bbmodel` / `.json`）、选择 `.litematic` 建筑投影 |
 | 2 | 音乐律动与桌面行为 | 调尺寸、透明度、鼓点灵敏度、渲染分辨率与防打扰（灯光预设在折叠区） |
 | 3 | 专注番茄钟 | 选专注节奏、设时长与专注结束动作 |
 | 4 | AI 陪听与人设 | 启用人设与歌曲锐评（接口地址 / 模型 / API Key 在折叠区） |
@@ -116,7 +130,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 - **方块材质**：仓库不含 Mojang 原版贴图。从自己的客户端资源里提取 `block/*.png` 放进程序同级 `assets\block\`，或在设置页指定材质包目录；未配置时会退回内置像素色块。
 - **投影站位**：建议在投影里放至少 1 个盔甲架，多只同框可用命名牌编号（如 `1`、`2`、`3`）区分站位。
 - **光影调参**：首次渲染后会在 `%LOCALAPPDATA%\DeskCraft\lighting-tune.json` 生成参数文件，修改保存后 1 秒内热重载。
-- **全局热键**：默认 `Ctrl+Alt+P` 隐藏/恢复，若被其他软件占用会自动退让并在托盘提示实际组合键；可在设置页点击输入框直接按键修改。
+- **全局热键**：默认 `Ctrl+Alt+P` 隐藏/恢复，若被其他软件占用会在托盘提示；可在设置页点击热键框直接按新组合键修改（需带修饰键或使用 `F1–F24`）。
 
 ---
 
