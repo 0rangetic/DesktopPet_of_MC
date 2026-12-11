@@ -1,16 +1,26 @@
 ﻿# DesktopPet 研发交接与更新日志
 
-- **当前正式版本**：`1.23.0.0`（设置页按使用频率重排 6 张卡片 + 按钮 emoji 全清 + 标题/说明文案重写 + README 重写；此前 1.22.0.0：次要设置折叠降密度 + 语义字阶 + 强调按钮收敛）
-- **正式发布文件**：`DesktopPet.exe`（628.5 KB / 643584 bytes / 2026-12-11 14:35）
-- **最近备份**：`backups\DesktopPet_v1.22.0.0_20261211_142536.exe`、`backups\DesktopPet_v1.21.2.0_20261211_135945.exe`。
+- **当前正式版本**：`1.24.0.0`（设置页新增标题栏导航条：点击跳转 + 滚动跟随高亮 + 到位提示；此前 1.23.0.0：设置页按使用频率重排 + 按钮 emoji 全清 + README 重写）
+- **正式发布文件**：`DesktopPet.exe`（634.0 KB / 649216 bytes / 2026-12-11 14:41）
+- **最近备份**：`backups\DesktopPet_v1.23.0.0_20261211_143535.exe`、`backups\DesktopPet_v1.22.0.0_20261211_142536.exe`。
 - **版本控制**：项目已于 2026-12-06 20:39 初始化为 git 仓库，首个提交 `c33ef96` 为 v1.9.0.5 基线（1170 个文件）。`bin/ obj/ logs/ backups/ *.zip __srctest/` 已忽略。
 - **下一步方向**：实机测试 MC 1.20.1 车万女仆双向同步、次元零食箱（GUI 手动 + 红石上升沿 + 漏斗）与桌面投喂链路；后续规划：轻量联机串门。
 - **待用户实测（本机环境无法替代）**：① v1.18.0.0 启动 MC 1.20.1 验证 `desktoppet-bridge-1.0.0.jar` 实时同步、`次元零食箱` 红石脉冲/漏斗转换与右键「🍱 投喂零食」；② v1.15.0.3 YSM 去做客同框保持模型、PNG ↔ YSM 单人动作同步及膝盖弯曲观感；③ v1.15.0.0 YSM 专属动作轮盘与并行眨眼/摇尾巴效果；④ v1.14.0.0 设置页导入 `.bbmodel` 与右键「🎨 切换模型贴图」。
-- **更新时间**：2026-12-11 14:35
+- **更新时间**：2026-12-11 14:41
 
 ---
 
 ## 更新日志
+
+### v1.24.0.0 (2026-12-11) — 设置页标题栏导航条
+- 2026-12-11 14:41 workbuddy：设置页标题栏新增跳转导航条（新功能，版本 1.23.0.0 → 1.24.0.0）。形态、跳转行为、跟随高亮三项均由用户选定：独立细条长标签 / 只跳转不展开折叠区 / 滚动跟随高亮。
+  - **导航条**（[SettingsWindow.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/SettingsWindow.xaml)）：标题栏 `Grid` 新增第二行，用 `WrapPanel` 放 6 个 `Button`，文案与卡片标题一致（桌宠外观与投影 / 音乐律动与桌面行为 / 专注番茄钟 / AI 陪听与人设 / 生活作息 / MC 联动）。用 `WrapPanel` 而非 `StackPanel` 是为了窄窗口下自动换行、不截断文字。新增 `NavItemStyle` / `NavItemActiveStyle` 两套样式，当前项用 `PetAccentSoftBrush` 底 + `PetAccentBorderBrush` 描边 + `PetOnAccentSoftBrush` 文字，全部走 `DynamicResource`，深浅主题与强调色跟随均不受影响。
+  - **跳转与高亮**（[DesktopPetView.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml.cs)）：6 张卡片加 `x:Name`（`CardAppearance` / `CardRhythm` / `CardPomodoro` / `CardAi` / `CardLife` / `CardMc`），`ScrollViewer` 命名 `PageScroll`。新增 `public void ScrollToCard(string)`，用 `TransformToAncestor(PageScroll)` 算卡片相对偏移后 `ScrollToVerticalOffset`，顶部留 16px 余量；选它而非 `BringIntoView()` 是因为后者只保证卡片「露出」而可能停在半截。
+  - **跟随高亮**：新增 `public event Action<string> CurrentCardChanged`，监听 `PageScroll.ScrollChanged`，以「视口顶部 + 96px」为探测线判定当前卡片；已滚到底部时强制判定为最后一张，否则末卡顶部永远够不到视口顶端会一直不高亮。`SetCurrentCard` 做「值未变才通知」判断，避免滚动时每帧刷样式。
+  - **到位提示**：每张卡片内加一个 `Opacity=0` 的 `Border` 覆盖层（`CardXxxFlash`），跳转时用 `DoubleAnimation` 从 0.55 淡出到 0（900ms CubicEase）。不改卡片本身 `Background`，避免与 `DynamicResource` 打架。折叠区不自动展开，保持 v1.22 调好的首屏密度。
+  - **跨容器接线**（[SettingsWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/SettingsWindow.xaml.cs)）：原先 `RootHost.Children.Add(new DesktopPetView(...))` 没留引用，改为存 `settingsView` 字段并订阅 `CurrentCardChanged`，导航按钮 `Tag` 存卡片名，点击时调 `ScrollToCard`。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 649216 bytes / `FileVersion=1.24.0.0`；XAML 解析通过，81 个 `x:Name` 无重复，6 个导航按钮 `Tag`→卡片名映射逐个核对一致；已确认卡片直接挂在 `PageScroll` 的 `StackPanel` 下，`TransformToAncestor` 可正确求值。`backups\` 已清理至最近两份（v1.23.0.0 / v1.22.0.0）。
+  - **待用户实机确认**：导航条在最小宽度 780 下换行后的观感、跳转到位精度、滚动跟随高亮是否有抖动、到位提示的强度是否合适。
 
 ### v1.23.0.0 (2026-12-11) — 设置页重排 + 按钮去 emoji + 文案与 README 重写
 - 2026-12-11 14:35 workbuddy：设置页卡片按使用频率重排、按钮 emoji 全部清理、标题与说明文案重写，并重写 README（新功能，版本 1.22.0.0 → 1.23.0.0）。

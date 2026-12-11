@@ -34,8 +34,144 @@ namespace DesktopPet.Wpf
                 OnPomodoroChanged(controller.Pomodoro.GetSnapshot());
                 RefreshLiveStatus();
                 statusTimer.Start();
+                UpdateCurrentCard();
             };
             Unloaded += delegate { statusTimer.Stop(); };
+        }
+
+        // ===== 设置页导航：跳转到指定卡片 + 滚动时上报当前所在卡片 =====
+
+        /// <summary>当前滚动位置对应的卡片名，供外部导航条高亮。</summary>
+        public event Action<string> CurrentCardChanged;
+
+        private static readonly string[] CardOrder =
+        {
+            "CardAppearance", "CardRhythm", "CardPomodoro", "CardAi", "CardLife", "CardMc"
+        };
+
+        private string currentCardName = "";
+        private bool scrollingToCard;
+
+        private FrameworkElement GetCardElement(string name)
+        {
+            switch (name)
+            {
+                case "CardAppearance": return CardAppearance;
+                case "CardRhythm": return CardRhythm;
+                case "CardPomodoro": return CardPomodoro;
+                case "CardAi": return CardAi;
+                case "CardLife": return CardLife;
+                case "CardMc": return CardMc;
+                default: return null;
+            }
+        }
+
+        private UIElement GetFlashElement(string name)
+        {
+            switch (name)
+            {
+                case "CardAppearance": return CardAppearanceFlash;
+                case "CardRhythm": return CardRhythmFlash;
+                case "CardPomodoro": return CardPomodoroFlash;
+                case "CardAi": return CardAiFlash;
+                case "CardLife": return CardLifeFlash;
+                case "CardMc": return CardMcFlash;
+                default: return null;
+            }
+        }
+
+        /// <summary>滚动到指定卡片，顶部留出少量余量，并让卡片边框闪一下作为到位提示。</summary>
+        public void ScrollToCard(string cardName)
+        {
+            var target = GetCardElement(cardName);
+            if (target == null || PageScroll == null) return;
+
+            try
+            {
+                var transform = target.TransformToAncestor(PageScroll);
+                if (transform == null) return;
+                var pos = transform.Transform(new Point(0, 0));
+                double offset = Math.Max(0, PageScroll.VerticalOffset + pos.Y - 16);
+
+                scrollingToCard = true;
+                PageScroll.ScrollToVerticalOffset(offset);
+                FlashCard(cardName);
+                SetCurrentCard(cardName);
+            }
+            catch (InvalidOperationException)
+            {
+                // 卡片尚未完成布局时忽略本次跳转
+            }
+            finally
+            {
+                scrollingToCard = false;
+            }
+        }
+
+        private void FlashCard(string cardName)
+        {
+            var flash = GetFlashElement(cardName) as UIElement;
+            if (flash == null) return;
+
+            var anim = new System.Windows.Media.Animation.DoubleAnimation
+            {
+                From = 0.55,
+                To = 0.0,
+                Duration = new Duration(TimeSpan.FromMilliseconds(900)),
+                EasingFunction = new System.Windows.Media.Animation.CubicEase
+                {
+                    EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut
+                }
+            };
+            flash.BeginAnimation(UIElement.OpacityProperty, anim);
+        }
+
+        private void SetCurrentCard(string cardName)
+        {
+            if (string.Equals(currentCardName, cardName, StringComparison.Ordinal)) return;
+            currentCardName = cardName;
+            var handler = CurrentCardChanged;
+            if (handler != null) handler(cardName);
+        }
+
+        private void OnPageScrollChanged(object sender, ScrollChangedEventArgs e)
+        {
+            if (scrollingToCard) return;
+            UpdateCurrentCard();
+        }
+
+        private void UpdateCurrentCard()
+        {
+            if (PageScroll == null || !PageScroll.IsLoaded) return;
+
+            try
+            {
+                // 已滚到底部时直接判定为最后一张，否则末卡顶部永远够不到视口顶端
+                if (PageScroll.ScrollableHeight > 0 &&
+                    PageScroll.VerticalOffset >= PageScroll.ScrollableHeight - 2)
+                {
+                    SetCurrentCard(CardOrder[CardOrder.Length - 1]);
+                    return;
+                }
+
+                double probe = PageScroll.VerticalOffset + 96;
+                string found = CardOrder[0];
+                foreach (var name in CardOrder)
+                {
+                    var card = GetCardElement(name);
+                    if (card == null) continue;
+                    var transform = card.TransformToAncestor(PageScroll);
+                    if (transform == null) continue;
+                    double top = PageScroll.VerticalOffset + transform.Transform(new Point(0, 0)).Y;
+                    if (top <= probe) found = name;
+                    else break;
+                }
+                SetCurrentCard(found);
+            }
+            catch (InvalidOperationException)
+            {
+                // 布局未完成时跳过本次计算
+            }
         }
 
         private void OnControllerConfigChanged(DesktopPetConfig cfg)

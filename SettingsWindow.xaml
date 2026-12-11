@@ -10,6 +10,28 @@
         MinWidth="780"
         MinHeight="600"
         WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <!-- 导航项：默认透明描边，当前所在卡片用强调色描边 + 文字加粗 -->
+        <Style x:Key="NavItemStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource PetTextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Padding" Value="11,4" />
+            <Setter Property="Margin" Value="0,0,6,6" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        </Style>
+
+        <Style x:Key="NavItemActiveStyle" TargetType="Button" BasedOn="{StaticResource NavItemStyle}">
+            <Setter Property="Background" Value="{DynamicResource PetAccentSoftBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PetAccentBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PetOnAccentSoftBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+    </Window.Resources>
+
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -17,16 +39,20 @@
         </Grid.RowDefinitions>
 
         <Border Grid.Row="0"
-                Padding="20,10,20,6"
+                Padding="20,10,20,4"
                 BorderThickness="0,0,0,1"
                 BorderBrush="{DynamicResource PetGlassCardBorderBrush}">
             <Grid>
-                <TextBlock Text="音乐桌宠与番茄钟"
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Text="音乐桌宠与番茄钟"
                            FontSize="14"
                            FontWeight="SemiBold"
                            VerticalAlignment="Center"
                            Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right">
                     <ComboBox x:Name="AccentModeCombo"
                               Width="148"
                               Margin="0,0,8,0"
@@ -85,6 +111,22 @@
                             ToolTip="查看运行日志，遇到问题时复制发给开发者定位"
                             Click="OnOpenLogClick" />
                 </StackPanel>
+
+                <!-- 设置页导航：点击跳到对应卡片，滚动时自动高亮当前所在卡片 -->
+                <WrapPanel Grid.Row="1" Margin="0,8,0,2" Orientation="Horizontal">
+                    <Button x:Name="NavAppearance" Content="桌宠外观与投影" Style="{StaticResource NavItemStyle}"
+                            Tag="CardAppearance" Click="OnNavItemClick" />
+                    <Button x:Name="NavRhythm" Content="音乐律动与桌面行为" Style="{StaticResource NavItemStyle}"
+                            Tag="CardRhythm" Click="OnNavItemClick" />
+                    <Button x:Name="NavPomodoro" Content="专注番茄钟" Style="{StaticResource NavItemStyle}"
+                            Tag="CardPomodoro" Click="OnNavItemClick" />
+                    <Button x:Name="NavAi" Content="AI 陪听与人设" Style="{StaticResource NavItemStyle}"
+                            Tag="CardAi" Click="OnNavItemClick" />
+                    <Button x:Name="NavLife" Content="生活作息" Style="{StaticResource NavItemStyle}"
+                            Tag="CardLife" Click="OnNavItemClick" />
+                    <Button x:Name="NavMc" Content="MC 联动" Style="{StaticResource NavItemStyle}"
+                            Tag="CardMc" Click="OnNavItemClick" />
+                </WrapPanel>
             </Grid>
         </Border>
 

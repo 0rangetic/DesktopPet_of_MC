@@ -12,6 +12,7 @@ namespace DesktopPet.Wpf
     public partial class SettingsWindow : Window
     {
         private readonly DesktopPetController controller;
+        private readonly DesktopPetView settingsView;
         private bool syncingAccentCombo;
         private bool updatingAccentText;
         private Color customAccentColor = Color.FromRgb(0x00, 0x78, 0xD4);
@@ -22,11 +23,43 @@ namespace DesktopPet.Wpf
         {
             this.controller = controller;
             InitializeComponent();
-            RootHost.Children.Add(new DesktopPetView(controller));
+            settingsView = new DesktopPetView(controller);
+            RootHost.Children.Add(settingsView);
+            settingsView.CurrentCardChanged += OnCurrentCardChanged;
             UpdateThemeButtonText();
             SyncAccentCombo(controller.Config.UiAccentMode);
             ThemeManager.Current.ActualApplicationThemeChanged += (s, e) => UpdateThemeButtonText();
             controller.ConfigChanged += cfg => Dispatcher.BeginInvoke(new Action(() => SyncAccentCombo(cfg.UiAccentMode)));
+        }
+
+        // ===== 设置页导航 =====
+
+        private void OnNavItemClick(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            if (btn == null || settingsView == null) return;
+            var cardName = btn.Tag as string;
+            if (string.IsNullOrEmpty(cardName)) return;
+            settingsView.ScrollToCard(cardName);
+        }
+
+        private void OnCurrentCardChanged(string cardName)
+        {
+            Dispatcher.BeginInvoke(new Action(() => UpdateNavHighlight(cardName)));
+        }
+
+        private void UpdateNavHighlight(string cardName)
+        {
+            var active = FindName("NavItemActiveStyle") as Style;
+            var normal = FindName("NavItemStyle") as Style;
+            if (active == null || normal == null) return;
+
+            foreach (var btn in new[] { NavAppearance, NavRhythm, NavPomodoro, NavAi, NavLife, NavMc })
+            {
+                if (btn == null) continue;
+                bool isCurrent = string.Equals(btn.Tag as string, cardName, StringComparison.Ordinal);
+                btn.Style = isCurrent ? active : normal;
+            }
         }
 
         private void SyncAccentCombo(string mode)

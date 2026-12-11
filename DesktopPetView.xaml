@@ -62,7 +62,8 @@
         </Style>
     </UserControl.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                  ScrollChanged="OnPageScrollChanged">
         <StackPanel Margin="28,20,28,32">
 
             <!-- 标题卡 -->
@@ -111,9 +112,10 @@
             </Border>
 
             <!-- 卡片 1：桌宠外观与投影 -->
-            <Border Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
+            <Border x:Name="CardAppearance" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
                 <Grid>
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
+                                <Border x:Name="CardAppearanceFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource SystemControlHighlightAccentBrush}" />
                     <StackPanel Margin="20,18">
                         <TextBlock Text="桌宠外观与投影" Style="{StaticResource SectionTitleStyle}" />
                         <TextBlock Style="{StaticResource SectionHintStyle}"
@@ -242,9 +244,10 @@
             </Border>
 
             <!-- 卡片 2：音乐律动与桌面行为 -->
-            <Border Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
+            <Border x:Name="CardRhythm" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
                 <Grid>
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
+                                <Border x:Name="CardRhythmFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource SystemControlHighlightAccentBrush}" />
                     <StackPanel Margin="20,18">
                         <TextBlock Text="音乐律动与桌面行为" Style="{StaticResource SectionTitleStyle}" />
                         <TextBlock Style="{StaticResource SectionHintStyle}"
@@ -328,9 +331,10 @@
             </Border>
 
             <!-- 卡片 3：专注番茄钟 -->
-            <Border Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
+            <Border x:Name="CardPomodoro" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
                 <Grid>
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
+                                <Border x:Name="CardPomodoroFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource SystemControlHighlightAccentBrush}" />
                     <StackPanel Margin="20,18">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -452,9 +456,10 @@
             </Border>
 
             <!-- 卡片 4：AI 陪听与人设 -->
-            <Border Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
+            <Border x:Name="CardAi" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
                 <Grid>
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
+                                <Border x:Name="CardAiFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource SystemControlHighlightAccentBrush}" />
                     <StackPanel Margin="20,18">
                         <TextBlock Text="AI 陪听对话与人设" Style="{StaticResource SectionTitleStyle}" />
                         <TextBlock Style="{StaticResource SectionHintStyle}"
@@ -520,9 +525,10 @@
             </Border>
 
             <!-- 卡片 5：生活作息与随机事件 -->
-            <Border Style="{StaticResource GlassCardStyle}" Margin="0,16,0,0">
+            <Border x:Name="CardLife" Style="{StaticResource GlassCardStyle}" Margin="0,16,0,0">
                 <Grid>
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
+                                <Border x:Name="CardLifeFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource SystemControlHighlightAccentBrush}" />
                     <StackPanel Margin="20,18">
                         <TextBlock Text="生活作息与随机事件" Style="{StaticResource SectionTitleStyle}" />
                         <TextBlock Style="{StaticResource SectionHintStyle}"
@@ -587,9 +593,10 @@
             </Border>
 
             <!-- 卡片 6：MC 女仆联动 -->
-            <Border Style="{StaticResource GlassCardStyle}" Margin="0,16,0,0">
+            <Border x:Name="CardMc" Style="{StaticResource GlassCardStyle}" Margin="0,16,0,0">
                 <Grid>
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
+                                <Border x:Name="CardMcFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource SystemControlHighlightAccentBrush}" />
                     <StackPanel Margin="20,18">
                         <TextBlock Text="Minecraft 车万女仆双向联动" Style="{StaticResource SectionTitleStyle}" />
                         <TextBlock Style="{StaticResource SectionHintStyle}"
