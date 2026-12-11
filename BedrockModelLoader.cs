@@ -263,9 +263,12 @@ namespace DesktopPet.Wpf
                 model.TextureNames.Add(Path.GetFileName(texPath));
                 model.TexturePngBytes.Add(texBytes);
 
-                // 加载同目录同前缀的换皮变体贴图（如 winefox_blue.png）
+                // 加载同目录同前缀的换皮变体贴图（如 winefox_blue.png），排除其他独立模型及其变体，并校验 PNG 像素尺寸一致
                 try
                 {
+                    int mainPngW, mainPngH;
+                    TryReadPngSize(texBytes, out mainPngW, out mainPngH);
+                    string modelDir = Path.GetDirectoryName(path) ?? "";
                     string texDir = Path.GetDirectoryName(texPath);
                     string modelBaseName = Path.GetFileNameWithoutExtension(path);
                     if (!string.IsNullOrEmpty(texDir) && Directory.Exists(texDir) && !string.IsNullOrEmpty(modelBaseName))
@@ -275,12 +278,19 @@ namespace DesktopPet.Wpf
                         foreach (string variantPath in variants)
                         {
                             if (string.Equals(variantPath, texPath, StringComparison.OrdinalIgnoreCase)) continue;
+                            string varBase = Path.GetFileNameWithoutExtension(variantPath);
+                            if (IsSeparateBedrockModelVariant(modelDir, modelBaseName, varBase)) continue;
+
                             byte[] vBytes = File.ReadAllBytes(variantPath);
-                            if (vBytes != null && vBytes.Length >= 24)
+                            if (vBytes == null || vBytes.Length < 24) continue;
+                            if (mainPngW > 0 && mainPngH > 0)
                             {
-                                model.TextureNames.Add(Path.GetFileName(variantPath));
-                                model.TexturePngBytes.Add(vBytes);
+                                int vw, vh;
+                                if (!TryReadPngSize(vBytes, out vw, out vh) || vw != mainPngW || vh != mainPngH)
+                                    continue;
                             }
+                            model.TextureNames.Add(Path.GetFileName(variantPath));
+                            model.TexturePngBytes.Add(vBytes);
                         }
                     }
                 }
@@ -408,6 +418,7 @@ namespace DesktopPet.Wpf
                 }
 
                 ApplyDefaultAnimationVisibility(path, boneByName);
+                LoadPairedBedrockAnimations(path, model, boneByName);
 
                 return model.RootBones.Count > 0 ? model : null;
             }
@@ -571,29 +582,229 @@ namespace DesktopPet.Wpf
                 string baseName = Path.GetFileNameWithoutExtension(jsonPath);
                 if (string.IsNullOrEmpty(baseName)) return null;
 
+                string[] fileCandidates = { baseName + ".animation.json", baseName + ".main.animation.json" };
                 string modelsEntityMarker = Path.DirectorySeparatorChar + "models" + Path.DirectorySeparatorChar + "entity" + Path.DirectorySeparatorChar;
                 int idx = jsonPath.IndexOf(modelsEntityMarker, StringComparison.OrdinalIgnoreCase);
                 if (idx >= 0)
                 {
                     string nsRoot = jsonPath.Substring(0, idx);
-                    string p1 = Path.Combine(nsRoot, "animation", baseName + ".animation.json");
-                    if (File.Exists(p1)) return p1;
-                    string p2 = Path.Combine(nsRoot, "animations", baseName + ".animation.json");
-                    if (File.Exists(p2)) return p2;
+                    foreach (string fn in fileCandidates)
+                    {
+                        string p1 = Path.Combine(nsRoot, "animation", fn);
+                        if (File.Exists(p1)) return p1;
+                        string p2 = Path.Combine(nsRoot, "animations", fn);
+                        if (File.Exists(p2)) return p2;
+                    }
                 }
 
                 var cur = new DirectoryInfo(dir);
                 for (int i = 0; i < 4 && cur != null; i++)
                 {
-                    string p1 = Path.Combine(cur.FullName, "animation", baseName + ".animation.json");
-                    if (File.Exists(p1)) return p1;
-                    string p2 = Path.Combine(cur.FullName, "animations", baseName + ".animation.json");
-                    if (File.Exists(p2)) return p2;
+                    foreach (string fn in fileCandidates)
+                    {
+                        string p1 = Path.Combine(cur.FullName, "animation", fn);
+                        if (File.Exists(p1)) return p1;
+                        string p2 = Path.Combine(cur.FullName, "animations", fn);
+                        if (File.Exists(p2)) return p2;
+                    }
                     cur = cur.Parent;
                 }
             }
             catch { }
             return null;
+        }
+
+        private static bool TryReadPngSize(byte[] bytes, out int w, out int h)
+        {
+            w = 0; h = 0;
+            if (bytes == null || bytes.Length < 24) return false;
+            if (bytes[0] != 0x89 || bytes[1] != 0x50 || bytes[2] != 0x4E || bytes[3] != 0x47) return false;
+            w = (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19];
+            h = (bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23];
+            return w > 0 && h > 0;
+        }
+
+        private static bool IsSeparateBedrockModelVariant(string modelDir, string modelBaseName, string varBase)
+        {
+            if (string.IsNullOrEmpty(modelDir) || string.IsNullOrEmpty(varBase)) return false;
+            if (File.Exists(Path.Combine(modelDir, varBase + ".json"))) return true;
+
+            int lastUnderscore = varBase.LastIndexOf('_');
+            if (lastUnderscore > 0 && lastUnderscore < varBase.Length - 1)
+            {
+                bool allDigits = true;
+                for (int i = lastUnderscore + 1; i < varBase.Length; i++)
+                {
+                    if (!char.IsDigit(varBase[i])) { allDigits = false; break; }
+                }
+                if (allDigits)
+                {
+                    string stem = varBase.Substring(0, lastUnderscore);
+                    if (!string.Equals(stem, modelBaseName, StringComparison.OrdinalIgnoreCase) &&
+                        File.Exists(Path.Combine(modelDir, stem + ".json")))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static void LoadPairedBedrockAnimations(string jsonPath, BedrockModelData model, Dictionary<string, BedrockBone> boneByName)
+        {
+            if (model == null) return;
+            string animPath = ResolvePairedAnimationPath(jsonPath);
+            if (string.IsNullOrEmpty(animPath) || !File.Exists(animPath)) return;
+
+            try
+            {
+                string animJson = File.ReadAllText(animPath, Encoding.UTF8);
+                if (string.IsNullOrWhiteSpace(animJson)) return;
+                var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                var root = serializer.Deserialize<Dictionary<string, object>>(animJson);
+                if (root == null) return;
+                var animations = GetDict(root, "animations");
+                if (animations == null) return;
+
+                foreach (var kv in animations)
+                {
+                    string animName = kv.Key;
+                    if (string.IsNullOrWhiteSpace(animName)) continue;
+                    var animDict = kv.Value as Dictionary<string, object>;
+                    if (animDict == null) continue;
+
+                    string loopMode = "once";
+                    object loopObj;
+                    if (animDict.TryGetValue("loop", out loopObj) && loopObj != null)
+                    {
+                        if (loopObj is bool lb) loopMode = lb ? "loop" : "once";
+                        else loopMode = Convert.ToString(loopObj, CultureInfo.InvariantCulture) ?? "once";
+                    }
+
+                    var anim = new BedrockAnimation
+                    {
+                        Name = animName,
+                        Loop = loopMode,
+                        Length = Math.Max(0f, GetFloat(animDict, "animation_length", 0f))
+                    };
+
+                    var bones = GetDict(animDict, "bones");
+                    if (bones != null)
+                    {
+                        float maxTime = 0f;
+                        foreach (var bkv in bones)
+                        {
+                            string bName = bkv.Key;
+                            var bDict = bkv.Value as Dictionary<string, object>;
+                            if (string.IsNullOrWhiteSpace(bName) || bDict == null) continue;
+
+                            BedrockBone bone = null;
+                            if (boneByName != null) boneByName.TryGetValue(bName, out bone);
+
+                            var track = new BedrockBoneTrack
+                            {
+                                BoneUuid = bone != null ? bone.Uuid : bName,
+                                BoneName = bName
+                            };
+
+                            object rotObj, posObj, scaleObj;
+                            if (bDict.TryGetValue("rotation", out rotObj))
+                                ParseBedrockChannel(rotObj, track.Rotation, 0f, ref maxTime);
+                            if (bDict.TryGetValue("position", out posObj))
+                                ParseBedrockChannel(posObj, track.Position, 0f, ref maxTime);
+                            if (bDict.TryGetValue("scale", out scaleObj))
+                                ParseBedrockChannel(scaleObj, track.Scale, 1f, ref maxTime);
+
+                            if (track.Rotation.Count > 0 || track.Position.Count > 0 || track.Scale.Count > 0)
+                            {
+                                Comparison<BedrockKeyframe> byTime = (a, b) => a.Time.CompareTo(b.Time);
+                                track.Rotation.Sort(byTime);
+                                track.Position.Sort(byTime);
+                                track.Scale.Sort(byTime);
+                                anim.TracksByUuid[track.BoneUuid] = track;
+                                anim.TracksByName[track.BoneName] = track;
+                            }
+                        }
+                        if (anim.Length <= 1e-4f && maxTime > 0f) anim.Length = maxTime;
+                    }
+
+                    model.Animations[anim.Name] = anim;
+                }
+            }
+            catch { }
+        }
+
+        private static void ParseBedrockChannel(object channelObj, List<BedrockKeyframe> target, float defaultVal, ref float maxTime)
+        {
+            if (channelObj == null) return;
+
+            if (channelObj is Dictionary<string, object> timeDict)
+            {
+                foreach (var tkv in timeDict)
+                {
+                    float t;
+                    if (!float.TryParse(tkv.Key, NumberStyles.Float, CultureInfo.InvariantCulture, out t)) continue;
+                    t = Math.Max(0f, t);
+                    if (t > maxTime) maxTime = t;
+
+                    object vecObj = tkv.Value;
+                    if (vecObj is Dictionary<string, object> keyObj)
+                    {
+                        if (keyObj.TryGetValue("post", out var postObj)) vecObj = postObj;
+                        else if (keyObj.TryGetValue("vector", out var vObj)) vecObj = vObj;
+                    }
+                    AddBedrockKeyframeFromValue(t, vecObj, target, defaultVal);
+                }
+                return;
+            }
+
+            AddBedrockKeyframeFromValue(0f, channelObj, target, defaultVal);
+        }
+
+        private static void AddBedrockKeyframeFromValue(float time, object valObj, List<BedrockKeyframe> target, float defaultVal)
+        {
+            if (valObj == null) return;
+
+            string xExpr = null, yExpr = null, zExpr = null;
+            if (valObj is IList list && list.Count >= 3)
+            {
+                xExpr = ExprToString(list[0], defaultVal);
+                yExpr = ExprToString(list[1], defaultVal);
+                zExpr = ExprToString(list[2], defaultVal);
+            }
+            else if (valObj is string || valObj is int || valObj is long || valObj is float || valObj is double || valObj is decimal)
+            {
+                string s = ExprToString(valObj, defaultVal);
+                xExpr = s; yExpr = s; zExpr = s;
+            }
+            else
+            {
+                return;
+            }
+
+            var kf = new BedrockKeyframe
+            {
+                Time = time,
+                XExpr = xExpr,
+                YExpr = yExpr,
+                ZExpr = zExpr
+            };
+            float cx, cy, cz;
+            if (TryParseFloat(xExpr, out cx) && TryParseFloat(yExpr, out cy) && TryParseFloat(zExpr, out cz))
+            {
+                kf.HasConst = true;
+                kf.X = cx;
+                kf.Y = cy;
+                kf.Z = cz;
+            }
+            target.Add(kf);
+        }
+
+        private static string ExprToString(object v, float defaultVal)
+        {
+            if (v == null) return defaultVal.ToString(CultureInfo.InvariantCulture);
+            if (v is string s) return s;
+            return Convert.ToString(v, CultureInfo.InvariantCulture) ?? defaultVal.ToString(CultureInfo.InvariantCulture);
         }
 
         private static void ApplyDefaultAnimationVisibility(string jsonPath, Dictionary<string, BedrockBone> boneByName)

@@ -109,9 +109,12 @@ namespace DesktopPet.Wpf
         private Point orbitLastScreen;
         private bool hiddenByFullscreen;
         private bool hiddenByUser;
+        private bool hiddenByMerge;
         private bool isMergingTransition;
         private int pendingTierNotice;
         private bool pendingFocusCelebrate;
+        private static readonly HashSet<DesktopPetWindow> VisibleWindows = new HashSet<DesktopPetWindow>();
+        private DateTime lastTickUtc = DateTime.MinValue;
         private DispatcherTimer entranceTimer;
         private DispatcherTimer walkMergeTimer;
         private DispatcherTimer wheelSaveTimer;
@@ -123,9 +126,11 @@ namespace DesktopPet.Wpf
         public event Action ToggleClickThroughRequested;
         public event Action ToggleSceneRequested;
         public event Action<string> LightingModeChanged;
+        public event Action<string> MultiPetSyncModeChanged;
         public event Action<string> VisitPetRequested;
         public event Action<string> SplitGuestRequested;
         public event Action HidePetRequested;
+        public event Action RemovePetRequested;
         public event Action SpawnCompanionRequested;
         public event Action<string> AiChatSubmitted;
         public event Action AiCommentSongRequested;
@@ -158,7 +163,7 @@ namespace DesktopPet.Wpf
             // 开机自启时不抢焦点：用户刚开机往往正要打开浏览器，焦点被桌宠抢走是卸载级别的体验
             if (Program.AutoStartMode) ShowActivated = false;
 
-            animTimer = new DispatcherTimer(DispatcherPriority.Render)
+            animTimer = new DispatcherTimer(DispatcherPriority.Background)
             {
                 Interval = TimeSpan.FromMilliseconds(33)
             };
@@ -180,6 +185,7 @@ namespace DesktopPet.Wpf
             {
                 isDragging = false;
                 isOrbiting = false;
+                RefreshAllFrameIntervals();
             };
 
             Loaded += OnLoaded;
@@ -190,6 +196,9 @@ namespace DesktopPet.Wpf
         {
             ApplyWindowStyles();
             ApplyConfig(config, true);
+            if (IsVisible) VisibleWindows.Add(this);
+            RefreshAllFrameIntervals();
+            lastTickUtc = DateTime.MinValue;
             animTimer.Start();
             SyncPresenceTimer();
             ScheduleFirstGreeting();
@@ -213,7 +222,7 @@ namespace DesktopPet.Wpf
             if (hiddenByFullscreen)
             {
                 hiddenByFullscreen = false;
-                if (!hiddenByUser) Visibility = Visibility.Visible;
+                if (!hiddenByUser && !hiddenByMerge) Visibility = Visibility.Visible;
             }
         }
 
@@ -221,6 +230,8 @@ namespace DesktopPet.Wpf
 
         private void OnClosed(object sender, EventArgs e)
         {
+            VisibleWindows.Remove(this);
+            RefreshAllFrameIntervals();
             animTimer?.Stop();
             bubbleTimer?.Stop();
             presenceTimer?.Stop();
@@ -231,18 +242,43 @@ namespace DesktopPet.Wpf
             wheelSaveTimer?.Stop();
             try { activeQuickMenu?.Close(); } catch { }
             activeQuickMenu = null;
+            if (CustomPetImage != null) CustomPetImage.Source = null;
+            mcRenderer.Release();
         }
 
         private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
-            // 看不见就不渲染：隐藏（托盘/热键/全屏）时停掉动画定时器，避免后台白烧 CPU；恢复可见时立即接上
+            // 看不见就不渲染：隐藏（托盘/热键/全屏）时停掉动画定时器并释放位图缓冲；恢复可见时立即重建并接上
             if (IsVisible)
             {
+                VisibleWindows.Add(this);
+                RefreshAllFrameIntervals();
+                lastTickUtc = DateTime.MinValue;
+                mcRenderer.EnsureBitmap();
+                if (mcRenderer.HasSkin && CustomPetImage != null)
+                    CustomPetImage.Source = mcRenderer.Bitmap;
                 if (!animTimer.IsEnabled) animTimer.Start();
             }
             else
             {
+                VisibleWindows.Remove(this);
+                RefreshAllFrameIntervals();
                 animTimer.Stop();
+                if (CustomPetImage != null) CustomPetImage.Source = null;
+                mcRenderer.ReleaseBitmap();
+            }
+        }
+
+        private static void RefreshAllFrameIntervals()
+        {
+            int count = VisibleWindows.Count;
+            int baseMs = count <= 1 ? 33 : (count == 2 ? 45 : (count == 3 ? 60 : 75));
+            foreach (var w in VisibleWindows)
+            {
+                if (w == null || w.animTimer == null) continue;
+                int ms = (w.isDragging || w.isOrbiting) ? 33 : baseMs;
+                var target = TimeSpan.FromMilliseconds(ms);
+                if (w.animTimer.Interval != target) w.animTimer.Interval = target;
             }
         }
 
@@ -257,9 +293,19 @@ namespace DesktopPet.Wpf
                 hiddenByFullscreen = false;
                 Hide();
             }
-            else
+            else if (!hiddenByMerge)
             {
                 Show();
+            }
+        }
+
+        internal void SetMergedHidden(bool merged)
+        {
+            hiddenByMerge = merged;
+            if (merged)
+            {
+                hiddenByFullscreen = false;
+                if (IsVisible) Hide();
             }
         }
 
@@ -299,7 +345,12 @@ namespace DesktopPet.Wpf
             ApplyWindowStyles();
             if (mcRenderer.SetResolution(config.RenderResolution))
             {
-                CustomPetImage.Source = mcRenderer.Bitmap;
+                CustomPetImage.Source = IsVisible ? mcRenderer.Bitmap : null;
+            }
+            if (!IsVisible)
+            {
+                CustomPetImage.Source = null;
+                mcRenderer.ReleaseBitmap();
             }
             mcRenderer.SceneEnabled = config.McSceneEnabled;
             mcRenderer.LightingMode = string.IsNullOrWhiteSpace(config.McLightingMode) ? "auto" : config.McLightingMode;
@@ -688,7 +739,11 @@ namespace DesktopPet.Wpf
 
         private void OnAnimationTick(object sender, EventArgs e)
         {
-            const double dt = 0.033;
+            DateTime nowUtc = DateTime.UtcNow;
+            double dt = lastTickUtc == DateTime.MinValue
+                ? 0.033
+                : Math.Max(0.016, Math.Min(0.08, (nowUtc - lastTickUtc).TotalSeconds));
+            lastTickUtc = nowUtc;
             animPhase += dt;
 
             if (hiddenByFullscreen) return;
@@ -791,8 +846,8 @@ namespace DesktopPet.Wpf
 
         private void CheckFullscreenHide()
         {
-            // 用户主动隐藏（热键）优先：全屏状态变化不得把它重新弹出来
-            if (hiddenByUser) return;
+            // 用户主动隐藏或合体做客隐藏优先：全屏状态变化不得把它重新弹出来
+            if (hiddenByUser || hiddenByMerge) return;
 
             if (!config.HideOnFullscreen)
             {
@@ -861,6 +916,7 @@ namespace DesktopPet.Wpf
             dragStartScreen = GetCursorDipPoint();
             dragLastScreen = dragStartScreen;
             RootCanvas.CaptureMouse();
+            RefreshAllFrameIntervals();
         }
 
         private void OnPetMouseMove(object sender, MouseEventArgs e)
@@ -925,6 +981,7 @@ namespace DesktopPet.Wpf
             if (!isDragging) return;
             isDragging = false;
             RootCanvas.ReleaseMouseCapture();
+            RefreshAllFrameIntervals();
 
             if (movedDuringDrag)
             {
@@ -1040,6 +1097,7 @@ namespace DesktopPet.Wpf
             orbitStartScreen = GetCursorDipPoint();
             orbitLastScreen = orbitStartScreen;
             RootCanvas.CaptureMouse();
+            RefreshAllFrameIntervals();
             e.Handled = true;
         }
 
@@ -1047,6 +1105,7 @@ namespace DesktopPet.Wpf
         {
             if (!isOrbiting) return;
             isOrbiting = false;
+            RefreshAllFrameIntervals();
             if (RootCanvas.IsMouseCaptured) RootCanvas.ReleaseMouseCapture();
             if (movedDuringOrbit)
             {
@@ -1141,9 +1200,24 @@ namespace DesktopPet.Wpf
             }
             else
             {
-                var poses = new[]
+                var mergedGuests = GetMergedGuests != null ? GetMergedGuests() : null;
+                bool hasGuests = mergedGuests != null && mergedGuests.Count > 0;
+
+                var poses = new List<Tuple<string, McPetPose?>>
                 {
-                    Tuple.Create("自动（随音乐主歌/副歌编排）", (McPetPose?)null),
+                    Tuple.Create("自动（随音乐主歌/副歌编排）", (McPetPose?)null)
+                };
+                if (hasGuests)
+                {
+                    poses.Add(Tuple.Create("🤝 多人：击掌互动", (McPetPose?)McPetPose.HighFive));
+                    poses.Add(Tuple.Create("💬 多人：面对面聊天", (McPetPose?)McPetPose.Chatting));
+                    poses.Add(Tuple.Create("🎤 多人：C 位主唱与伴舞", (McPetPose?)McPetPose.StageSolo));
+                    poses.Add(Tuple.Create("🪑 多人：围坐聊天", (McPetPose?)McPetPose.CircleSit));
+                    poses.Add(Tuple.Create("🫶 多人：围圈牵手", (McPetPose?)McPetPose.CircleHold));
+                    poses.Add(Tuple.Create("😴 多人：一起打盹", (McPetPose?)McPetPose.CircleNap));
+                }
+                poses.AddRange(new[]
+                {
                     Tuple.Create("🪑 坐下晃腿", (McPetPose?)McPetPose.SitSwing),
                     Tuple.Create("🎉 欢呼跳跃", (McPetPose?)McPetPose.JumpCheer),
                     Tuple.Create("💃 原地转圈舞", (McPetPose?)McPetPose.SpinDance),
@@ -1157,7 +1231,7 @@ namespace DesktopPet.Wpf
                     Tuple.Create("👋 挥手打招呼", (McPetPose?)McPetPose.Wave),
                     Tuple.Create("🤔 托腮思考", (McPetPose?)McPetPose.Think),
                     Tuple.Create("😴 贴地打瞌睡", (McPetPose?)McPetPose.Sleep)
-                };
+                });
                 foreach (var p in poses)
                 {
                     McPetPose? capturedPose = p.Item2;
@@ -1168,6 +1242,24 @@ namespace DesktopPet.Wpf
                         Label = p.Item1,
                         IsSelected = selected,
                         OnClick = () => { lockedMcPose = capturedPose; }
+                    });
+                }
+
+                if (hasGuests)
+                {
+                    string syncMode = config != null ? (config.MultiPetSyncMode ?? "synced") : "synced";
+                    bool isStaggered = string.Equals(syncMode, "staggered", StringComparison.OrdinalIgnoreCase);
+                    list.Add(new PetQuickMenuWindow.QuickActionOption
+                    {
+                        Label = "⚡ 节奏：全员齐舞",
+                        IsSelected = !isStaggered,
+                        OnClick = () => MultiPetSyncModeChanged?.Invoke("synced")
+                    });
+                    list.Add(new PetQuickMenuWindow.QuickActionOption
+                    {
+                        Label = "🌊 节奏：错拍波浪舞",
+                        IsSelected = isStaggered,
+                        OnClick = () => MultiPetSyncModeChanged?.Invoke("staggered")
                     });
                 }
             }
@@ -1278,6 +1370,14 @@ namespace DesktopPet.Wpf
                 Label = "👻 开启鼠标穿透（设置页可关）",
                 OnClick = () => ToggleClickThroughRequested?.Invoke()
             });
+            if (config != null && config.Pets != null && config.Pets.Count > 1)
+            {
+                list.Add(new PetQuickMenuWindow.QuickActionOption
+                {
+                    Label = "🗑 移除这只桌宠",
+                    OnClick = () => RemovePetRequested?.Invoke()
+                });
+            }
             return list;
         }
 

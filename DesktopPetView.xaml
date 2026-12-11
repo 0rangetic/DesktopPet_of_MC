@@ -125,6 +125,7 @@
                             <TextBlock Text="当前编辑桌宠：" VerticalAlignment="Center" Margin="0,0,8,6" />
                             <ComboBox x:Name="ActivePetCombo" Width="160" Margin="0,0,8,6" SelectionChanged="OnActivePetChanged" />
                             <Button Content="＋ 召唤新桌宠" Padding="10,5" Margin="0,0,8,6" Click="OnSpawnNewPetClicked" />
+                            <Button x:Name="ToggleActivePetVisibleButton" Content="👁 隐藏当前" Padding="10,5" Margin="0,0,8,6" Click="OnToggleActivePetVisibleClicked" />
                             <Button x:Name="RemoveActivePetButton" Content="✕ 送走当前" Padding="10,5" Margin="0,0,12,6" Click="OnRemoveActivePetClicked" />
                             <TextBlock Text="动作：" VerticalAlignment="Center" Margin="0,0,6,6" />
                             <ComboBox x:Name="PetPoseOverrideCombo" Width="140" Margin="0,0,0,6" SelectionChanged="OnPetPoseOverrideChanged">
@@ -300,9 +301,11 @@
                             <ComboBox x:Name="RenderResolutionCombo" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
                                       Width="220" HorizontalAlignment="Left" VerticalAlignment="Center"
                                       SelectionChanged="OnRenderResolutionChanged">
-                                <ComboBoxItem Content="1024×1024（标准）" Tag="1024" />
+                                <ComboBoxItem Content="512×512（极省内存）" Tag="512" />
+                                <ComboBoxItem Content="768×768（推荐 · 均衡高清）" Tag="768" />
+                                <ComboBoxItem Content="1024×1024（标准高清）" Tag="1024" />
                                 <ComboBoxItem Content="1536×1536（超清）" Tag="1536" />
-                                <ComboBoxItem Content="2048×2048（极清 2K）" Tag="2048" />
+                                <ComboBoxItem Content="2048×2048（极清 2K · 高内存）" Tag="2048" />
                             </ComboBox>
                         </Grid>
 

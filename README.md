@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>把 Minecraft 角色、建筑与女仆搬上 Windows 桌面 —— 跟着音乐律动，陪你专注工作，还能与游戏存档双向互动。</strong><br />
-  <sub>当前正式版本：<code>v1.30.0.1</code> · 纯 C# / WPF 单体程序 + 自研 3D 软件光栅器，零游戏引擎依赖</sub>
+  <sub>当前正式版本：<code>v1.30.0.4</code> · 纯 C# / WPF 单体程序 + 自研 3D 软件光栅器，零游戏引擎依赖</sub>
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
 
 ## 30 秒快速上手
 
-1. 前往 [Releases](https://github.com/0rangetic/DesktopPet_of_MC/releases/latest) 下载 `DeskCraft_v1.29.0.0.zip` 并**完整解压**。
+1. 前往 [Releases](https://github.com/0rangetic/DesktopPet_of_MC/releases/latest) 下载 `DeskCraft_v1.30.0.4.zip` 并**完整解压**。
 2. 双击 `DeskCraft/DeskCraft.exe` 启动，右键桌宠或系统托盘图标打开设置。
 3. 在「桌宠外观与投影」中输入**正版 Minecraft 玩家 ID** 点击「拉取正版皮肤」（自动缓存本地，后续离线可用），或直接导入 `.png` / `.bbmodel` / `.json` 模型，再导入同级 `预设场景包/` 中的 `.litematic` 即可开始陪伴。
 
@@ -105,7 +105,7 @@ Release 压缩包同级附带精选 `预设场景包/`（含樱花木阳台、�
 ## 下载与运行
 
 ### 从 Release 下载运行（推荐）
-1. 前往仓库 [Releases](../../releases) 页面下载最新压缩包（如 `DeskCraft_v1.29.0.0.zip`）。
+1. 前往仓库 [Releases](../../releases) 页面下载最新压缩包（如 `DeskCraft_v1.30.0.4.zip`）。
 2. **完整解压到独立文件夹**（请勿在压缩包内直接双击运行）。
 3. 双击解压目录 `DeskCraft/` 中的 `DeskCraft.exe` 启动；右键系统托盘图标或桌宠可打开设置、切换显示/隐藏、查看运行日志或退出。
 4. 在设置页输入正版玩家 ID 拉取皮肤（或导入本地 `.png` / `.bbmodel` / `.json` 模型），并选择同级 `预设场景包/` 中的 `.litematic` 投影即可进入场景；如需联动 MC 1.20.1 车万女仆，将同级的 `desktoppet-bridge-1.0.0.jar` 放入游戏 `mods/` 文件夹即可。

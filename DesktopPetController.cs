@@ -792,12 +792,29 @@ namespace DesktopPet.Wpf
             return candidate;
         }
 
+        public void HideSinglePet(string petId)
+        {
+            if (config.Pets == null || config.Pets.Count <= 1)
+            {
+                SetPetEnabled(false, true);
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(petId)) return;
+            var pet = config.Pets.Find(p => string.Equals(p.Id, petId, StringComparison.OrdinalIgnoreCase));
+            if (pet == null) return;
+            if (pet.Visible) TogglePetVisible(pet.Id);
+        }
+
         public void TogglePetVisible(string petId)
         {
             if (config.Pets == null || string.IsNullOrWhiteSpace(petId)) return;
             var pet = config.Pets.Find(p => string.Equals(p.Id, petId, StringComparison.OrdinalIgnoreCase));
             if (pet == null) return;
             pet.Visible = !pet.Visible;
+            if (pet.Visible && !config.Enabled)
+            {
+                config.Enabled = true;
+            }
             if (!pet.Visible)
             {
                 SplitAllGuestsOfHost(pet.Id);
@@ -895,7 +912,7 @@ namespace DesktopPet.Wpf
 
                 if (mergedGuests.ContainsKey(pet.Id))
                 {
-                    if (win != null && win.IsVisible) win.Hide();
+                    if (win != null) win.SetMergedHidden(true);
                     continue;
                 }
 
@@ -929,11 +946,18 @@ namespace DesktopPet.Wpf
                             updated.McLightingMode = string.IsNullOrWhiteSpace(mode) ? "auto" : mode.Trim().ToLowerInvariant();
                             ApplyConfig(updated, false);
                         };
+                        win.MultiPetSyncModeChanged += mode =>
+                        {
+                            var updated = config.Clone();
+                            updated.MultiPetSyncMode = string.Equals(mode, "staggered", StringComparison.OrdinalIgnoreCase) ? "staggered" : "synced";
+                            ApplyConfig(updated, true);
+                        };
                         win.VisitPetRequested += targetId => StartMergeSequence(capturedId, targetId);
                         win.SplitGuestRequested += guestId => SplitGuest(guestId);
                         win.GetVisitTargets = () => GetVisitTargetsFor(capturedId);
                         win.GetMergedGuests = () => GetMergedGuestsFor(capturedId);
-                        win.HidePetRequested += () => RemovePet(capturedId);
+                        win.HidePetRequested += () => HideSinglePet(capturedId);
+                        win.RemovePetRequested += () => RemovePet(capturedId);
                         win.SpawnCompanionRequested += SpawnNewPet;
                         win.AiChatSubmitted += text => SendAiChatAsync(text, capturedId);
                         win.AiCommentSongRequested += () => CommentCurrentSongAsync(capturedId);
@@ -1265,10 +1289,15 @@ namespace DesktopPet.Wpf
                 if (!petWindows.TryGetValue(hostId, out curHost) || curHost == null || !curHost.IsVisible ||
                     mergedGuests.ContainsKey(hostId) || GetHostGuestCount(hostId) >= GetHostGuestCapacity(hostId))
                 {
-                    if (petWindows.TryGetValue(guestId, out curGuest) && curGuest != null) curGuest.Show();
+                    if (petWindows.TryGetValue(guestId, out curGuest) && curGuest != null)
+                    {
+                        curGuest.SetMergedHidden(false);
+                        curGuest.Show();
+                    }
                     return;
                 }
 
+                guestWin.SetMergedHidden(true);
                 mergedGuests[guestId] = hostId;
                 // 仅在合并瞬间帮宿主自动展开场景，之后右键「收起/展开场景」可自由切换
                 if (config.Pets != null)
@@ -1322,6 +1351,7 @@ namespace DesktopPet.Wpf
                     guestWin.Left = hostWin.Left + Math.Max(140.0, hostWin.ActualWidth * 0.72);
                     guestWin.Top = hostWin.Top;
                 }
+                guestWin.SetMergedHidden(false);
                 guestWin.Show();
                 guestWin.PlayEntranceAnimation("下次再来玩~");
             }

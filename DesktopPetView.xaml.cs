@@ -264,7 +264,8 @@ namespace DesktopPet.Wpf
                     {
                         foreach (var p in cfg.Pets)
                         {
-                            var pItem = new ComboBoxItem { Content = p.Name, Tag = p.Id };
+                            string displayName = p.Visible ? p.Name : (p.Name + "（已隐藏）");
+                            var pItem = new ComboBoxItem { Content = displayName, Tag = p.Id };
                             ActivePetCombo.Items.Add(pItem);
                             if (activePet != null && string.Equals(p.Id, activePet.Id, StringComparison.OrdinalIgnoreCase))
                             {
@@ -272,6 +273,13 @@ namespace DesktopPet.Wpf
                             }
                         }
                     }
+                }
+                if (ToggleActivePetVisibleButton != null)
+                {
+                    bool isSingle = cfg.Pets == null || cfg.Pets.Count <= 1;
+                    bool isShowing = isSingle ? (cfg.Enabled && (activePet == null || activePet.Visible)) : (activePet != null && activePet.Visible);
+                    ToggleActivePetVisibleButton.IsEnabled = activePet != null;
+                    ToggleActivePetVisibleButton.Content = isShowing ? "👁 隐藏当前" : "👁 显示当前";
                 }
                 if (RemoveActivePetButton != null)
                 {
@@ -1727,6 +1735,22 @@ namespace DesktopPet.Wpf
             {
                 selectedPetId = cfg.Pets[cfg.Pets.Count - 1].Id;
                 SyncFromConfig(cfg);
+            }
+        }
+
+        private void OnToggleActivePetVisibleClicked(object sender, RoutedEventArgs e)
+        {
+            if (controller == null) return;
+            var cfg = controller.Config;
+            var activePet = GetSelectedPet(cfg);
+            if (activePet == null) return;
+            if (cfg.Pets == null || cfg.Pets.Count <= 1)
+            {
+                controller.SetPetEnabled(!cfg.Enabled, true);
+            }
+            else
+            {
+                controller.TogglePetVisible(activePet.Id);
             }
         }
 

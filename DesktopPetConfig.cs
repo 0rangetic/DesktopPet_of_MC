@@ -91,7 +91,7 @@ namespace DesktopPet
         public string SkinPath { get; set; } = "";
         public int BedrockTextureIndex { get; set; }
         public double SizePx { get; set; } = 190;
-        public int RenderResolution { get; set; } = 2048;
+        public int RenderResolution { get; set; } = 768;
         public double Opacity { get; set; } = 0.98;
         public double Left { get; set; } = double.NaN;
         public double Top { get; set; } = double.NaN;
@@ -165,8 +165,9 @@ namespace DesktopPet
             BedrockTextureIndex = Math.Max(0, BedrockTextureIndex);
             if (double.IsNaN(SizePx) || double.IsInfinity(SizePx)) SizePx = 190;
             SizePx = Math.Max(110, Math.Min(1000, SizePx));
-            if (RenderResolution != 1024 && RenderResolution != 1536 && RenderResolution != 2048)
-                RenderResolution = 2048;
+            if (RenderResolution != 512 && RenderResolution != 768 &&
+                RenderResolution != 1024 && RenderResolution != 1536 && RenderResolution != 2048)
+                RenderResolution = 768;
             if (double.IsNaN(Opacity) || double.IsInfinity(Opacity)) Opacity = 0.98;
             Opacity = Math.Max(0.25, Math.Min(1.0, Opacity));
             if (double.IsNaN(AudioSensitivity) || double.IsInfinity(AudioSensitivity)) AudioSensitivity = 1.25;

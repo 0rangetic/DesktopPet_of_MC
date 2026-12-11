@@ -227,7 +227,8 @@ namespace DesktopPet.Wpf
             float t = Math.Max(0f, time);
             if (anim.Length > 1e-4f)
             {
-                if (string.Equals(anim.Loop, "loop", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(anim.Loop, "loop", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(anim.Loop, "true", StringComparison.OrdinalIgnoreCase))
                     t = t % anim.Length;
                 else
                     t = Math.Min(t, anim.Length);

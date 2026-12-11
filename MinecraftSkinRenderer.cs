@@ -219,7 +219,17 @@ namespace DesktopPet.Wpf
 
         // 方块材质库与 Litematica 投影
         private string loadedBlockDir;
-        private readonly Dictionary<string, Tex2D> blockTexCache = new Dictionary<string, Tex2D>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, Tex2D> sharedBlockTexCache = new Dictionary<string, Tex2D>(StringComparer.OrdinalIgnoreCase);
+        private static string sharedBlockTexDir;
+        private static byte[] sharedSsBgra;
+        private static float[] sharedSsZBuf;
+        private static int sharedSsDim;
+        private static int sharedDirtyMinY = 0;
+        private static int sharedDirtyMaxY = -1;
+        private int frameMinY;
+        private int frameMaxY = -1;
+        private int prevOutMinY;
+        private int prevOutMaxY = -1;
         private readonly MinecraftBlockModelLoader jsonModelLoader = new MinecraftBlockModelLoader();
         private Tex2D[] fireFrames;
         private Tex2D[] soulFireFrames;
@@ -555,24 +565,73 @@ namespace DesktopPet.Wpf
 
         public MinecraftSkinRenderer()
         {
-            SetResolution(2048);
+            outW = 0;
+            outH = 0;
+            ssW = 0;
+            ssH = 0;
+        }
+
+        private void EnsureScratchBuffers(int dim)
+        {
+            if (dim <= 0) dim = 768;
+            if (sharedSsBgra == null || sharedSsZBuf == null || sharedSsDim != dim)
+            {
+                sharedSsBgra = new byte[dim * dim * 4];
+                sharedSsZBuf = new float[dim * dim];
+                sharedSsDim = dim;
+                sharedDirtyMinY = 0;
+                sharedDirtyMaxY = -1;
+            }
+            ssBgra = sharedSsBgra;
+            ssZBuf = sharedSsZBuf;
         }
 
         public bool SetResolution(int resolution)
         {
-            if (resolution != 1024 && resolution != 1536 && resolution != 2048)
-                resolution = 2048;
+            if (resolution != 512 && resolution != 768 && resolution != 1024 && resolution != 1536 && resolution != 2048)
+                resolution = 768;
             if (outW == resolution && bitmap != null)
+            {
+                EnsureScratchBuffers(resolution);
                 return false;
+            }
 
             outW = resolution;
             outH = resolution;
             ssW = resolution;
             ssH = resolution;
-            ssBgra = new byte[ssW * ssH * 4];
-            ssZBuf = new float[ssW * ssH];
+            EnsureScratchBuffers(resolution);
             bitmap = new WriteableBitmap(outW, outH, 96, 96, PixelFormats.Bgra32, null);
+            prevOutMinY = 0;
+            prevOutMaxY = -1;
             return true;
+        }
+
+        public WriteableBitmap EnsureBitmap()
+        {
+            if (bitmap == null)
+            {
+                SetResolution(outW > 0 ? outW : 768);
+            }
+            return bitmap;
+        }
+
+        public void ReleaseBitmap()
+        {
+            bitmap = null;
+            prevOutMinY = 0;
+            prevOutMaxY = -1;
+        }
+
+        public void Release()
+        {
+            bitmap = null;
+            prevOutMinY = 0;
+            prevOutMaxY = -1;
+            cachedScene = null;
+            extraSkinCache.Clear();
+            fireFrames = null;
+            soulFireFrames = null;
         }
 
         public void SetMultiPetConfig(string syncMode, List<MultiPetSlotConfig> slots, List<DesktopPetPreset> presets)
@@ -707,7 +766,11 @@ namespace DesktopPet.Wpf
             if (string.Equals(normalized, loadedBlockDir, StringComparison.OrdinalIgnoreCase)) return;
             loadedBlockDir = normalized;
             jsonModelLoader.SetAssetRootFromBlockTextureDir(loadedBlockDir);
-            blockTexCache.Clear();
+            if (!string.Equals(sharedBlockTexDir, loadedBlockDir, StringComparison.OrdinalIgnoreCase))
+            {
+                sharedBlockTexCache.Clear();
+                sharedBlockTexDir = loadedBlockDir;
+            }
             fireFrames = null;
             soulFireFrames = null;
             cachedScene = null;
@@ -717,7 +780,7 @@ namespace DesktopPet.Wpf
         {
             string cacheKey = name + "|" + tintGrass + "|" + (overlayName ?? "");
             Tex2D cached;
-            if (blockTexCache.TryGetValue(cacheKey, out cached)) return cached;
+            if (sharedBlockTexCache.TryGetValue(cacheKey, out cached)) return cached;
 
             Tex2D tex = null;
             if (!string.IsNullOrEmpty(loadedBlockDir) && Directory.Exists(loadedBlockDir))
@@ -741,7 +804,7 @@ namespace DesktopPet.Wpf
             }
 
             if (tex == null) tex = MakeSolidTex(fallbackR, fallbackG, fallbackB);
-            blockTexCache[cacheKey] = tex;
+            sharedBlockTexCache[cacheKey] = tex;
             return tex;
         }
 
@@ -749,7 +812,7 @@ namespace DesktopPet.Wpf
         {
             string cacheKey = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0}|tint:{1:0.##},{2:0.##},{3:0.##}", name, tr, tg, tb);
             Tex2D cached;
-            if (blockTexCache.TryGetValue(cacheKey, out cached)) return cached;
+            if (sharedBlockTexCache.TryGetValue(cacheKey, out cached)) return cached;
 
             Tex2D tex = null;
             if (!string.IsNullOrEmpty(loadedBlockDir) && Directory.Exists(loadedBlockDir))
@@ -760,7 +823,7 @@ namespace DesktopPet.Wpf
             }
 
             if (tex == null) tex = MakeSolidTex(fallbackR, fallbackG, fallbackB);
-            blockTexCache[cacheKey] = tex;
+            sharedBlockTexCache[cacheKey] = tex;
             return tex;
         }
 
@@ -845,9 +908,23 @@ namespace DesktopPet.Wpf
             float blend = mainPoseState.Initialized ? (1f - (float)Math.Exp(-11.5 * dt)) : 1f;
             curCamYaw += (tgtCamYaw - curCamYaw) * blend;
 
-            // 清空 2x SSAA 缓冲
-            Array.Clear(ssBgra, 0, ssBgra.Length);
-            for (int i = 0; i < ssZBuf.Length; i++) ssZBuf[i] = -1e9f;
+            if (bitmap == null) EnsureBitmap();
+            EnsureScratchBuffers(outW);
+
+            // 仅清零上一帧实际绘制过的脏行（invZ ZBuffer 以 0f 代表最远背景，可直接 Array.Clear）
+            if (sharedDirtyMaxY >= sharedDirtyMinY)
+            {
+                int clearStart = Math.Max(0, sharedDirtyMinY);
+                int clearEnd = Math.Min(ssH - 1, sharedDirtyMaxY);
+                if (clearEnd >= clearStart)
+                {
+                    int rowCount = clearEnd - clearStart + 1;
+                    Array.Clear(ssBgra, clearStart * ssW * 4, rowCount * ssW * 4);
+                    Array.Clear(ssZBuf, clearStart * ssW, rowCount * ssW);
+                }
+            }
+            frameMinY = ssH;
+            frameMaxY = -1;
 
             bool isLitematic = SceneEnabled && string.Equals(ScenePreset, "litematic", StringComparison.OrdinalIgnoreCase) && loadedLitematic != null;
             if (isLitematic && (cachedScene == null || !ReferenceEquals(cachedScene.Model, loadedLitematic) || !string.Equals(cachedScene.BlockDir, loadedBlockDir ?? "", StringComparison.OrdinalIgnoreCase)))
@@ -1040,8 +1117,30 @@ namespace DesktopPet.Wpf
 
             curLightR = curLightG = curLightB = 1f;
 
-            // 3. 直接输出原生高分辨率帧缓冲
-            bitmap.WritePixels(new Int32Rect(0, 0, outW, outH), ssBgra, outW * 4, 0);
+            // 3. 仅提交本帧与上一帧的并集脏行到 WriteableBitmap
+            sharedDirtyMinY = frameMinY;
+            sharedDirtyMaxY = frameMaxY;
+
+            bool hasCur = frameMaxY >= frameMinY;
+            bool hasPrev = prevOutMaxY >= prevOutMinY;
+            if (hasCur || hasPrev)
+            {
+                int copyMinY = hasCur && hasPrev
+                    ? Math.Min(frameMinY, prevOutMinY)
+                    : (hasCur ? frameMinY : prevOutMinY);
+                int copyMaxY = hasCur && hasPrev
+                    ? Math.Max(frameMaxY, prevOutMaxY)
+                    : (hasCur ? frameMaxY : prevOutMaxY);
+                copyMinY = Math.Max(0, copyMinY);
+                copyMaxY = Math.Min(outH - 1, copyMaxY);
+                if (copyMaxY >= copyMinY)
+                {
+                    int rows = copyMaxY - copyMinY + 1;
+                    bitmap.WritePixels(new Int32Rect(0, copyMinY, outW, rows), ssBgra, outW * 4, copyMinY * outW * 4);
+                }
+            }
+            prevOutMinY = frameMinY;
+            prevOutMaxY = frameMaxY;
         }
 
         private void DrawCharacterParts(float headPitch, float headYaw, float headRoll,
@@ -2488,11 +2587,11 @@ namespace DesktopPet.Wpf
             if (id == "water")
             {
                 Tex2D raw;
-                if (!blockTexCache.TryGetValue("water_tinted", out raw))
+                if (!sharedBlockTexCache.TryGetValue("water_tinted", out raw))
                 {
                     var wTex = GetBlockTex("water_still", 62, 118, 225);
                     raw = CloneWithTintAndAlpha(wTex, 0.28f, 0.54f, 0.98f, 175);
-                    blockTexCache["water_tinted"] = raw;
+                    sharedBlockTexCache["water_tinted"] = raw;
                 }
                 top = bottom = side = raw;
                 return;
@@ -2950,6 +3049,8 @@ namespace DesktopPet.Wpf
             int minY = Math.Max(0, (int)Math.Floor(Math.Min(p0.Y, Math.Min(p1.Y, p2.Y))));
             int maxY = Math.Min(ssH - 1, (int)Math.Ceiling(Math.Max(p0.Y, Math.Max(p1.Y, p2.Y))));
             if (minX > maxX || minY > maxY) return;
+            if (minY < frameMinY) frameMinY = minY;
+            if (maxY > frameMaxY) frameMaxY = maxY;
 
             float denom = (p1.Y - p2.Y) * (p0.X - p2.X) + (p2.X - p1.X) * (p0.Y - p2.Y);
             if (Math.Abs(denom) < 1e-6f) return;
@@ -2975,12 +3076,9 @@ namespace DesktopPet.Wpf
                     float w2 = 1f - w0 - w1;
                     if (w2 < -1e-3f) continue;
 
-                    float z = w0 * p0.Z + w1 * p1.Z + w2 * p2.Z;
                     int idx = rowOffset + x;
-                    if (z <= ssZBuf[idx]) continue;
-
                     float invZ = w0 * p0.InvZ + w1 * p1.InvZ + w2 * p2.InvZ;
-                    if (invZ <= 1e-9f) continue;
+                    if (invZ <= 1e-9f || invZ <= ssZBuf[idx]) continue;
                     float u = (w0 * p0u + w1 * p1u + w2 * p2u) / invZ;
                     float v = (w0 * p0v + w1 * p1v + w2 * p2v) / invZ;
 
@@ -2996,7 +3094,7 @@ namespace DesktopPet.Wpf
                     int dIdx = idx * 4;
                     if (srcA >= 245 || ssBgra[dIdx + 3] == 0)
                     {
-                        ssZBuf[idx] = z;
+                        ssZBuf[idx] = invZ;
                         ssBgra[dIdx] = ClampByte(tBgra[sIdx] * shade * curLightB);
                         ssBgra[dIdx + 1] = ClampByte(tBgra[sIdx + 1] * shade * curLightG);
                         ssBgra[dIdx + 2] = ClampByte(tBgra[sIdx + 2] * shade * curLightR);
