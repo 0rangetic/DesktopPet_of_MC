@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>把 Minecraft 角色、建筑与女仆搬上 Windows 桌面 —— 跟着音乐律动，陪你专注工作，还能与游戏存档双向互动。</strong><br />
-  <sub>当前正式版本：<code>v1.29.0.0</code> · 纯 C# / WPF 单体程序 + 自研 3D 软件光栅器，零游戏引擎依赖</sub>
+  <sub>当前正式版本：<code>v1.30.0.1</code> · 纯 C# / WPF 单体程序 + 自研 3D 软件光栅器，零游戏引擎依赖</sub>
 </p>
 
 <p align="center">
@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="screenshots/hero-sakura-balcony.jpg" alt="多人樱花露台实机效果" width="760" />
+  <img src="screenshots/hero-sakura-balcony.jpg" alt="多人舞台同框实机效果" width="620" />
 </p>
 
 ---
@@ -84,7 +84,19 @@
 
 | 白昼自然光 | 夜晚双光源 |
 | :---: | :---: |
-| <img src="screenshots/cabin-day.jpg" alt="白昼木屋实机截图" width="380" /> | <img src="screenshots/cabin-night.jpg" alt="夜晚木屋实机截图" width="380" /> |
+| <img src="screenshots/cabin-day.jpg" alt="白昼樱花木阳台实机截图" width="380" /> | <img src="screenshots/cabin-night.jpg" alt="夜晚樱花木阳台实机截图" width="380" /> |
+
+<p align="center">
+  <img src="screenshots/quick-menu-mc-online.jpg" alt="右键毛玻璃浮层与 MC 在线联动实机截图" width="420" /><br />
+  <sub>右键毛玻璃快捷浮层（MC 在线实时联动状态）</sub>
+</p>
+
+> **截图中的皮肤与模型出处声明**（本仓库及 Release 均**不包含**以下任何角色模型与皮肤文件）：
+> - [才羽桃井(支持ETF) - LittleSkin](https://littleskin.cn/skinlib/show/614333)
+> - [碧蓝档案-才羽绿 - LittleSkin](https://littleskin.cn/skinlib/show/255931)
+> - [风又音理 - LittleSkin](https://littleskin.cn/skinlib/show/486788)
+> - [狩叶・朗姆柯妮 - LittleSkin](https://littleskin.cn/skinlib/show/838605)
+> - Mod《车万女仆（Touhou Little Maid）》内置模型：大正女仆酒狐
 
 Release 压缩包同级附带精选 `预设场景包/`（含樱花木阳台、村庄、舞台等 `.litematic` 投影与说明），解压后直接导入即可体验，也可从自己的存档导出建筑。
 
