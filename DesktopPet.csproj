@@ -11,10 +11,10 @@
     <StartupObject>DesktopPet.Wpf.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.29.0.0</Version>
-    <AssemblyVersion>1.29.0.0</AssemblyVersion>
-    <FileVersion>1.29.0.0</FileVersion>
-    <ProductVersion>1.29.0.0</ProductVersion>
+    <Version>1.30.0.4</Version>
+    <AssemblyVersion>1.30.0.4</AssemblyVersion>
+    <FileVersion>1.30.0.4</FileVersion>
+    <ProductVersion>1.30.0.4</ProductVersion>
     <Product>DeskCraft</Product>
     <Description>DeskCraft · MC 3D 桌宠与微缩生态箱（支持皮肤/.bbmodel/Litematic 投影、音乐律动、番茄钟、AI 陪听与车万女仆联动）。</Description>
     <Copyright>Copyright © 2026</Copyright>

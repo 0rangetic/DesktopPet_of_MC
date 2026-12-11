@@ -232,10 +232,27 @@ namespace DesktopPet.Wpf
             return offlineList;
         }
 
+        private static string ResolvePantryPath()
+        {
+            string primary = Path.Combine(DesktopPetStore.ConfigFolder, PantryFileName);
+            string legacy = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "DesktopPet",
+                PantryFileName);
+            bool hasPrimary = File.Exists(primary);
+            bool hasLegacy = !string.Equals(primary, legacy, StringComparison.OrdinalIgnoreCase) && File.Exists(legacy);
+            if (hasPrimary && hasLegacy)
+            {
+                return File.GetLastWriteTimeUtc(legacy) > File.GetLastWriteTimeUtc(primary) ? legacy : primary;
+            }
+            if (hasLegacy && !hasPrimary) return legacy;
+            return primary;
+        }
+
         public List<McSnackItem> GetPantrySnacks()
         {
             var result = new List<McSnackItem>();
-            string path = Path.Combine(DesktopPetStore.ConfigFolder, PantryFileName);
+            string path = ResolvePantryPath();
             if (!File.Exists(path)) return result;
 
             try
@@ -684,7 +701,7 @@ namespace DesktopPet.Wpf
 
         private McSnackItem ConsumeOneSnack(string itemId)
         {
-            string path = Path.Combine(DesktopPetStore.ConfigFolder, PantryFileName);
+            string path = ResolvePantryPath();
             if (!File.Exists(path)) return null;
 
             lock (syncLock)
@@ -824,7 +841,10 @@ namespace DesktopPet.Wpf
                 if (string.IsNullOrWhiteSpace(customName))
                     customName = ParseJsonTextName(GetNbtString(root, "YsmModelName", ""));
 
-                double maxHp = 20.0 + favLevelBonusHp(ComputeFavorabilityLevel(fav));
+                double fallbackMaxHp = 20.0 + favLevelBonusHp(ComputeFavorabilityLevel(fav));
+                double maxHp = ReadNbtMaxHealth(root, fallbackMaxHp);
+                double roundedHealth = Math.Round(health, 1);
+                double roundedMaxHp = Math.Round(Math.Max(maxHp, roundedHealth), 1);
 
                 return new McMaidSnapshot
                 {
@@ -837,8 +857,8 @@ namespace DesktopPet.Wpf
                     Favorability = fav,
                     FavorabilityLevel = ComputeFavorabilityLevel(fav),
                     Hunger = hunger,
-                    Health = Math.Round(health, 1),
-                    MaxHealth = maxHp,
+                    Health = roundedHealth,
+                    MaxHealth = roundedMaxHp,
                     Experience = exp,
                     Task = task,
                     Sitting = sitting,
@@ -859,6 +879,56 @@ namespace DesktopPet.Wpf
             if (lv == 2) return 40.0;
             if (lv >= 3) return 60.0;
             return 0.0;
+        }
+
+        private static double ReadNbtMaxHealth(Dictionary<string, object> root, double fallback)
+        {
+            if (root == null) return fallback;
+            object attrsObj;
+            if (!root.TryGetValue("Attributes", out attrsObj)) return fallback;
+            var attrs = attrsObj as List<object>;
+            if (attrs == null) return fallback;
+
+            foreach (var item in attrs)
+            {
+                var attr = item as Dictionary<string, object>;
+                if (attr == null) continue;
+                string name = GetNbtString(attr, "Name", "");
+                if (!string.Equals(name, "minecraft:generic.max_health", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(name, "generic.max_health", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                double baseVal = GetNbtDouble(attr, "Base", fallback);
+                double addSum = 0.0;
+                double mulBaseSum = 0.0;
+                double mulTotal = 1.0;
+
+                object modsObj;
+                if (attr.TryGetValue("Modifiers", out modsObj))
+                {
+                    var mods = modsObj as List<object>;
+                    if (mods != null)
+                    {
+                        foreach (var modItem in mods)
+                        {
+                            var mod = modItem as Dictionary<string, object>;
+                            if (mod == null) continue;
+                            int op = GetNbtInt(mod, "Operation", 0);
+                            double amount = GetNbtDouble(mod, "Amount", 0.0);
+                            if (op == 0) addSum += amount;
+                            else if (op == 1) mulBaseSum += amount;
+                            else if (op == 2) mulTotal *= (1.0 + amount);
+                        }
+                    }
+                }
+
+                double total = (baseVal + addSum) * (1.0 + mulBaseSum) * mulTotal;
+                return total > 0.0 ? total : fallback;
+            }
+
+            return fallback;
         }
 
         private static string ParseJsonTextName(string raw)
@@ -906,6 +976,12 @@ namespace DesktopPet.Wpf
                 {
                     byte elemTag = buf[off++];
                     int len = ReadNbtIntRaw(buf, off); off += 4;
+                    if (elemTag == 10)
+                    {
+                        var list = new List<object>(Math.Max(0, len));
+                        for (int i = 0; i < len; i++) list.Add(ReadNbtPayload(elemTag, buf, ref off));
+                        return list;
+                    }
                     for (int i = 0; i < len; i++) ReadNbtPayload(elemTag, buf, ref off);
                     return null;
                 }
@@ -1480,21 +1556,45 @@ namespace DesktopPet.Wpf
         private static readonly Dictionary<string, System.Windows.Media.Imaging.BitmapImage> itemIconCache =
             new Dictionary<string, System.Windows.Media.Imaging.BitmapImage>(StringComparer.OrdinalIgnoreCase);
 
-        public static System.Windows.Media.Imaging.BitmapImage TryLoadMcItemIcon(string itemId, string savePath)
+        public static System.Windows.Media.Imaging.BitmapImage TryGetCachedMcItemIcon(string itemId, out bool isCached)
         {
-            if (string.IsNullOrWhiteSpace(itemId)) return null;
-            string cleanName = StripNamespace(itemId);
-            if (string.IsNullOrEmpty(cleanName)) return null;
-            if (string.Equals(cleanName, "enchanted_golden_apple", StringComparison.OrdinalIgnoreCase))
-                cleanName = "golden_apple";
-
+            if (string.IsNullOrWhiteSpace(itemId))
+            {
+                isCached = true;
+                return null;
+            }
             lock (itemIconCache)
             {
                 System.Windows.Media.Imaging.BitmapImage cached;
-                if (itemIconCache.TryGetValue(itemId, out cached)) return cached;
+                if (itemIconCache.TryGetValue(itemId, out cached))
+                {
+                    isCached = true;
+                    return cached;
+                }
             }
+            isCached = false;
+            return null;
+        }
 
-            System.Windows.Media.Imaging.BitmapImage loaded = null;
+        public static void PreloadMcItemIcons(IEnumerable<string> itemIds, string savePath)
+        {
+            if (itemIds == null) return;
+
+            var missing = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            lock (itemIconCache)
+            {
+                foreach (string id in itemIds)
+                {
+                    if (string.IsNullOrWhiteSpace(id) || !seen.Add(id)) continue;
+                    if (!itemIconCache.ContainsKey(id)) missing.Add(id);
+                }
+            }
+            if (missing.Count == 0) return;
+
+            var loadedMap = new Dictionary<string, System.Windows.Media.Imaging.BitmapImage>(StringComparer.OrdinalIgnoreCase);
+            foreach (string id in missing) loadedMap[id] = null;
+
             try
             {
                 if (!string.IsNullOrWhiteSpace(savePath))
@@ -1511,13 +1611,20 @@ namespace DesktopPet.Wpf
                         }
                         if (!string.IsNullOrEmpty(jarPath) && File.Exists(jarPath))
                         {
-                            string entryPath = "assets/minecraft/textures/item/" + cleanName + ".png";
                             using (var fs = File.OpenRead(jarPath))
                             using (var zip = new System.IO.Compression.ZipArchive(fs, System.IO.Compression.ZipArchiveMode.Read))
                             {
-                                var entry = zip.GetEntry(entryPath);
-                                if (entry != null)
+                                foreach (string id in missing)
                                 {
+                                    string cleanName = StripNamespace(id);
+                                    if (string.IsNullOrEmpty(cleanName)) continue;
+                                    if (string.Equals(cleanName, "enchanted_golden_apple", StringComparison.OrdinalIgnoreCase))
+                                        cleanName = "golden_apple";
+
+                                    string entryPath = "assets/minecraft/textures/item/" + cleanName + ".png";
+                                    var entry = zip.GetEntry(entryPath);
+                                    if (entry == null) continue;
+
                                     using (var es = entry.Open())
                                     using (var ms = new MemoryStream(DesktopPetAiService.ReadBytesBounded(es, 2 * 1024 * 1024)))
                                     {
@@ -1527,7 +1634,7 @@ namespace DesktopPet.Wpf
                                         bmp.StreamSource = ms;
                                         bmp.EndInit();
                                         bmp.Freeze();
-                                        loaded = bmp;
+                                        loadedMap[id] = bmp;
                                     }
                                 }
                             }
@@ -1539,9 +1646,22 @@ namespace DesktopPet.Wpf
 
             lock (itemIconCache)
             {
-                itemIconCache[itemId] = loaded;
+                foreach (var kv in loadedMap)
+                {
+                    itemIconCache[kv.Key] = kv.Value;
+                }
             }
-            return loaded;
+        }
+
+        public static System.Windows.Media.Imaging.BitmapImage TryLoadMcItemIcon(string itemId, string savePath)
+        {
+            if (string.IsNullOrWhiteSpace(itemId)) return null;
+            bool isCached;
+            var cached = TryGetCachedMcItemIcon(itemId, out isCached);
+            if (isCached) return cached;
+
+            PreloadMcItemIcons(new[] { itemId }, savePath);
+            return TryGetCachedMcItemIcon(itemId, out isCached);
         }
 
         public static string GetFallbackFoodEmoji(string itemId)

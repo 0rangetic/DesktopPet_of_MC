@@ -29,6 +29,7 @@ namespace DesktopPet.Wpf
         private readonly Func<List<QuickActionOption>> getMoreOptions;
         private readonly Func<string> getFocusLabel;
         private bool suppressDeactivateClose;
+        private int snackListGeneration;
 
         internal Action ChatRequested;
         internal Action ToggleSceneRequested;
@@ -223,15 +224,39 @@ namespace DesktopPet.Wpf
                 : new SolidColorBrush(Color.FromRgb(245, 158, 11));
             HungerValueText.Text = snap.Hunger + "/20";
 
-            double maxHp = snap.MaxHealth > 0 ? snap.MaxHealth : 20.0;
+            double maxHp = Math.Max(snap.MaxHealth > 0 ? snap.MaxHealth : 20.0, snap.Health);
             double hpRatio = Math.Max(0.0, Math.Min(1.0, snap.Health / maxHp));
             HpBarFillCol.Width = new GridLength(hpRatio, GridUnitType.Star);
             HpBarRestCol.Width = new GridLength(Math.Max(0.0, 1.0 - hpRatio), GridUnitType.Star);
             HpValueText.Text = string.Format(CultureInfo.InvariantCulture, "{0:0.#}/{1:0.#}", snap.Health, maxHp);
         }
 
+        private static UIElement CreateSnackIconImage(string itemId, System.Windows.Media.Imaging.BitmapImage bmp)
+        {
+            var img = new Image
+            {
+                Source = bmp,
+                Width = 22,
+                Height = 22,
+                Stretch = Stretch.Uniform
+            };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
+            if ((itemId ?? "").IndexOf("enchanted_", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                img.Effect = new System.Windows.Media.Effects.DropShadowEffect
+                {
+                    Color = Color.FromRgb(192, 132, 252),
+                    BlurRadius = 8,
+                    ShadowDepth = 0,
+                    Opacity = 0.9
+                };
+            }
+            return img;
+        }
+
         private void RebuildSnackList()
         {
+            int gen = ++snackListGeneration;
             SnackListHost.Children.Clear();
             var snacks = getSnacks != null ? getSnacks() : new List<McSnackItem>();
             int total = snacks.Sum(s => s.Count);
@@ -245,6 +270,7 @@ namespace DesktopPet.Wpf
             EmptySnackHint.Visibility = Visibility.Collapsed;
 
             bool isDark = IsDarkTheme();
+            var pendingIcons = new List<Tuple<string, Border>>();
             foreach (var snack in snacks)
             {
                 string capturedId = snack.ItemId;
@@ -260,7 +286,7 @@ namespace DesktopPet.Wpf
 
                 var dock = new DockPanel();
 
-                // 左侧食物图标（优先 MC 真实像素贴图，回退 Emoji）
+                // 左侧食物图标（优先命中缓存的 MC 贴图，未命中先用 Emoji 占位并异步批量预加载）
                 var iconBox = new Border
                 {
                     Width = 28,
@@ -270,28 +296,11 @@ namespace DesktopPet.Wpf
                     Margin = new Thickness(0, 0, 8, 0),
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                var bmp = McMaidSyncService.TryLoadMcItemIcon(snack.ItemId, mcSavePath);
+                bool isCached;
+                var bmp = McMaidSyncService.TryGetCachedMcItemIcon(snack.ItemId, out isCached);
                 if (bmp != null)
                 {
-                    var img = new Image
-                    {
-                        Source = bmp,
-                        Width = 22,
-                        Height = 22,
-                        Stretch = Stretch.Uniform
-                    };
-                    RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
-                    if ((snack.ItemId ?? "").IndexOf("enchanted_", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        img.Effect = new System.Windows.Media.Effects.DropShadowEffect
-                        {
-                            Color = Color.FromRgb(192, 132, 252),
-                            BlurRadius = 8,
-                            ShadowDepth = 0,
-                            Opacity = 0.9
-                        };
-                    }
-                    iconBox.Child = img;
+                    iconBox.Child = CreateSnackIconImage(snack.ItemId, bmp);
                 }
                 else
                 {
@@ -302,6 +311,10 @@ namespace DesktopPet.Wpf
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
                     };
+                    if (!isCached && !string.IsNullOrWhiteSpace(mcSavePath))
+                    {
+                        pendingIcons.Add(Tuple.Create(snack.ItemId, iconBox));
+                    }
                 }
                 DockPanel.SetDock(iconBox, Dock.Left);
                 dock.Children.Add(iconBox);
@@ -363,6 +376,29 @@ namespace DesktopPet.Wpf
 
                 row.Child = dock;
                 SnackListHost.Children.Add(row);
+            }
+
+            if (pendingIcons.Count > 0)
+            {
+                string capturedSavePath = mcSavePath;
+                var missingIds = pendingIcons.Select(p => p.Item1).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                Task.Run(() => McMaidSyncService.PreloadMcItemIcons(missingIds, capturedSavePath))
+                    .ContinueWith(_ =>
+                    {
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            if (gen != snackListGeneration || !IsLoaded) return;
+                            foreach (var pair in pendingIcons)
+                            {
+                                bool cachedFlag;
+                                var loadedBmp = McMaidSyncService.TryGetCachedMcItemIcon(pair.Item1, out cachedFlag);
+                                if (loadedBmp != null)
+                                {
+                                    pair.Item2.Child = CreateSnackIconImage(pair.Item1, loadedBmp);
+                                }
+                            }
+                        }));
+                    });
             }
         }
 
