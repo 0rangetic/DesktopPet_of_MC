@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "desktoppet_bridge:block/snack_box_top",
+    "side": "desktoppet_bridge:block/snack_box_side",
+    "bottom": "desktoppet_bridge:block/snack_box_bottom"
+  }
+}

@@ -1,0 +1,224 @@
+package com.desktoppet.bridge;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * 仅监听 127.0.0.1:28945 的本地 HTTP 桥接服务。
+ */
+public class BridgeHttpServer {
+    public static final int PORT = 28945;
+    private static final Gson GSON = new GsonBuilder().create();
+
+    private final MinecraftServer mcServer;
+    private HttpServer httpServer;
+
+    public BridgeHttpServer(MinecraftServer mcServer) {
+        this.mcServer = mcServer;
+    }
+
+    public void start() {
+        try {
+            InetSocketAddress addr = new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT);
+            httpServer = HttpServer.create(addr, 8);
+            httpServer.setExecutor(Executors.newFixedThreadPool(2));
+            httpServer.createContext("/status", this::handleStatus);
+            httpServer.createContext("/maids", this::handleMaids);
+            httpServer.createContext("/maid/favorability", this::handleFavorability);
+            httpServer.createContext("/maid/feed", this::handleFeed);
+            httpServer.start();
+            DesktopPetBridgeMod.LOGGER.info("DesktopPet Bridge HTTP listening on 127.0.0.1:{}", PORT);
+        } catch (IOException e) {
+            DesktopPetBridgeMod.LOGGER.error("Failed to start BridgeHttpServer on port {}", PORT, e);
+        }
+    }
+
+    public void stop() {
+        if (httpServer != null) {
+            httpServer.stop(0);
+            httpServer = null;
+            DesktopPetBridgeMod.LOGGER.info("DesktopPet Bridge HTTP stopped.");
+        }
+    }
+
+    private void handleStatus(HttpExchange ex) throws IOException {
+        if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, Map.of("error", "Method not allowed"));
+            return;
+        }
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("online", true);
+        resp.put("world", mcServer.getWorldData().getLevelName());
+        resp.put("version", "1.0.0");
+        sendJson(ex, 200, resp);
+    }
+
+    private void handleMaids(HttpExchange ex) throws IOException {
+        if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, Map.of("error", "Method not allowed"));
+            return;
+        }
+        try {
+            CompletableFuture<List<Map<String, Object>>> fut = new CompletableFuture<>();
+            mcServer.execute(() -> {
+                try {
+                    List<Map<String, Object>> list = new ArrayList<>();
+                    for (ServerLevel level : mcServer.getAllLevels()) {
+                        for (Entity entity : level.getAllEntities()) {
+                            if (MaidReflectionHelper.isMaid(entity)) {
+                                Map<String, Object> info = MaidReflectionHelper.readMaidInfo(entity);
+                                info.put("dimension", level.dimension().location().toString());
+                                list.add(info);
+                            }
+                        }
+                    }
+                    fut.complete(list);
+                } catch (Throwable t) {
+                    fut.completeExceptionally(t);
+                }
+            });
+            List<Map<String, Object>> maids = fut.get(3, TimeUnit.SECONDS);
+            Map<String, Object> resp = new LinkedHashMap<>();
+            resp.put("online", true);
+            resp.put("world", mcServer.getWorldData().getLevelName());
+            resp.put("maids", maids);
+            sendJson(ex, 200, resp);
+        } catch (Exception e) {
+            sendJson(ex, 500, Map.of("error", e.getMessage() == null ? "internal error" : e.getMessage()));
+        }
+    }
+
+    private void handleFavorability(HttpExchange ex) throws IOException {
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, Map.of("error", "Method not allowed"));
+            return;
+        }
+        JsonObject body = readJsonBody(ex);
+        if (body == null || !body.has("uuid")) {
+            sendJson(ex, 400, Map.of("error", "Missing uuid"));
+            return;
+        }
+        String uuidStr = body.get("uuid").getAsString();
+        int delta = body.has("delta") ? body.get("delta").getAsInt() : 0;
+
+        try {
+            CompletableFuture<Map<String, Object>> fut = new CompletableFuture<>();
+            mcServer.execute(() -> {
+                try {
+                    Entity target = findMaidByUuid(uuidStr);
+                    if (target == null) {
+                        fut.complete(null);
+                        return;
+                    }
+                    MaidReflectionHelper.addFavorability(target, delta);
+                    fut.complete(MaidReflectionHelper.readMaidInfo(target));
+                } catch (Throwable t) {
+                    fut.completeExceptionally(t);
+                }
+            });
+            Map<String, Object> info = fut.get(3, TimeUnit.SECONDS);
+            if (info == null) {
+                sendJson(ex, 404, Map.of("error", "Maid not loaded or not found"));
+            } else {
+                sendJson(ex, 200, Map.of("ok", true, "maid", info));
+            }
+        } catch (Exception e) {
+            sendJson(ex, 500, Map.of("error", e.getMessage() == null ? "internal error" : e.getMessage()));
+        }
+    }
+
+    private void handleFeed(HttpExchange ex) throws IOException {
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, Map.of("error", "Method not allowed"));
+            return;
+        }
+        JsonObject body = readJsonBody(ex);
+        if (body == null || !body.has("uuid")) {
+            sendJson(ex, 400, Map.of("error", "Missing uuid"));
+            return;
+        }
+        String uuidStr = body.get("uuid").getAsString();
+        int nutrition = body.has("nutrition") ? body.get("nutrition").getAsInt() : 4;
+        float saturation = body.has("saturation") ? body.get("saturation").getAsFloat() : 0.4f;
+        int favDelta = body.has("favorabilityDelta") ? body.get("favorabilityDelta").getAsInt() : 2;
+
+        try {
+            CompletableFuture<Map<String, Object>> fut = new CompletableFuture<>();
+            mcServer.execute(() -> {
+                try {
+                    Entity target = findMaidByUuid(uuidStr);
+                    if (target == null) {
+                        fut.complete(null);
+                        return;
+                    }
+                    fut.complete(MaidReflectionHelper.feedMaid(target, nutrition, saturation, favDelta));
+                } catch (Throwable t) {
+                    fut.completeExceptionally(t);
+                }
+            });
+            Map<String, Object> info = fut.get(3, TimeUnit.SECONDS);
+            if (info == null) {
+                sendJson(ex, 404, Map.of("error", "Maid not loaded or not found"));
+            } else {
+                sendJson(ex, 200, Map.of("ok", true, "maid", info));
+            }
+        } catch (Exception e) {
+            sendJson(ex, 500, Map.of("error", e.getMessage() == null ? "internal error" : e.getMessage()));
+        }
+    }
+
+    private Entity findMaidByUuid(String uuidStr) {
+        UUID uuid;
+        try {
+            uuid = UUID.fromString(uuidStr);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        for (ServerLevel level : mcServer.getAllLevels()) {
+            Entity e = level.getEntity(uuid);
+            if (MaidReflectionHelper.isMaid(e)) {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    private static JsonObject readJsonBody(HttpExchange ex) {
+        try (InputStreamReader reader = new InputStreamReader(ex.getRequestBody(), StandardCharsets.UTF_8)) {
+            return JsonParser.parseReader(reader).getAsJsonObject();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void sendJson(HttpExchange ex, int status, Object payload) throws IOException {
+        byte[] bytes = GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        ex.sendResponseHeaders(status, bytes.length);
+        try (OutputStream os = ex.getResponseBody()) {
+            os.write(bytes);
+        }
+    }
+}

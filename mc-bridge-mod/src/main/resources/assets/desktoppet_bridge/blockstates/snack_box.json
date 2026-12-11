@@ -1,0 +1,6 @@
+{
+  "variants": {
+    "powered=false": { "model": "desktoppet_bridge:block/snack_box" },
+    "powered=true": { "model": "desktoppet_bridge:block/snack_box_powered" }
+  }
+}
