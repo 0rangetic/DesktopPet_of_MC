@@ -84,6 +84,21 @@ namespace DesktopPet.Wpf
     /// </summary>
     internal static class BedrockModelLoader
     {
+        internal static bool IsBedrockModelFile(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            return path.EndsWith(".bbmodel", StringComparison.OrdinalIgnoreCase) ||
+                   path.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static BedrockModelData LoadModel(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+            if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                return LoadBedrockJson(path);
+            return LoadBbmodel(path);
+        }
+
         internal static BedrockModelData LoadBbmodel(string path)
         {
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
@@ -181,6 +196,635 @@ namespace DesktopPet.Wpf
                 DesktopPetLogger.Warn("模型", "解析 .bbmodel 失败：" + path, ex);
                 return null;
             }
+        }
+
+        internal static BedrockModelData LoadBedrockJson(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+            try
+            {
+                string json = File.ReadAllText(path, Encoding.UTF8);
+                if (string.IsNullOrWhiteSpace(json)) return null;
+
+                var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                var root = serializer.Deserialize<Dictionary<string, object>>(json);
+                if (root == null) return null;
+
+                Dictionary<string, object> geomDict = null;
+                int texW = 64;
+                int texH = 64;
+
+                // 1.12.0+ 格式: { "format_version": "1.12.0", "minecraft:geometry": [ { "description": {...}, "bones": [...] } ] }
+                var geomList = GetList(root, "minecraft:geometry");
+                if (geomList != null && geomList.Count > 0)
+                {
+                    geomDict = geomList[0] as Dictionary<string, object>;
+                    if (geomDict != null)
+                    {
+                        var desc = GetDict(geomDict, "description");
+                        if (desc != null)
+                        {
+                            texW = Math.Max(1, (int)Math.Round(GetFloat(desc, "texture_width", 64f)));
+                            texH = Math.Max(1, (int)Math.Round(GetFloat(desc, "texture_height", 64f)));
+                        }
+                    }
+                }
+                else
+                {
+                    // 1.10.0 / 1.8.0 格式: { "format_version": "1.10.0", "geometry.model": { "texturewidth": 128, "textureheight": 128, "bones": [...] } }
+                    foreach (var kv in root)
+                    {
+                        if (kv.Key != null && kv.Key.StartsWith("geometry.", StringComparison.OrdinalIgnoreCase) &&
+                            kv.Value is Dictionary<string, object> d)
+                        {
+                            geomDict = d;
+                            texW = Math.Max(1, (int)Math.Round(GetFloat(d, "texturewidth", GetFloat(d, "texture_width", 64f))));
+                            texH = Math.Max(1, (int)Math.Round(GetFloat(d, "textureheight", GetFloat(d, "texture_height", 64f))));
+                            break;
+                        }
+                    }
+                }
+
+                if (geomDict == null) return null;
+                var bonesList = GetList(geomDict, "bones");
+                if (bonesList == null || bonesList.Count == 0) return null;
+
+                // 查找配对贴图 (.png)
+                string texPath = ResolvePairedTexturePath(path);
+                if (string.IsNullOrEmpty(texPath) || !File.Exists(texPath)) return null;
+                byte[] texBytes = File.ReadAllBytes(texPath);
+                if (texBytes == null || texBytes.Length < 24) return null;
+
+                var model = new BedrockModelData
+                {
+                    TexWidth = texW,
+                    TexHeight = texH
+                };
+                model.TextureNames.Add(Path.GetFileName(texPath));
+                model.TexturePngBytes.Add(texBytes);
+
+                // 加载同目录同前缀的换皮变体贴图（如 winefox_blue.png）
+                try
+                {
+                    string texDir = Path.GetDirectoryName(texPath);
+                    string modelBaseName = Path.GetFileNameWithoutExtension(path);
+                    if (!string.IsNullOrEmpty(texDir) && Directory.Exists(texDir) && !string.IsNullOrEmpty(modelBaseName))
+                    {
+                        var variants = new List<string>(Directory.GetFiles(texDir, modelBaseName + "_*.png", SearchOption.TopDirectoryOnly));
+                        variants.Sort(StringComparer.OrdinalIgnoreCase);
+                        foreach (string variantPath in variants)
+                        {
+                            if (string.Equals(variantPath, texPath, StringComparison.OrdinalIgnoreCase)) continue;
+                            byte[] vBytes = File.ReadAllBytes(variantPath);
+                            if (vBytes != null && vBytes.Length >= 24)
+                            {
+                                model.TextureNames.Add(Path.GetFileName(variantPath));
+                                model.TexturePngBytes.Add(vBytes);
+                            }
+                        }
+                    }
+                }
+                catch { }
+
+                var boneByName = new Dictionary<string, BedrockBone>(StringComparer.OrdinalIgnoreCase);
+                var parsedBones = new List<(BedrockBone Bone, string ParentName)>();
+
+                int boneIdx = 0;
+                foreach (var bObj in bonesList)
+                {
+                    var bDict = bObj as Dictionary<string, object>;
+                    if (bDict == null) continue;
+
+                    string bName = GetString(bDict, "name", "bone_" + boneIdx);
+                    string parentName = GetString(bDict, "parent", "");
+                    bool boneMirror = GetBool(bDict, "mirror", false);
+                    float boneInflate = GetFloat(bDict, "inflate", 0f);
+
+                    float bpx, bpy, bpz;
+                    ReadVec3(GetList(bDict, "pivot"), out bpx, out bpy, out bpz);
+                    float brx, bry, brz;
+                    ReadVec3(GetList(bDict, "rotation"), out brx, out bry, out brz);
+
+                    var bone = new BedrockBone
+                    {
+                        Uuid = "json_" + boneIdx + "_" + bName,
+                        Name = bName,
+                        PivotX = -bpx,
+                        PivotY = bpy,
+                        PivotZ = bpz,
+                        RotX = -brx,
+                        RotY = -bry,
+                        RotZ = brz,
+                        Visible = !GetBool(bDict, "neverRender", false)
+                    };
+                    boneIdx++;
+
+                    var cubesList = GetList(bDict, "cubes");
+                    if (cubesList != null)
+                    {
+                        int cubeIdx = 0;
+                        foreach (var cObj in cubesList)
+                        {
+                            var cDict = cObj as Dictionary<string, object>;
+                            if (cDict == null) continue;
+
+                            float ox, oy, oz;
+                            ReadVec3(GetList(cDict, "origin"), out ox, out oy, out oz);
+                            float sx, sy, sz;
+                            ReadVec3(GetList(cDict, "size"), out sx, out sy, out sz);
+
+                            float cpx = bpx, cpy = bpy, cpz = bpz;
+                            var cPivotList = GetList(cDict, "pivot");
+                            if (cPivotList != null && cPivotList.Count >= 3)
+                                ReadVec3(cPivotList, out cpx, out cpy, out cpz);
+
+                            float crx = 0f, cry = 0f, crz = 0f;
+                            var cRotList = GetList(cDict, "rotation");
+                            if (cRotList != null && cRotList.Count >= 3)
+                                ReadVec3(cRotList, out crx, out cry, out crz);
+
+                            float inflate = GetFloat(cDict, "inflate", boneInflate);
+                            bool mirror = GetBool(cDict, "mirror", boneMirror);
+
+                            var cube = new BedrockCube
+                            {
+                                Uuid = bone.Uuid + "_c" + cubeIdx++,
+                                FromX = -(ox + sx),
+                                ToX = -ox,
+                                FromY = oy,
+                                ToY = oy + sy,
+                                FromZ = oz,
+                                ToZ = oz + sz,
+                                Inflate = inflate,
+                                PivotX = -cpx,
+                                PivotY = cpy,
+                                PivotZ = cpz,
+                                RotX = -crx,
+                                RotY = -cry,
+                                RotZ = crz,
+                                Visible = true
+                            };
+
+                            ApplyBedrockJsonUv(cube, cDict, sx, sy, sz, mirror);
+
+                            if (!cube.North.Enabled && !cube.South.Enabled && !cube.East.Enabled &&
+                                !cube.West.Enabled && !cube.Up.Enabled && !cube.Down.Enabled)
+                            {
+                                cube.Visible = false;
+                            }
+
+                            if (cube.Visible)
+                                bone.Cubes.Add(cube);
+                        }
+                    }
+
+                    if (!boneByName.ContainsKey(bName))
+                        boneByName[bName] = bone;
+                    parsedBones.Add((bone, parentName));
+                }
+
+                foreach (var item in parsedBones)
+                {
+                    if (!string.IsNullOrEmpty(item.ParentName) &&
+                        boneByName.TryGetValue(item.ParentName, out var parentBone) &&
+                        !ReferenceEquals(parentBone, item.Bone))
+                    {
+                        parentBone.Children.Add(item.Bone);
+                    }
+                    else
+                    {
+                        model.RootBones.Add(item.Bone);
+                    }
+                }
+
+                ApplyDefaultAnimationVisibility(path, boneByName);
+
+                return model.RootBones.Count > 0 ? model : null;
+            }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Warn("模型", "解析 Bedrock .json 失败：" + path, ex);
+                return null;
+            }
+        }
+
+        private static void ApplyBedrockJsonUv(BedrockCube cube, Dictionary<string, object> cDict, float sx, float sy, float sz, bool mirror)
+        {
+            object uvObj;
+            if (!cDict.TryGetValue("uv", out uvObj) || uvObj == null) return;
+
+            if (uvObj is ArrayList uvArr && uvArr.Count >= 2)
+            {
+                float u = ToFloat(uvArr[0], 0f);
+                float v = ToFloat(uvArr[1], 0f);
+                int w = Math.Max(0, (int)Math.Floor(Math.Abs(sx)));
+                int h = Math.Max(0, (int)Math.Floor(Math.Abs(sy)));
+                int d = Math.Max(0, (int)Math.Floor(Math.Abs(sz)));
+
+                cube.East = MakeBoxFace(u, v + d, u + d, v + d + h);
+                cube.North = MakeBoxFace(u + d, v + d, u + d + w, v + d + h);
+                cube.West = MakeBoxFace(u + d + w, v + d, u + d + w + d, v + d + h);
+                cube.South = MakeBoxFace(u + d + w + d, v + d, u + d + w + d + w, v + d + h);
+                cube.Up = MakeBoxFace(u + d, v, u + d + w, v + d);
+                cube.Down = MakeBoxFace(u + d + w, v + d, u + d + w + w, v);
+
+                if (mirror)
+                {
+                    var tmp = cube.East;
+                    cube.East = cube.West;
+                    cube.West = tmp;
+                    FlipFaceU(ref cube.North);
+                    FlipFaceU(ref cube.South);
+                    FlipFaceU(ref cube.East);
+                    FlipFaceU(ref cube.West);
+                    FlipFaceU(ref cube.Up);
+                    FlipFaceU(ref cube.Down);
+                }
+            }
+            else if (uvObj is Dictionary<string, object> uvDict)
+            {
+                cube.North = ParseJsonPerFaceUv(GetDict(uvDict, "north"));
+                cube.South = ParseJsonPerFaceUv(GetDict(uvDict, "south"));
+                cube.East = ParseJsonPerFaceUv(GetDict(uvDict, "east"));
+                cube.West = ParseJsonPerFaceUv(GetDict(uvDict, "west"));
+                cube.Up = ParseJsonPerFaceUv(GetDict(uvDict, "up"));
+                cube.Down = ParseJsonPerFaceUv(GetDict(uvDict, "down"));
+            }
+        }
+
+        private static BedrockFaceUv MakeBoxFace(float u1, float v1, float u2, float v2)
+        {
+            if (Math.Abs(u2 - u1) < 1e-4f || Math.Abs(v2 - v1) < 1e-4f)
+                return default(BedrockFaceUv);
+            return new BedrockFaceUv
+            {
+                Enabled = true,
+                U1 = u1,
+                V1 = v1,
+                U2 = u2,
+                V2 = v2,
+                TextureIndex = 0
+            };
+        }
+
+        private static void FlipFaceU(ref BedrockFaceUv face)
+        {
+            if (!face.Enabled) return;
+            float t = face.U1;
+            face.U1 = face.U2;
+            face.U2 = t;
+        }
+
+        private static BedrockFaceUv ParseJsonPerFaceUv(Dictionary<string, object> face)
+        {
+            if (face == null) return default(BedrockFaceUv);
+            var uvList = GetList(face, "uv");
+            if (uvList == null || uvList.Count < 2) return default(BedrockFaceUv);
+
+            float u1 = ToFloat(uvList[0], 0f);
+            float v1 = ToFloat(uvList[1], 0f);
+            float u2, v2;
+
+            var uvSize = GetList(face, "uv_size");
+            if (uvSize != null && uvSize.Count >= 2)
+            {
+                u2 = u1 + ToFloat(uvSize[0], 0f);
+                v2 = v1 + ToFloat(uvSize[1], 0f);
+            }
+            else if (uvList.Count >= 4)
+            {
+                u2 = ToFloat(uvList[2], 0f);
+                v2 = ToFloat(uvList[3], 0f);
+            }
+            else
+            {
+                return default(BedrockFaceUv);
+            }
+
+            return MakeBoxFace(u1, v1, u2, v2);
+        }
+
+        private static string ResolvePairedTexturePath(string jsonPath)
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(jsonPath) ?? "";
+                string baseName = Path.GetFileNameWithoutExtension(jsonPath);
+
+                // 1. 标准资源包路径: ...\models\entity\foo.json -> ...\textures\entity\foo.png
+                string modelsMarker = Path.DirectorySeparatorChar + "models" + Path.DirectorySeparatorChar;
+                string texturesMarker = Path.DirectorySeparatorChar + "textures" + Path.DirectorySeparatorChar;
+                int idx = jsonPath.IndexOf(modelsMarker, StringComparison.OrdinalIgnoreCase);
+                if (idx >= 0)
+                {
+                    string texCandidate = jsonPath.Substring(0, idx) + texturesMarker +
+                                          jsonPath.Substring(idx + modelsMarker.Length);
+                    texCandidate = Path.ChangeExtension(texCandidate, ".png");
+                    if (File.Exists(texCandidate)) return texCandidate;
+
+                    string texDir = Path.GetDirectoryName(texCandidate);
+                    if (!string.IsNullOrEmpty(texDir) && Directory.Exists(texDir))
+                    {
+                        var prefixMatch = Directory.GetFiles(texDir, baseName + "*.png", SearchOption.TopDirectoryOnly);
+                        if (prefixMatch.Length > 0) return prefixMatch[0];
+                    }
+                }
+
+                // 2. 同目录同名 .png
+                string sameDirPng = Path.Combine(dir, baseName + ".png");
+                if (File.Exists(sameDirPng)) return sameDirPng;
+
+                // 3. 向上查找 textures\entity 目录
+                var cur = new DirectoryInfo(dir);
+                for (int i = 0; i < 4 && cur != null; i++)
+                {
+                    string entityTexDir = Path.Combine(cur.FullName, "textures", "entity");
+                    if (Directory.Exists(entityTexDir))
+                    {
+                        string exact = Path.Combine(entityTexDir, baseName + ".png");
+                        if (File.Exists(exact)) return exact;
+                        var prefixMatch = Directory.GetFiles(entityTexDir, baseName + "*.png", SearchOption.TopDirectoryOnly);
+                        if (prefixMatch.Length > 0) return prefixMatch[0];
+                    }
+                    cur = cur.Parent;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static string ResolvePairedAnimationPath(string jsonPath)
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(jsonPath) ?? "";
+                string baseName = Path.GetFileNameWithoutExtension(jsonPath);
+                if (string.IsNullOrEmpty(baseName)) return null;
+
+                string modelsEntityMarker = Path.DirectorySeparatorChar + "models" + Path.DirectorySeparatorChar + "entity" + Path.DirectorySeparatorChar;
+                int idx = jsonPath.IndexOf(modelsEntityMarker, StringComparison.OrdinalIgnoreCase);
+                if (idx >= 0)
+                {
+                    string nsRoot = jsonPath.Substring(0, idx);
+                    string p1 = Path.Combine(nsRoot, "animation", baseName + ".animation.json");
+                    if (File.Exists(p1)) return p1;
+                    string p2 = Path.Combine(nsRoot, "animations", baseName + ".animation.json");
+                    if (File.Exists(p2)) return p2;
+                }
+
+                var cur = new DirectoryInfo(dir);
+                for (int i = 0; i < 4 && cur != null; i++)
+                {
+                    string p1 = Path.Combine(cur.FullName, "animation", baseName + ".animation.json");
+                    if (File.Exists(p1)) return p1;
+                    string p2 = Path.Combine(cur.FullName, "animations", baseName + ".animation.json");
+                    if (File.Exists(p2)) return p2;
+                    cur = cur.Parent;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static void ApplyDefaultAnimationVisibility(string jsonPath, Dictionary<string, BedrockBone> boneByName)
+        {
+            if (boneByName == null || boneByName.Count == 0) return;
+            string animPath = ResolvePairedAnimationPath(jsonPath);
+            if (string.IsNullOrEmpty(animPath) || !File.Exists(animPath)) return;
+
+            try
+            {
+                string animJson = File.ReadAllText(animPath, Encoding.UTF8);
+                if (string.IsNullOrWhiteSpace(animJson)) return;
+                var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                var root = serializer.Deserialize<Dictionary<string, object>>(animJson);
+                if (root == null) return;
+                var animations = GetDict(root, "animations");
+                if (animations == null) return;
+
+                foreach (var kv in animations)
+                {
+                    string animName = kv.Key ?? "";
+                    if (!animName.StartsWith("parallel", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(animName, "idle", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(animName, "main", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var animDict = kv.Value as Dictionary<string, object>;
+                    if (animDict == null) continue;
+                    var bones = GetDict(animDict, "bones");
+                    if (bones == null) continue;
+
+                    foreach (var bkv in bones)
+                    {
+                        BedrockBone bone;
+                        if (!boneByName.TryGetValue(bkv.Key, out bone)) continue;
+                        var bDict = bkv.Value as Dictionary<string, object>;
+                        if (bDict == null) continue;
+
+                        object scaleObj;
+                        if (bDict.TryGetValue("scale", out scaleObj) && IsDefaultScaleHidden(scaleObj))
+                        {
+                            bone.Visible = false;
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static bool IsDefaultScaleHidden(object scaleObj)
+        {
+            if (scaleObj == null) return false;
+
+            if (scaleObj is string expr)
+            {
+                float val;
+                return TryEvalSimpleMolang(expr, out val) && Math.Abs(val) < 1e-3f;
+            }
+
+            if (scaleObj is ArrayList arr)
+            {
+                if (arr.Count >= 3)
+                {
+                    return IsScalarZero(arr[0]) && IsScalarZero(arr[1]) && IsScalarZero(arr[2]);
+                }
+                if (arr.Count == 1)
+                {
+                    return IsScalarZero(arr[0]);
+                }
+                return false;
+            }
+
+            if (scaleObj is Dictionary<string, object> dict)
+            {
+                object kf = null;
+                if (!dict.TryGetValue("0.0", out kf) && !dict.TryGetValue("0", out kf))
+                {
+                    foreach (var kv in dict)
+                    {
+                        kf = kv.Value;
+                        break;
+                    }
+                }
+                if (kf is Dictionary<string, object> kfDict && kfDict.TryGetValue("post", out var postVal))
+                {
+                    kf = postVal;
+                }
+                return IsDefaultScaleHidden(kf);
+            }
+
+            return IsScalarZero(scaleObj);
+        }
+
+        private static bool IsScalarZero(object obj)
+        {
+            if (obj == null) return false;
+            if (obj is string s)
+            {
+                float v;
+                return TryEvalSimpleMolang(s, out v) && Math.Abs(v) < 1e-3f;
+            }
+            float f = ToFloat(obj, 1f);
+            return Math.Abs(f) < 1e-3f;
+        }
+
+        private static bool TryEvalSimpleMolang(string expr, out float result)
+        {
+            result = 1f;
+            if (string.IsNullOrWhiteSpace(expr)) return false;
+
+            string s = expr.Trim().ToLowerInvariant()
+                .Replace("query.health", "20")
+                .Replace("q.health", "20")
+                .Replace("query.max_health", "20")
+                .Replace("q.max_health", "20")
+                .Replace("query.is_sitting", "0")
+                .Replace("q.is_sitting", "0")
+                .Replace("query.is_sleeping", "0")
+                .Replace("q.is_sleeping", "0")
+                .Replace("query.is_swimming", "0")
+                .Replace("q.is_swimming", "0")
+                .Replace("query.is_sneaking", "0")
+                .Replace("q.is_sneaking", "0")
+                .Replace("query.is_riding", "0")
+                .Replace("q.is_riding", "0")
+                .Replace("query.is_in_water", "0")
+                .Replace("q.is_in_water", "0");
+
+            // 简单三元运算符 cond ? trueVal : falseVal
+            int qIdx = s.IndexOf('?');
+            if (qIdx > 0)
+            {
+                int cIdx = s.IndexOf(':', qIdx + 1);
+                if (cIdx > qIdx)
+                {
+                    string cond = s.Substring(0, qIdx).Trim();
+                    string tPart = s.Substring(qIdx + 1, cIdx - qIdx - 1).Trim();
+                    string fPart = s.Substring(cIdx + 1).Trim();
+                    bool condVal;
+                    if (TryEvalCondition(cond, out condVal))
+                    {
+                        return TryEvalSimpleMolang(condVal ? tPart : fPart, out result);
+                    }
+                }
+                return false;
+            }
+
+            return TryEvalArithmetic(s, out result);
+        }
+
+        private static bool TryEvalCondition(string cond, out bool result)
+        {
+            result = false;
+            string[] ops = { "<=", ">=", "==", "!=", "<", ">" };
+            foreach (string op in ops)
+            {
+                int idx = cond.IndexOf(op, StringComparison.Ordinal);
+                if (idx > 0)
+                {
+                    float lhs, rhs;
+                    if (!TryEvalArithmetic(cond.Substring(0, idx), out lhs) ||
+                        !TryEvalArithmetic(cond.Substring(idx + op.Length), out rhs))
+                        return false;
+
+                    switch (op)
+                    {
+                        case "<=": result = lhs <= rhs; return true;
+                        case ">=": result = lhs >= rhs; return true;
+                        case "==": result = Math.Abs(lhs - rhs) < 1e-4f; return true;
+                        case "!=": result = Math.Abs(lhs - rhs) >= 1e-4f; return true;
+                        case "<": result = lhs < rhs; return true;
+                        case ">": result = lhs > rhs; return true;
+                    }
+                }
+            }
+            float v;
+            if (TryEvalArithmetic(cond, out v))
+            {
+                result = Math.Abs(v) >= 1e-4f;
+                return true;
+            }
+            return false;
+        }
+
+        private static bool TryEvalArithmetic(string expr, out float value)
+        {
+            value = 0f;
+            if (string.IsNullOrWhiteSpace(expr)) return false;
+            string s = expr.Replace(" ", "");
+            int pos = 0;
+            if (!TryParseAddSub(s, ref pos, out value)) return false;
+            return pos == s.Length;
+        }
+
+        private static bool TryParseAddSub(string s, ref int pos, out float value)
+        {
+            if (!TryParseMulDiv(s, ref pos, out value)) return false;
+            while (pos < s.Length && (s[pos] == '+' || s[pos] == '-'))
+            {
+                char op = s[pos++];
+                float rhs;
+                if (!TryParseMulDiv(s, ref pos, out rhs)) return false;
+                value = op == '+' ? value + rhs : value - rhs;
+            }
+            return true;
+        }
+
+        private static bool TryParseMulDiv(string s, ref int pos, out float value)
+        {
+            if (!TryParseAtom(s, ref pos, out value)) return false;
+            while (pos < s.Length && (s[pos] == '*' || s[pos] == '/'))
+            {
+                char op = s[pos++];
+                float rhs;
+                if (!TryParseAtom(s, ref pos, out rhs)) return false;
+                if (op == '*') value *= rhs;
+                else if (Math.Abs(rhs) > 1e-6f) value /= rhs;
+                else return false;
+            }
+            return true;
+        }
+
+        private static bool TryParseAtom(string s, ref int pos, out float value)
+        {
+            value = 0f;
+            if (pos >= s.Length) return false;
+            if (s[pos] == '(')
+            {
+                pos++;
+                if (!TryParseAddSub(s, ref pos, out value)) return false;
+                if (pos >= s.Length || s[pos] != ')') return false;
+                pos++;
+                return true;
+            }
+            int start = pos;
+            if (s[pos] == '-' || s[pos] == '+') pos++;
+            while (pos < s.Length && (char.IsDigit(s[pos]) || s[pos] == '.')) pos++;
+            if (pos == start) return false;
+            return float.TryParse(s.Substring(start, pos - start), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
         }
 
         private static BedrockCube ParseCube(Dictionary<string, object> dict)

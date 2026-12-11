@@ -60,7 +60,7 @@ namespace DesktopPet.Wpf
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    @"DesktopPet\ai-config.json");
+                    @"DeskCraft\ai-config.json");
             }
         }
 
@@ -70,7 +70,7 @@ namespace DesktopPet.Wpf
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    @"DesktopPet\ai-memory.json");
+                    @"DeskCraft\ai-memory.json");
             }
         }
 
@@ -189,7 +189,7 @@ namespace DesktopPet.Wpf
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    @"DesktopPet\lyric-diagnostic.log");
+                    @"DeskCraft\lyric-diagnostic.log");
             }
         }
 

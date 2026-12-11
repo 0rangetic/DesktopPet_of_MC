@@ -644,8 +644,8 @@ namespace DesktopPet.Wpf
         {
             var dlg = new OpenFileDialog
             {
-                Title = "选择 Minecraft 皮肤 (.png) 或 Blockbench/YSM 模型 (.bbmodel)",
-                Filter = "Minecraft 皮肤 / 模型 (*.png;*.bbmodel)|*.png;*.bbmodel|Minecraft 皮肤 (*.png)|*.png|Blockbench 模型 (*.bbmodel)|*.bbmodel"
+                Title = "选择 Minecraft 皮肤 (.png) 或 Blockbench/YSM/Bedrock 模型 (.bbmodel/.json)",
+                Filter = "Minecraft 皮肤 / 模型 (*.png;*.bbmodel;*.json)|*.png;*.bbmodel;*.json|Minecraft 皮肤 (*.png)|*.png|Blockbench / Bedrock 模型 (*.bbmodel;*.json)|*.bbmodel;*.json"
             };
             if (dlg.ShowDialog() == true)
             {

@@ -14,7 +14,7 @@ namespace DesktopPet.Wpf
     }
 
     /// <summary>
-    /// 运行日志：写入 %LOCALAPPDATA%\DesktopPet\logs\desktop-pet-yyyyMMdd.log，
+    /// 运行日志：写入 %LOCALAPPDATA%\DeskCraft\logs\desktop-pet-yyyyMMdd.log，
     /// 单文件超过 2 MB 自动轮转（保留 .1），供分发后定位问题使用。
     /// 所有写入都吞掉异常，日志本身不允许影响主流程。
     /// </summary>

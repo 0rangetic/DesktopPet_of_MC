@@ -12,11 +12,11 @@ namespace DesktopPet.Wpf
     internal static class AutoStartService
     {
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string ValueName = "DesktopPet";
+        private const string ValueName = "DeskCraft";
 
         private static string ExePath
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "DesktopPet.exe"); }
+            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "DeskCraft.exe"); }
         }
 
         /// <summary>注册表里写入的命令：exe 绝对路径 + --autostart（引号用于容忍带空格的路径）。</summary>

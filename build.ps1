@@ -6,16 +6,16 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $buildOutDir = Join-Path $PSScriptRoot "bin\x64\Release"
-$builtExe = Join-Path $buildOutDir "DesktopPet.exe"
-$rootExe = Join-Path $PSScriptRoot "DesktopPet.exe"
+$builtExe = Join-Path $buildOutDir "DeskCraft.exe"
+$rootExe = Join-Path $PSScriptRoot "DeskCraft.exe"
 
-Stop-Process -Name "DesktopPet" -Force -ErrorAction SilentlyContinue
-for ($i = 0; $i -lt 20 -and (Get-Process -Name "DesktopPet" -ErrorAction SilentlyContinue); $i++) {
+Stop-Process -Name "DeskCraft", "DesktopPet" -Force -ErrorAction SilentlyContinue
+for ($i = 0; $i -lt 20 -and (Get-Process -Name "DeskCraft" -ErrorAction SilentlyContinue); $i++) {
     Start-Sleep -Milliseconds 200
 }
 
 Copy-Item -LiteralPath $builtExe -Destination $rootExe -Force
-@("DesktopPet.exe.config", "ModernWpf.dll", "ModernWpf.Controls.dll", "System.ValueTuple.dll") | ForEach-Object {
+@("DeskCraft.exe.config", "ModernWpf.dll", "ModernWpf.Controls.dll", "System.ValueTuple.dll") | ForEach-Object {
     $src = Join-Path $buildOutDir $_
     if (Test-Path -LiteralPath $src) {
         Copy-Item -LiteralPath $src -Destination (Join-Path $PSScriptRoot $_) -Force

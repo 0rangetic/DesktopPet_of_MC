@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 将次元零食箱的食物同步写入 %LOCALAPPDATA%\DesktopPet\mc-snack-pantry.json。
+ * 将次元零食箱的食物同步写入 %LOCALAPPDATA%\DeskCraft\mc-snack-pantry.json。
  */
 public final class SnackPantryStorage {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -33,7 +33,7 @@ public final class SnackPantryStorage {
         if (localAppData == null || localAppData.isBlank()) {
             localAppData = System.getProperty("user.home");
         }
-        return Paths.get(localAppData, "DesktopPet", "mc-snack-pantry.json");
+        return Paths.get(localAppData, "DeskCraft", "mc-snack-pantry.json");
     }
 
     public static synchronized void addSnacks(List<SnackEntry> incoming) {

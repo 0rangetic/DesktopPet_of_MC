@@ -50,8 +50,8 @@ namespace DesktopPet.Wpf
                 if (!createdNew)
                 {
                     System.Windows.MessageBox.Show(
-                        "音乐桌宠已在后台运行，可在系统托盘图标中打开设置或锐评当前歌曲。",
-                        "音乐桌宠与番茄钟",
+                        "DeskCraft 已在后台运行，可在系统托盘图标中打开设置或锐评当前歌曲。",
+                        "DeskCraft",
                         MessageBoxButton.OK,
                         MessageBoxImage.Information);
                     mutex.Dispose();
@@ -121,7 +121,7 @@ namespace DesktopPet.Wpf
         /// <summary>创建桌宠运行环境（主题、控制器、托盘与窗口）。正常启动与 --autostart 延迟后共用。</summary>
         private void StartDesktopPet()
         {
-            DesktopPetLogger.Info("启动", "音乐桌宠开始启动 " + DesktopPetLogger.EnvironmentSummary);
+            DesktopPetLogger.Info("启动", "DeskCraft 开始启动 " + DesktopPetLogger.EnvironmentSummary);
             DesktopPetLogger.Info("启动", "程序目录=" + AppDomain.CurrentDomain.BaseDirectory);
             DesktopPetLogger.Info("启动", "配置目录=" + DesktopPetStore.ConfigFolder);
 
@@ -204,7 +204,7 @@ namespace DesktopPet.Wpf
                 if (detail.Length > 300) detail = detail.Substring(0, 300) + "…";
                 var result = System.Windows.MessageBox.Show(
                     "程序遇到一个错误，已记录到运行日志。\n\n" + detail + "\n\n是否现在打开日志查看？",
-                    "音乐桌宠与番茄钟",
+                    "DeskCraft",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Warning);
                 if (result == MessageBoxResult.Yes) ShowLogWindow();
@@ -371,7 +371,7 @@ namespace DesktopPet.Wpf
             trayIcon = new NotifyIcon
             {
                 Icon = icon,
-                Text = "音乐桌宠与番茄钟",
+                Text = "DeskCraft",
                 Visible = true,
                 ContextMenuStrip = menu
             };
@@ -379,7 +379,7 @@ namespace DesktopPet.Wpf
             string hotkey = controller != null ? controller.HotkeyLabel : "";
             if (!string.IsNullOrEmpty(hotkey))
             {
-                trayIcon.Text = "音乐桌宠与番茄钟（" + hotkey + " 隐藏/恢复）";
+                trayIcon.Text = "DeskCraft（" + hotkey + " 隐藏/恢复）";
             }
             trayIcon.DoubleClick += (s, e) => ShowSettingsWindow();
         }

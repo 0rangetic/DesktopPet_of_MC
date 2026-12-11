@@ -6,17 +6,17 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Platforms>x64</Platforms>
     <Platform>x64</Platform>
-    <AssemblyName>DesktopPet</AssemblyName>
+    <AssemblyName>DeskCraft</AssemblyName>
     <RootNamespace>DesktopPet</RootNamespace>
     <StartupObject>DesktopPet.Wpf.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.26.0.0</Version>
-    <AssemblyVersion>1.26.0.0</AssemblyVersion>
-    <FileVersion>1.26.0.0</FileVersion>
-    <ProductVersion>1.26.0.0</ProductVersion>
-    <Product>音乐桌宠与番茄钟</Product>
-    <Description>独立音乐桌宠与番茄钟（支持 Minecraft 3D / 音频律动 / AI 歌曲锐评）。</Description>
+    <Version>1.27.0.3</Version>
+    <AssemblyVersion>1.27.0.3</AssemblyVersion>
+    <FileVersion>1.27.0.3</FileVersion>
+    <ProductVersion>1.27.0.3</ProductVersion>
+    <Product>DeskCraft</Product>
+    <Description>DeskCraft · MC 3D 桌宠与微缩生态箱（支持皮肤/.bbmodel/Litematic 投影、音乐律动、番茄钟、AI 陪听与车万女仆联动）。</Description>
     <Copyright>Copyright © 2026</Copyright>
     <OutputPath>bin\x64\Release\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>

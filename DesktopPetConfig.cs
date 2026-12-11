@@ -431,7 +431,7 @@ namespace DesktopPet
 
         internal static string ConfigFolder
         {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopPet"); }
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeskCraft"); }
         }
 
         internal static string ConfigPath
@@ -689,7 +689,7 @@ namespace DesktopPet
         {
             if (string.IsNullOrWhiteSpace(path)) return false;
             string trimmed = path.Trim();
-            if (trimmed.EndsWith(".bbmodel", StringComparison.OrdinalIgnoreCase))
+            if (BedrockModelLoader.IsBedrockModelFile(trimmed))
             {
                 try { return File.Exists(trimmed) && new FileInfo(trimmed).Length > 16; }
                 catch { return false; }

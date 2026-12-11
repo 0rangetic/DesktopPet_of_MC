@@ -127,7 +127,7 @@ namespace DesktopPet.Wpf
             try
             {
                 var sb = new StringBuilder();
-                sb.AppendLine("=== 音乐桌宠运行日志（" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "）===");
+                sb.AppendLine("=== DeskCraft 运行日志（" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "）===");
                 sb.AppendLine("环境：" + DesktopPetLogger.EnvironmentSummary);
                 sb.AppendLine("日志文件：" + DesktopPetLogger.ResolveExistingLogPath());
                 sb.AppendLine();

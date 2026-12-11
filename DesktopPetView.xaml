@@ -76,7 +76,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Text="MC 桌宠 · 音乐与专注" FontSize="24" FontWeight="SemiBold"
+                            <TextBlock Text="DeskCraft · MC 3D 桌宠与微缩生态箱" FontSize="24" FontWeight="SemiBold"
                                        Foreground="{DynamicResource PetTextPrimaryBrush}" />
                             <TextBlock Margin="0,6,0,0" FontSize="13" LineHeight="20" TextWrapping="Wrap"
                                        Foreground="{DynamicResource PetTextSecondaryBrush}"

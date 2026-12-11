@@ -1,4 +1,4 @@
-# DesktopPet 项目规则（跨工具共享）
+# DeskCraft 项目规则（跨工具共享）
 
 > 本文件是 Antigravity / Qoder / WorkBuddy 三个工具共享的唯一规则源。
 > 三个工具都打开 `C:\Users\Zhang Kaiyu\Documents\ChatGPT\DesktopPet` 这个文件夹，
@@ -6,9 +6,9 @@
 
 ## 项目概况
 
-- 项目名称：DesktopPet（音乐桌宠与番茄钟）
+- 项目名称：DeskCraft（MC 3D 桌宠与微缩生态箱）
 - 技术栈：C# / WPF / .NET Framework 4.8 / x64
-- 正式发布文件：`DesktopPet.exe`（项目根目录那一个，唯一正式版）
+- 正式发布文件：`DeskCraft.exe`（项目根目录那一个，唯一正式版）
 
 ## 常用命令
 
@@ -20,12 +20,12 @@
 
 ## 发布与备份约定
 
-- 改功能/修 bug 前，先把当前能用的 `DesktopPet.exe` 备份到 `backups\`，文件名含版本号和时间。
+- 改功能/修 bug 前，先把当前能用的 `DeskCraft.exe` 备份到 `backups\`，文件名含版本号和时间。
 - 每次成功发布后，`backups\` 里**只保留最近两份** exe，更旧的删除。
 - **普通 bug 修复例外**：从开始修到用户明确说"修好了"之前，`backups\` 冻结——不新增、不删除、不清理，每轮构建直接覆盖根目录 exe。修完再恢复备份和清理。
 - 判断不准是修复还是新功能时，按修复处理：先冻结备份，等用户确认。
 - 每次实际发布都必须递增版本号（语义化：修复涨补丁号，新功能涨次版本号），四处版本号一起改，不能倒退或重复。动手前先读 exe 属性和备份文件的实际版本，以最高者为基准往上加，不要信旧对话里的数字。
-- 发布后确认：根目录只有一个正式 `DesktopPet.exe`，版本号已递增，备份可恢复。
+- 发布后确认：根目录只有一个正式 `DeskCraft.exe`，版本号已递增，备份可恢复。
 
 ## Handoff 更新日志约定
 
@@ -45,7 +45,7 @@
 git 只作**回滚与留痕**，仍然靠以下规矩防两个工具互相覆盖：
 
 - **一次只让一个 agent 写代码**。同一时刻只能有一个工具在改源码。换工具前，先让前一个停下，别两个一起改同一批文件。
-- **动共享文件前先抢锁**。要改 `DesktopPet.exe`、`backups\`、`handoff.md` 这些所有工具都会碰的文件，先抢全局锁，做完立刻释放：
+- **动共享文件前先抢锁**。要改 `DeskCraft.exe`、`backups\`、`handoff.md` 这些所有工具都会碰的文件，先抢全局锁，做完立刻释放：
   - 抢锁：`powershell -NoProfile -ExecutionPolicy Bypass -File resource-lock.ps1 acquire -Name desktoppet-release -Agent <你的名字> -WaitSec 120`
   - 释放：`powershell -NoProfile -ExecutionPolicy Bypass -File resource-lock.ps1 release -Name desktoppet-release -Agent <你的名字>`
   - `<你的名字>` 用 `qoder` / `antigravity` / `workbuddy` 这种，谁抢的谁才能释放。
@@ -55,4 +55,4 @@ git 只作**回滚与留痕**，仍然靠以下规矩防两个工具互相覆盖
 ## 防错红线（踩过的坑写在这里）
 
 - 不要在没有备份的情况下覆盖正在使用的正式 exe。
-- 不要同时运行两个构建（`build.ps1` 会强制关闭 DesktopPet 进程，两个一起跑会互相踩）。
+- 不要同时运行两个构建（`build.ps1` 会强制关闭 DeskCraft 进程，两个一起跑会互相踩）。

@@ -4,7 +4,7 @@
         xmlns:ui="http://schemas.modernwpf.com/2019"
         ui:WindowHelper.UseModernWindowStyle="True"
         Background="{DynamicResource PetWindowBackgroundBrush}"
-        Title="MC 桌宠"
+        Title="DeskCraft"
         Width="960"
         Height="760"
         MinWidth="780"

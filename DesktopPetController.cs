@@ -278,7 +278,7 @@ namespace DesktopPet.Wpf
                 }
             }
             string label = string.IsNullOrEmpty(activeHotkeyLabel) ? "热键" : activeHotkeyLabel;
-            ReportTask?.Invoke("音乐桌宠", "完成",
+            ReportTask?.Invoke("DeskCraft", "完成",
                 anyVisible ? "已隐藏全部桌宠（" + label + "）" : "已恢复全部桌宠（" + label + "）");
         }
 
@@ -342,7 +342,7 @@ namespace DesktopPet.Wpf
                 }
             }
             ConfigChanged?.Invoke(config.Clone());
-            ReportTask?.Invoke("音乐桌宠", "完成", enabled ? "桌面音乐桌宠已开启。" : "桌面音乐桌宠已隐藏。");
+            ReportTask?.Invoke("DeskCraft", "完成", enabled ? "DeskCraft 桌宠已开启。" : "DeskCraft 桌宠已隐藏。");
         }
 
         private void UpdateTrackPollTimerState()
@@ -822,7 +822,7 @@ namespace DesktopPet.Wpf
                             var updated = config.Clone();
                             updated.ClickThrough = !updated.ClickThrough;
                             ApplyConfig(updated, true);
-                            ReportTask?.Invoke("音乐桌宠", "完成", updated.ClickThrough ? "已开启鼠标穿透，可在「桌宠与番茄钟」页面关闭。" : "已关闭鼠标穿透。");
+                            ReportTask?.Invoke("DeskCraft", "完成", updated.ClickThrough ? "已开启鼠标穿透，可在「DeskCraft」设置页面关闭。" : "已关闭鼠标穿透。");
                         };
                         win.ToggleSceneRequested += () => TogglePetScene(capturedId);
                         win.LightingModeChanged += mode =>

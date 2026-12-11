@@ -1247,42 +1247,175 @@ namespace DesktopPet.Wpf
                 catch { }
             }
 
+            // 优先从车万女仆 maid_model.json 清单精确解析（支持 winefox_blue 等共用模型+换皮变体）
+            if (!string.IsNullOrWhiteSpace(maid.ModelId) &&
+                TryResolveFromMaidModelManifest(maid, candidateDirs, out matchedSkinPath, out matchedTexIndex, out matchNote))
+            {
+                return true;
+            }
+
             foreach (string dir in candidateDirs)
             {
                 try
                 {
                     if (!Directory.Exists(dir)) continue;
+                    bool isModModelPackDir =
+                        dir.IndexOf("tlm_custom_pack", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        dir.IndexOf("yes_steve_model", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        dir.IndexOf(Path.DirectorySeparatorChar + "touhou_little_maid" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) >= 0;
+
                     foreach (string f in Directory.GetFiles(dir, "*.bbmodel", SearchOption.AllDirectories))
                         candidateFiles.Add(f);
-                    foreach (string f in Directory.GetFiles(dir, "*.png", SearchOption.AllDirectories))
-                        candidateFiles.Add(f);
+
+                    foreach (string f in Directory.GetFiles(dir, "*.json", SearchOption.AllDirectories))
+                    {
+                        string fname = Path.GetFileName(f);
+                        if (string.Equals(fname, "maid_model.json", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(fname, "maid_chair.json", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(fname, "maid_sound.json", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (f.IndexOf(Path.DirectorySeparatorChar + "models" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) >= 0)
+                            candidateFiles.Add(f);
+                    }
+
+                    // 不把车万女仆/YSM 模型包内的 UV 贴图 .png 当成 64x64 玩家皮肤候选
+                    if (!isModModelPackDir)
+                    {
+                        foreach (string f in Directory.GetFiles(dir, "*.png", SearchOption.AllDirectories))
+                            candidateFiles.Add(f);
+                    }
                 }
                 catch { }
             }
 
             var dedup = candidateFiles
                 .Where(f => !string.IsNullOrWhiteSpace(f) && File.Exists(f))
+                .Where(f => !(f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) &&
+                              (f.IndexOf("tlm_custom_pack", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                               f.IndexOf("yes_steve_model", StringComparison.OrdinalIgnoreCase) >= 0)))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderByDescending(f => f.EndsWith(".bbmodel", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(f => f.EndsWith(".bbmodel", StringComparison.OrdinalIgnoreCase) ? 2
+                    : f.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
                 .ToList();
 
-            foreach (string file in dedup)
+            string matchedFile = dedup.FirstOrDefault(file =>
             {
                 string fileName = Path.GetFileNameWithoutExtension(file);
-                if (keywords.Any(k => fileName.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0))
+                return keywords.Any(k => string.Equals(fileName, k, StringComparison.OrdinalIgnoreCase));
+            }) ?? dedup.FirstOrDefault(file =>
+            {
+                string fileName = Path.GetFileNameWithoutExtension(file);
+                return keywords.Any(k => fileName.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0);
+            });
+
+            if (!string.IsNullOrEmpty(matchedFile))
+            {
+                matchedSkinPath = matchedFile;
+                if (BedrockModelLoader.IsBedrockModelFile(matchedFile) && !string.IsNullOrWhiteSpace(maid.YsmModelTexture))
                 {
-                    matchedSkinPath = file;
-                    if (file.EndsWith(".bbmodel", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(maid.YsmModelTexture))
+                    try
                     {
+                        var modelData = BedrockModelLoader.LoadModel(matchedFile);
+                        if (modelData != null && modelData.TextureNames.Count > 0)
+                        {
+                            string texKey = Path.GetFileNameWithoutExtension(StripNamespace(maid.YsmModelTexture));
+                            for (int i = 0; i < modelData.TextureNames.Count; i++)
+                            {
+                                if (modelData.TextureNames[i].IndexOf(texKey, StringComparison.OrdinalIgnoreCase) >= 0)
+                                {
+                                    matchedTexIndex = i;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+                matchNote = "已自动同步皮肤：" + Path.GetFileName(matchedFile);
+                return true;
+            }
+
+            matchNote = "未在本地或 MC 自定义包中找到匹配「" + keywords[0] + "」的皮肤文件，保留当前皮肤";
+            return false;
+        }
+
+        private static bool TryResolveFromMaidModelManifest(
+            McMaidSnapshot maid,
+            IEnumerable<string> candidateDirs,
+            out string matchedSkinPath,
+            out int matchedTexIndex,
+            out string matchNote)
+        {
+            matchedSkinPath = null;
+            matchedTexIndex = 0;
+            matchNote = "";
+            if (maid == null || string.IsNullOrWhiteSpace(maid.ModelId) || candidateDirs == null) return false;
+
+            string targetModelId = maid.ModelId.Trim();
+            var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            var manifestPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (string dir in candidateDirs)
+            {
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+                    foreach (string f in Directory.GetFiles(dir, "maid_model.json", SearchOption.AllDirectories))
+                        manifestPaths.Add(f);
+                }
+                catch { }
+            }
+
+            foreach (string manifestPath in manifestPaths)
+            {
+                try
+                {
+                    string json = File.ReadAllText(manifestPath, Encoding.UTF8);
+                    var root = serializer.Deserialize<Dictionary<string, object>>(json);
+                    if (root == null) continue;
+                    object listObj;
+                    if (!root.TryGetValue("model_list", out listObj)) continue;
+                    var modelList = listObj as object[];
+                    if (modelList == null)
+                    {
+                        var al = listObj as System.Collections.ArrayList;
+                        if (al != null) modelList = al.ToArray();
+                    }
+                    if (modelList == null) continue;
+
+                    string nsDir = Path.GetDirectoryName(manifestPath);
+                    string defaultNs = !string.IsNullOrEmpty(nsDir) ? Path.GetFileName(nsDir) : "";
+                    string assetsDir = !string.IsNullOrEmpty(nsDir) ? Path.GetDirectoryName(nsDir) : "";
+                    if (string.IsNullOrEmpty(assetsDir) || !Directory.Exists(assetsDir)) continue;
+
+                    foreach (var entryObj in modelList)
+                    {
+                        var entry = entryObj as Dictionary<string, object>;
+                        if (entry == null) continue;
+                        string entryId = GetDictStr(entry, "model_id");
+                        if (!string.Equals(entryId, targetModelId, StringComparison.OrdinalIgnoreCase)) continue;
+
+                        string rawModelRef = GetDictStr(entry, "model");
+                        string modelPath = ResolveResourceRefPath(assetsDir, defaultNs, rawModelRef,
+                            "models/entity/" + StripNamespace(entryId) + ".json");
+                        if (string.IsNullOrEmpty(modelPath) || !File.Exists(modelPath)) continue;
+
+                        string rawTexRef = GetDictStr(entry, "texture");
+                        string texFileName = !string.IsNullOrWhiteSpace(rawTexRef)
+                            ? Path.GetFileName(StripNamespace(rawTexRef).Replace('/', Path.DirectorySeparatorChar))
+                            : StripNamespace(entryId) + ".png";
+
+                        matchedSkinPath = modelPath;
+                        matchedTexIndex = 0;
+
                         try
                         {
-                            var modelData = BedrockModelLoader.LoadBbmodel(file);
+                            var modelData = BedrockModelLoader.LoadModel(modelPath);
                             if (modelData != null && modelData.TextureNames.Count > 0)
                             {
-                                string texKey = Path.GetFileNameWithoutExtension(StripNamespace(maid.YsmModelTexture));
                                 for (int i = 0; i < modelData.TextureNames.Count; i++)
                                 {
-                                    if (modelData.TextureNames[i].IndexOf(texKey, StringComparison.OrdinalIgnoreCase) >= 0)
+                                    if (string.Equals(modelData.TextureNames[i], texFileName, StringComparison.OrdinalIgnoreCase))
                                     {
                                         matchedTexIndex = i;
                                         break;
@@ -1291,14 +1424,43 @@ namespace DesktopPet.Wpf
                             }
                         }
                         catch { }
+
+                        matchNote = "已自动同步皮肤：" + Path.GetFileName(modelPath) +
+                            (matchedTexIndex > 0 ? "（" + texFileName + "）" : "");
+                        return true;
                     }
-                    matchNote = "已自动同步皮肤：" + Path.GetFileName(file);
-                    return true;
                 }
+                catch { }
             }
 
-            matchNote = "未在本地或 MC 自定义包中找到匹配「" + keywords[0] + "」的皮肤文件，保留当前皮肤";
             return false;
+        }
+
+        private static string GetDictStr(Dictionary<string, object> dict, string key)
+        {
+            object v;
+            return dict != null && dict.TryGetValue(key, out v) && v != null ? v.ToString().Trim() : "";
+        }
+
+        private static string ResolveResourceRefPath(string assetsDir, string defaultNs, string resourceRef, string fallbackRelPath)
+        {
+            string ns = defaultNs;
+            string rel = fallbackRelPath;
+            if (!string.IsNullOrWhiteSpace(resourceRef))
+            {
+                int colon = resourceRef.IndexOf(':');
+                if (colon >= 0)
+                {
+                    ns = resourceRef.Substring(0, colon).Trim();
+                    rel = resourceRef.Substring(colon + 1).Trim();
+                }
+                else
+                {
+                    rel = resourceRef.Trim();
+                }
+            }
+            if (string.IsNullOrEmpty(ns) || string.IsNullOrEmpty(rel)) return null;
+            return Path.Combine(assetsDir, ns, rel.Replace('/', Path.DirectorySeparatorChar));
         }
 
         private static string StripNamespace(string id)

@@ -324,7 +324,7 @@ namespace DesktopPet.Wpf
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    @"DesktopPet\lighting-tune.json");
+                    @"DeskCraft\lighting-tune.json");
             }
         }
 
@@ -603,9 +603,9 @@ namespace DesktopPet.Wpf
             LoadedSkin cached;
             if (extraSkinCache.TryGetValue(normalized, out cached)) return cached;
 
-            if (normalized.EndsWith(".bbmodel", StringComparison.OrdinalIgnoreCase))
+            if (BedrockModelLoader.IsBedrockModelFile(normalized))
             {
-                var model = BedrockModelLoader.LoadBbmodel(normalized);
+                var model = BedrockModelLoader.LoadModel(normalized);
                 if (model == null || model.TexturePngBytes.Count == 0) return null;
                 var texList = new List<Tex2D>();
                 foreach (var png in model.TexturePngBytes)
@@ -663,9 +663,9 @@ namespace DesktopPet.Wpf
 
             if (string.IsNullOrEmpty(normalized) || !File.Exists(normalized)) return false;
 
-            if (normalized.EndsWith(".bbmodel", StringComparison.OrdinalIgnoreCase))
+            if (BedrockModelLoader.IsBedrockModelFile(normalized))
             {
-                var model = BedrockModelLoader.LoadBbmodel(normalized);
+                var model = BedrockModelLoader.LoadModel(normalized);
                 if (model == null || model.TexturePngBytes.Count == 0) return false;
                 foreach (var png in model.TexturePngBytes)
                 {

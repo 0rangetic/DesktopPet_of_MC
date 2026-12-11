@@ -1,7 +1,7 @@
 <Window x:Class="DesktopPet.Wpf.DesktopPetWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="音乐桌宠"
+        Title="DeskCraft"
         Width="240" Height="270"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -73,7 +73,7 @@
                     VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel>
                     <TextBlock Text="🧱 未导入 MC 皮肤" Foreground="White" FontSize="13" FontWeight="SemiBold" TextAlignment="Center" />
-                    <TextBlock Text="右键打开「MC 桌宠」导入 .png 皮肤即可显示 3D 角色"
+                    <TextBlock Text="右键打开「DeskCraft」导入 .png 皮肤或 .bbmodel 模型即可显示 3D 角色"
                                Foreground="#CCDAE4FF" FontSize="11" TextWrapping="Wrap" TextAlignment="Center" Margin="0,6,0,0" LineHeight="16" />
                 </StackPanel>
             </Border>
