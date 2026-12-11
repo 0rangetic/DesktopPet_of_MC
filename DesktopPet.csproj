@@ -11,10 +11,10 @@
     <StartupObject>DesktopPet.Wpf.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.11.0.0</Version>
-    <AssemblyVersion>1.11.0.0</AssemblyVersion>
-    <FileVersion>1.11.0.0</FileVersion>
-    <ProductVersion>1.11.0.0</ProductVersion>
+    <Version>1.22.0.0</Version>
+    <AssemblyVersion>1.22.0.0</AssemblyVersion>
+    <FileVersion>1.22.0.0</FileVersion>
+    <ProductVersion>1.22.0.0</ProductVersion>
     <Product>音乐桌宠与番茄钟</Product>
     <Description>独立音乐桌宠与番茄钟（支持 Minecraft 3D / 音频律动 / AI 歌曲锐评）。</Description>
     <Copyright>Copyright © 2026</Copyright>
@@ -45,6 +45,7 @@
     <Reference Include="NAudio.Wasapi">
       <HintPath>NAudio.Wasapi.dll</HintPath>
     </Reference>
+    <Reference Include="System.IO.Compression" />
     <Reference Include="System.Management" />
     <Reference Include="System.Runtime" />
     <Reference Include="System.Security" />

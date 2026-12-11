@@ -18,21 +18,13 @@
             <Setter Property="IsHitTestVisible" Value="False" />
             <Setter Property="CornerRadius" Value="9" />
             <Setter Property="Margin" Value="1" />
-            <Setter Property="Background">
-                <Setter.Value>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#30FFFFFF" Offset="0" />
-                        <GradientStop Color="#0CFFFFFF" Offset="0.26" />
-                        <GradientStop Color="#00FFFFFF" Offset="0.55" />
-                    </LinearGradientBrush>
-                </Setter.Value>
-            </Setter>
+            <Setter Property="Background" Value="{DynamicResource PetGlassCardGlowBrush}" />
         </Style>
 
         <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="16" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PetTextPrimaryBrush}" />
         </Style>
 
         <Style x:Key="SectionHintStyle" TargetType="TextBlock">
@@ -40,7 +32,33 @@
             <Setter Property="Margin" Value="0,4,0,0" />
             <Setter Property="LineHeight" Value="19" />
             <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource PetTextSecondaryBrush}" />
+        </Style>
+
+        <!-- 语义字阶：正文说明 / 字段标签 / 辅助说明，统一走样式不再散落硬编码字号 -->
+        <Style x:Key="BodyNoteStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+        </Style>
+
+        <Style x:Key="CaptionStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
+        </Style>
+
+        <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource PetTextPrimaryBrush}" />
+        </Style>
+
+        <!-- 折叠区：默认收起次要设置，降低首屏密度 -->
+        <Style x:Key="SectionExpanderStyle" TargetType="Expander">
+            <Setter Property="Margin" Value="0,12,0,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Foreground" Value="{DynamicResource PetTextSecondaryBrush}" />
         </Style>
     </UserControl.Resources>
 
@@ -58,9 +76,9 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel>
                             <TextBlock Text="音乐桌宠与番茄钟" FontSize="24" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+                                       Foreground="{DynamicResource PetTextPrimaryBrush}" />
                             <TextBlock Margin="0,6,0,0" FontSize="13" LineHeight="20" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"
+                                       Foreground="{DynamicResource PetTextSecondaryBrush}"
                                        Text="以 Minecraft 3D 角色为核心：支持自定义皮肤、Litematic 投影场景、同框多角色、音乐律动与专注番茄钟。" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0">
@@ -85,7 +103,7 @@
                     <Ellipse x:Name="AudioStatusDot" Width="8" Height="8" VerticalAlignment="Center" Fill="#2A9D8F" />
                     <TextBlock x:Name="AudioStatusText" Grid.Column="1" Margin="10,0,0,0" FontSize="12.5"
                                Text="音频监听未开启" VerticalAlignment="Center"
-                               Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                               Foreground="{DynamicResource PetTextSecondaryBrush}" />
                     <TextBlock x:Name="TodayStatsText" Grid.Column="2" FontSize="12.5" FontWeight="SemiBold"
                                Text="今日完成：0 🍅" VerticalAlignment="Center"
                                Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
@@ -121,7 +139,7 @@
                             <Button x:Name="StartShortBreakButton" Content="☕ 短休" Padding="14,6" Margin="0,0,8,8"
                                     Click="OnStartShortBreakClick" />
                             <Button x:Name="SwitchNowButton" Content="🎶 立即切到目标曲" Visibility="Collapsed"
-                                    Style="{DynamicResource AccentButtonStyle}" Padding="14,6" Margin="0,0,8,8"
+                                    Padding="14,6" Margin="0,0,8,8"
                                     Click="OnSwitchNowClick" />
                             <Button x:Name="ExtendFocusButton" Content="⏳ +5min 心流顺延" Padding="14,6" Margin="0,0,8,8"
                                     Click="OnExtendFocusClick" />
@@ -146,8 +164,7 @@
                                 <ComboBoxItem Tag="custom" Content="自定义序列" />
                             </ComboBox>
                             <TextBlock x:Name="PresetHintText" Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center"
-                                       FontSize="12" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                                       Style="{StaticResource BodyNoteStyle}" />
                         </Grid>
 
                         <Grid x:Name="CustomStepsPanel" Margin="0,8,0,0" Visibility="Collapsed">
@@ -195,8 +212,7 @@
                         <!-- 目标歌曲配置 -->
                         <StackPanel x:Name="TargetSongPanel" Margin="0,12,0,0">
                             <TextBlock Text="结束后自动切换的目标歌曲（本机音频文件，或歌曲链接 / ID）："
-                                       FontSize="12.5" Margin="0,0,0,6"
-                                       Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                                       Style="{StaticResource BodyNoteStyle}" Margin="0,0,0,6" />
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -211,8 +227,7 @@
                                 <Button Grid.Column="2" Content="试听切歌" Padding="12,5" Margin="8,0,0,0"
                                         Click="OnTestTargetSongClick" />
                             </Grid>
-                            <TextBlock x:Name="TargetSongResolvedText" FontSize="11.5" Margin="0,4,0,0"
-                                       Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                            <TextBlock x:Name="TargetSongResolvedText" Style="{StaticResource CaptionStyle}" Margin="0,4,0,0"
                                        Text="支持选择本机音频文件，或粘贴歌曲分享链接/纯数字 ID。" />
                         </StackPanel>
                     </StackPanel>
@@ -226,7 +241,7 @@
                     <StackPanel Margin="20,18">
                         <TextBlock Text="Minecraft 3D 角色与投影" Style="{StaticResource SectionTitleStyle}" />
                         <TextBlock Style="{StaticResource SectionHintStyle}"
-                                   Text="原生 1024×1024 软渲染：导入 64×64 / 128×128 皮肤 PNG，支持 Litematica 投影、盔甲架命名牌自动换装、红石频谱墙与信标光柱。" />
+                                   Text="原生高清软渲染（支持 1024 / 1536 / 2048 切换）：导入 64×64 / 128×128 皮肤 PNG 或 .bbmodel，支持 Litematica 投影、盔甲架命名牌自动换装、红石频谱墙与信标光柱。" />
 
                         <WrapPanel Margin="0,10,0,0" VerticalAlignment="Center">
                             <TextBlock Text="当前编辑桌宠：" VerticalAlignment="Center" Margin="0,0,8,6" />
@@ -270,35 +285,9 @@
                                 <Button Content="移除当前" Padding="8,4" Margin="6,0,0,0" Click="OnRemoveLitematicClick" />
                             </StackPanel>
                         </WrapPanel>
-                        <WrapPanel Margin="0,2,0,0" VerticalAlignment="Center">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,6">
-                                <TextBlock Text="信标光柱：" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <ComboBox x:Name="McBeaconColorCombo" Width="135" SelectionChanged="OnMcEffectComboChanged">
-                                    <ComboBoxItem Tag="theme" Content="🎨 跟随主题色" />
-                                    <ComboBoxItem Tag="cyan" Content="冰蓝光柱" />
-                                    <ComboBoxItem Tag="white" Content="纯白光柱" />
-                                    <ComboBoxItem Tag="pink" Content="樱花粉光柱" />
-                                    <ComboBoxItem Tag="purple" Content="紫罗兰光柱" />
-                                    <ComboBoxItem Tag="gold" Content="金黄光柱" />
-                                    <ComboBoxItem Tag="green" Content="翡翠绿光柱" />
-                                    <ComboBoxItem Tag="rainbow" Content="彩虹呼吸" />
-                                </ComboBox>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,6">
-                                <TextBlock Text="红石灯联动：" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <ComboBox x:Name="McRedstoneLampCombo" Width="175" SelectionChanged="OnMcEffectComboChanged">
-                                    <ComboBoxItem Tag="wave" Content="彗星追光（余晖跑马）" />
-                                    <ComboBoxItem Tag="meter" Content="多频段频谱墙（FFT）" />
-                                    <ComboBoxItem Tag="sparkle" Content="星空错峰闪烁" />
-                                    <ComboBoxItem Tag="off" Content="关闭联动" />
-                                </ComboBox>
-                            </StackPanel>
-                        </WrapPanel>
-                        <TextBlock x:Name="McLitematicStatusText" FontSize="11.5" Margin="0,4,0,0" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                        <TextBlock x:Name="McLitematicStatusText" Style="{StaticResource CaptionStyle}" Margin="0,4,0,0"
                                    Text="Litematica 投影：未导入（最大支持 6×6×6，可放盔甲架标注人物站位，滚轮放缩/右键旋转）" />
-                        <TextBlock x:Name="McBlockDirText" FontSize="11.5" Margin="0,4,0,0" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                        <TextBlock x:Name="McBlockDirText" Style="{StaticResource CaptionStyle}" Margin="0,4,0,0"
                                    Text="方块材质目录：未设置（使用内置像素色块）" />
 
                         <!-- 多盔甲架同框动态槽位配置（仅当投影检测到 >=2 个盔甲架时自动显示） -->
@@ -326,22 +315,52 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- 角色组合预设（支持盔甲架命名牌编号自动匹配） -->
-                        <Border Background="{DynamicResource SystemControlBackgroundBaseLowBrush}"
-                                CornerRadius="6" Padding="12,10" Margin="0,12,0,0">
-                            <StackPanel>
-                                <TextBlock Text="角色组合预设（皮肤 + 投影 + 灯光 + 人设；切换投影时若盔甲架命名牌匹配编号将自动套用）"
-                                           FontSize="12" FontWeight="SemiBold" Margin="0,0,0,8" TextWrapping="Wrap" />
+                        <!-- 灯光效果与角色组合预设：次要设置，默认收起 -->
+                        <Expander Style="{StaticResource SectionExpanderStyle}" Header="灯光效果与角色组合预设（进阶）">
+                            <StackPanel Margin="0,8,0,0">
                                 <WrapPanel VerticalAlignment="Center">
-                                    <ComboBox x:Name="PresetCombo" Width="170" Margin="0,0,8,6" />
-                                    <Button Content="应用组合" Padding="10,4" Margin="0,0,8,6" Click="OnApplyPresetClick" />
-                                    <Button Content="删除组合" Padding="10,4" Margin="0,0,14,6" Click="OnDeletePresetClick" />
-                                    <TextBox x:Name="PresetNameBox" Width="120" Margin="0,0,6,6"
-                                             ToolTip="输入组合名或盔甲架命名牌编号（如 1、2 或角色名）" />
-                                    <Button Content="💾 保存当前为组合" Padding="10,4" Margin="0,0,0,6" Click="OnSavePresetClick" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,6">
+                                        <TextBlock Text="信标光柱：" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <ComboBox x:Name="McBeaconColorCombo" Width="135" SelectionChanged="OnMcEffectComboChanged">
+                                            <ComboBoxItem Tag="theme" Content="🎨 跟随主题色" />
+                                            <ComboBoxItem Tag="cyan" Content="冰蓝光柱" />
+                                            <ComboBoxItem Tag="white" Content="纯白光柱" />
+                                            <ComboBoxItem Tag="pink" Content="樱花粉光柱" />
+                                            <ComboBoxItem Tag="purple" Content="紫罗兰光柱" />
+                                            <ComboBoxItem Tag="gold" Content="金黄光柱" />
+                                            <ComboBoxItem Tag="green" Content="翡翠绿光柱" />
+                                            <ComboBoxItem Tag="rainbow" Content="彩虹呼吸" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,6">
+                                        <TextBlock Text="红石灯联动：" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <ComboBox x:Name="McRedstoneLampCombo" Width="175" SelectionChanged="OnMcEffectComboChanged">
+                                            <ComboBoxItem Tag="wave" Content="彗星追光（余晖跑马）" />
+                                            <ComboBoxItem Tag="meter" Content="多频段频谱墙（FFT）" />
+                                            <ComboBoxItem Tag="sparkle" Content="星空错峰闪烁" />
+                                            <ComboBoxItem Tag="off" Content="关闭联动" />
+                                        </ComboBox>
+                                    </StackPanel>
                                 </WrapPanel>
+
+                                <!-- 角色组合预设（支持盔甲架命名牌编号自动匹配） -->
+                                <Border Background="{DynamicResource SystemControlBackgroundBaseLowBrush}"
+                                        CornerRadius="6" Padding="12,10" Margin="0,6,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="角色组合预设（皮肤 + 投影 + 灯光 + 人设；切换投影时若盔甲架命名牌匹配编号将自动套用）"
+                                                   FontSize="12" FontWeight="SemiBold" Margin="0,0,0,8" TextWrapping="Wrap" />
+                                        <WrapPanel VerticalAlignment="Center">
+                                            <ComboBox x:Name="PresetCombo" Width="170" Margin="0,0,8,6" />
+                                            <Button Content="应用组合" Padding="10,4" Margin="0,0,8,6" Click="OnApplyPresetClick" />
+                                            <Button Content="删除组合" Padding="10,4" Margin="0,0,14,6" Click="OnDeletePresetClick" />
+                                            <TextBox x:Name="PresetNameBox" Width="120" Margin="0,0,6,6"
+                                                     ToolTip="输入组合名或盔甲架命名牌编号（如 1、2 或角色名）" />
+                                            <Button Content="💾 保存当前为组合" Padding="10,4" Margin="0,0,0,6" Click="OnSavePresetClick" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
-                        </Border>
+                        </Expander>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -355,38 +374,41 @@
                         <TextBlock Style="{StaticResource SectionHintStyle}"
                                    Text="支持任意 OpenAI 兼容接口（本地加密保存于 %LOCALAPPDATA%\DesktopPet\ai-config.json）。右键桌宠可随时发起聊天或锐评当前正在听的歌曲。" />
 
-                        <Grid Margin="0,12,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="90" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
+                        <!-- 接口配置：首次配置后很少再动，默认收起 -->
+                        <Expander Style="{StaticResource SectionExpanderStyle}" Header="接口配置（地址 / 模型 / API Key）">
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="90" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="接口地址：" VerticalAlignment="Center" Margin="0,0,0,8" />
-                            <TextBox Grid.Row="0" Grid.Column="1" x:Name="AiBaseUrlBox" Margin="0,0,0,8"
-                                     ToolTip="例如：https://api.openai.com/v1 或兼容接口地址" />
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="接口地址：" VerticalAlignment="Center" Margin="0,0,0,8" />
+                                <TextBox Grid.Row="0" Grid.Column="1" x:Name="AiBaseUrlBox" Margin="0,0,0,8"
+                                         ToolTip="例如：https://api.openai.com/v1 或兼容接口地址" />
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="模型名称：" VerticalAlignment="Center" Margin="0,0,0,8" />
-                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="AiModelBox" Margin="0,0,0,8"
-                                     ToolTip="例如：gpt-4o-mini、deepseek-chat 等" />
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="模型名称：" VerticalAlignment="Center" Margin="0,0,0,8" />
+                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="AiModelBox" Margin="0,0,0,8"
+                                         ToolTip="例如：gpt-4o-mini、deepseek-chat 等" />
 
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="API Key：" VerticalAlignment="Center" Margin="0,0,0,8" />
-                            <PasswordBox Grid.Row="2" Grid.Column="1" x:Name="AiApiKeyBox" Margin="0,0,0,8"
-                                         ToolTip="使用当前 Windows 用户 DPAPI 加密保存在本地" />
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="API Key：" VerticalAlignment="Center" Margin="0,0,0,8" />
+                                <PasswordBox Grid.Row="2" Grid.Column="1" x:Name="AiApiKeyBox" Margin="0,0,0,8"
+                                             ToolTip="使用当前 Windows 用户 DPAPI 加密保存在本地" />
 
-                            <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
-                                <Button Content="保存 AI 配置" Padding="12,4" Click="OnSaveAiConfigClick" />
-                                <TextBlock x:Name="AiConfigStatusText" VerticalAlignment="Center" Margin="10,0,0,0"
-                                           FontSize="12" Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
-                            </StackPanel>
-                        </Grid>
+                                <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
+                                    <Button Content="保存 AI 配置" Padding="12,4" Click="OnSaveAiConfigClick" />
+                                    <TextBlock x:Name="AiConfigStatusText" VerticalAlignment="Center" Margin="10,0,0,0"
+                                               FontSize="12" Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                                </StackPanel>
+                            </Grid>
+                        </Expander>
 
-                        <WrapPanel Margin="0,12,0,0">
+                        <WrapPanel Margin="0,14,0,0">
                             <Button Content="温柔陪听" Padding="10,4" Margin="0,0,8,8" Click="OnPersonaPresetClick"
                                     Tag="你是一个温柔治愈的桌面音乐桌宠，说话简短温暖（1-2句，45字以内），喜欢陪用户听歌和专注学习。" />
                             <Button Content="毒舌乐评人" Padding="10,4" Margin="0,0,8,8" Click="OnPersonaPresetClick"
@@ -430,10 +452,11 @@
                                 <RowDefinition Height="34" />
                                 <RowDefinition Height="34" />
                                 <RowDefinition Height="34" />
+                                <RowDefinition Height="36" />
                             </Grid.RowDefinitions>
 
                             <TextBlock Grid.Row="0" Grid.Column="0" Text="桌宠尺寸" VerticalAlignment="Center" />
-                            <Slider x:Name="SizeSlider" Grid.Row="0" Grid.Column="1" Minimum="110" Maximum="340" Value="190"
+                            <Slider x:Name="SizeSlider" Grid.Row="0" Grid.Column="1" Minimum="110" Maximum="1000" Value="190"
                                     VerticalAlignment="Center" ValueChanged="OnSliderChanged" />
                             <TextBlock x:Name="SizeValueText" Grid.Row="0" Grid.Column="2" Text="190px"
                                        VerticalAlignment="Center" HorizontalAlignment="Right" />
@@ -449,6 +472,15 @@
                                     VerticalAlignment="Center" ValueChanged="OnSliderChanged" />
                             <TextBlock x:Name="SensitivityValueText" Grid.Row="2" Grid.Column="2" Text="1.25x"
                                        VerticalAlignment="Center" HorizontalAlignment="Right" />
+
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="渲染分辨率" VerticalAlignment="Center" />
+                            <ComboBox x:Name="RenderResolutionCombo" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                      Width="220" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                      SelectionChanged="OnRenderResolutionChanged">
+                                <ComboBoxItem Content="1024×1024（标准）" Tag="1024" />
+                                <ComboBoxItem Content="1536×1536（超清）" Tag="1536" />
+                                <ComboBoxItem Content="2048×2048（极清 2K）" Tag="2048" />
+                            </ComboBox>
                         </Grid>
 
                         <WrapPanel Margin="0,10,0,0">
@@ -466,6 +498,14 @@
                             <CheckBox x:Name="StateEnabledCheck" Content="让它记得你（摸头反应随相处变化）" Margin="0,0,20,8"
                                       ToolTip="只记录亲密度与心情两个值；不显示数值条、没有饥饿与签到。关掉后摸头反应回到无状态时的样子。"
                                       Checked="OnBehaviorCheckChanged" Unchecked="OnBehaviorCheckChanged" />
+                        </WrapPanel>
+
+                        <WrapPanel Margin="0,0,0,0">
+                            <TextBlock Text="隐藏/恢复热键" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <TextBox x:Name="HotkeyBox" Width="180" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                                     ToolTip="点一下输入框，然后按下想用的组合键。被其他程序占用时会提示，并保留原热键。"
+                                     PreviewKeyDown="OnHotkeyBoxKeyDown" />
+                            <TextBlock x:Name="HotkeyStatusText" VerticalAlignment="Center" Margin="10,0,0,0" Opacity="0.8" />
                         </WrapPanel>
 
                         <WrapPanel Margin="0,8,0,0">
@@ -503,41 +543,89 @@
                                        Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
                         </WrapPanel>
 
-                        <Border Background="{DynamicResource SystemControlBackgroundBaseLowBrush}"
-                                BorderBrush="{DynamicResource PetGlassCardBorderBrush}" BorderThickness="1"
-                                CornerRadius="8" Padding="12,8" Margin="0,4,0,0">
-                            <StackPanel>
-                                <Grid Margin="0,0,0,2">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="100" />
-                                        <ColumnDefinition Width="100" />
-                                        <ColumnDefinition Width="140" />
-                                        <ColumnDefinition Width="150" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="62" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="开始" FontSize="11.5"
-                                               Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
-                                    <TextBlock Grid.Column="1" Text="结束" FontSize="11.5"
-                                               Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
-                                    <TextBlock Grid.Column="2" Text="活动" FontSize="11.5"
-                                               Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
-                                    <TextBlock Grid.Column="3" Text="姿态" FontSize="11.5"
-                                               Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
-                                    <TextBlock Grid.Column="4" Text="说明" FontSize="11.5"
-                                               Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
-                                </Grid>
-                                <StackPanel x:Name="LifeBlocksHost" />
-                            </StackPanel>
-                        </Border>
+                        <!-- 作息表编辑：低频操作，默认收起 -->
+                        <Expander Style="{StaticResource SectionExpanderStyle}" Header="作息表时段编辑">
+                            <StackPanel Margin="0,8,0,0">
+                                <Border Background="{DynamicResource SystemControlBackgroundBaseLowBrush}"
+                                        BorderBrush="{DynamicResource PetGlassCardBorderBrush}" BorderThickness="1"
+                                        CornerRadius="8" Padding="12,8">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="100" />
+                                                <ColumnDefinition Width="100" />
+                                                <ColumnDefinition Width="140" />
+                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="62" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="开始" FontSize="11.5"
+                                                       Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
+                                            <TextBlock Grid.Column="1" Text="结束" FontSize="11.5"
+                                                       Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
+                                            <TextBlock Grid.Column="2" Text="活动" FontSize="11.5"
+                                                       Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
+                                            <TextBlock Grid.Column="3" Text="姿态" FontSize="11.5"
+                                                       Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
+                                            <TextBlock Grid.Column="4" Text="说明" FontSize="11.5"
+                                                       Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
+                                        </Grid>
+                                        <StackPanel x:Name="LifeBlocksHost" />
+                                    </StackPanel>
+                                </Border>
 
-                        <WrapPanel Margin="0,10,0,0">
-                            <Button Content="＋ 添加时段" Padding="12,5" Margin="0,0,8,0" Click="OnAddLifeBlockClick" />
-                            <Button Content="恢复默认作息" Padding="12,5" Margin="0,0,8,0" Click="OnResetLifeBlocksClick" />
-                            <TextBlock Text="时间格式 HH:mm，跨零点写 23:00 → 00:30 即可。"
-                                       FontSize="11.5" VerticalAlignment="Center" Margin="6,0,0,0"
-                                       Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
-                        </WrapPanel>
+                                <WrapPanel Margin="0,10,0,0">
+                                    <Button Content="＋ 添加时段" Padding="12,5" Margin="0,0,8,0" Click="OnAddLifeBlockClick" />
+                                    <Button Content="恢复默认作息" Padding="12,5" Margin="0,0,8,0" Click="OnResetLifeBlocksClick" />
+                                    <TextBlock Text="时间格式 HH:mm，跨零点写 23:00 → 00:30 即可。"
+                                               Style="{StaticResource CaptionStyle}" VerticalAlignment="Center" Margin="6,0,0,0" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 卡片 6：MC 车万女仆双向联动 -->
+            <Border Style="{StaticResource GlassCardStyle}" Margin="0,16,0,0">
+                <Grid>
+                    <Border Style="{StaticResource GlassCardGlowStyle}" />
+                    <StackPanel Margin="20,18">
+                        <TextBlock Text="Minecraft 车万女仆双向联动" Style="{StaticResource SectionTitleStyle}" />
+                        <TextBlock Style="{StaticResource SectionHintStyle}"
+                                   Text="MC 运行时通过桥接 Mod 实时同步好感、饱食度与血量；关掉 MC 后自动降级读取存档备份，桌面摸头/投喂/专注会在下次进存档时自动补发。次元零食箱可接收红石脉冲并把食物传送到桌面投喂。" />
+
+                        <!-- 存档绑定：首次配置后很少再动，默认收起 -->
+                        <Expander Style="{StaticResource SectionExpanderStyle}" Header="存档绑定与女仆扫描">
+                            <StackPanel Margin="0,8,0,0">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="存档目录" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <TextBox Grid.Column="1" x:Name="McSavePathBox" Margin="0,0,8,0"
+                                             ToolTip="例如 D:\PCLce\.minecraft\versions\1.20.1-Forge_47.4.20\saves\新的世界 (1)" />
+                                    <Button Grid.Column="2" Content="浏览…" Padding="10,5" Margin="0,0,6,0" Click="OnBrowseMcSaveClick" />
+                                    <Button Grid.Column="3" Content="扫描女仆" Padding="10,5" Click="OnScanMcMaidsClick" />
+                                </Grid>
+
+                                <WrapPanel Margin="0,10,0,0">
+                                    <TextBlock Text="绑定女仆" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <ComboBox x:Name="McMaidCombo" Width="320" Margin="0,0,8,0"
+                                              SelectionChanged="OnMcMaidSelectionChanged" />
+                                    <Button Content="解除绑定" Padding="10,5" Margin="0,0,12,0" Click="OnUnbindMcMaidClick" />
+                                    <CheckBox x:Name="McSyncSkinOnBindCheck" Content="绑定时同步皮肤" IsChecked="True" VerticalAlignment="Center"
+                                              ToolTip="选中女仆时自动匹配本地 .bbmodel / .png 或 MC 自定义模型包并切换当前桌宠皮肤" />
+                                </WrapPanel>
+
+                                <TextBlock x:Name="McSyncStatusText" Margin="0,10,0,0" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                                           Text="尚未绑定 MC 女仆。请先选择存档目录并点击「扫描女仆」。" />
+                            </StackPanel>
+                        </Expander>
                     </StackPanel>
                 </Grid>
             </Border>

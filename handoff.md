@@ -1,16 +1,95 @@
-# DesktopPet 研发交接与更新日志
+﻿# DesktopPet 研发交接与更新日志
 
-- **当前正式版本**：`1.11.0.0`（桌面 MC 微缩生态箱：昼夜双光源 + JSON 模型解析 + 大建筑自适应与方块/流体/火焰完善）
-- **正式发布文件**：`DesktopPet.exe`（529.5 KB / 2026-12-08 16:18）
-- **最近备份**：`backups\DesktopPet_v1.10.0.0_20261208_161810.exe`（`backups\` 已按约定保留最近两份）。
+- **当前正式版本**：`1.22.0.0`（设置页 UI 改造：次要设置折叠降密度 + 语义字阶样式 + 强调按钮每卡片收敛为 1 个；此前 1.21.2.0 / 1.21.0.0：喂食真实 MC 物品图标 + 聊天失焦/5秒自动收起 + 动作/更多毛玻璃二级面板 + 退休旧系统菜单）
+- **正式发布文件**：`DesktopPet.exe`（628.5 KB / 643584 bytes / 2026-12-11 14:01）
+- **最近备份**：`backups\DesktopPet_v1.21.2.0_20261211_135945.exe`、`backups\DesktopPet_v1.20.0.0_20261210_235629.exe`。
 - **版本控制**：项目已于 2026-12-06 20:39 初始化为 git 仓库，首个提交 `c33ef96` 为 v1.9.0.5 基线（1170 个文件）。`bin/ obj/ logs/ backups/ *.zip __srctest/` 已忽略。
-- **下一步方向（用户已确认）**：按亲密度给自主动作加门槛——熟悉（≥30）才挥手 `Wave` / 坐下晃腿 `SitSwing`，亲近（≥70）才打盹 `Sleep`。这是补上「熟悉之后没有新东西」的关键一步，也是 v1.8.1.1 里留的那笔账。
-- **待用户实测（本机环境无法替代）**：① 1.9.0.0 右键「展开/收起场景」、多开拖近/右键「去找 TA 玩」→ 走近淡出合并同框 +「分开玩」、以及启动淡入上浮入场动画；② 1.8.2.1 自主动作（`Stretch` / `Think` / `Curious`）是否不再穿模；③ 1.8.1.1 初次见面招呼。
-- **更新时间**：2026-12-08 16:18
+- **下一步方向**：实机测试 MC 1.20.1 车万女仆双向同步、次元零食箱（GUI 手动 + 红石上升沿 + 漏斗）与桌面投喂链路；后续规划：轻量联机串门。
+- **待用户实测（本机环境无法替代）**：① v1.18.0.0 启动 MC 1.20.1 验证 `desktoppet-bridge-1.0.0.jar` 实时同步、`次元零食箱` 红石脉冲/漏斗转换与右键「🍱 投喂零食」；② v1.15.0.3 YSM 去做客同框保持模型、PNG ↔ YSM 单人动作同步及膝盖弯曲观感；③ v1.15.0.0 YSM 专属动作轮盘与并行眨眼/摇尾巴效果；④ v1.14.0.0 设置页导入 `.bbmodel` 与右键「🎨 切换模型贴图」。
+- **更新时间**：2026-12-11 14:01
 
 ---
 
 ## 更新日志
+
+### v1.22.0.0 (2026-12-11) — 设置页 UI 改造：折叠降密度 + 语义字阶 + 强调色收敛
+- 2026-12-11 14:01 workbuddy：按重写后的改造清单实装设置页 UI（新功能，版本 1.21.2.0 → 1.22.0.0）。
+  - **次要设置折叠降密度**（[DesktopPetView.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml)）：新增 `SectionExpanderStyle`，把 4 处低频设置收进默认收起的 `Expander` —— 卡片2「灯光效果与角色组合预设（进阶）」、卡片3「接口配置（地址 / 模型 / API Key）」、卡片5「作息表时段编辑」、卡片6「存档绑定与女仆扫描」。主流程（选桌宠 / 导入皮肤 / 启用人设 / 锐评 / 开关类）全部留在折叠区外。
+  - **语义字阶样式**：新增 `BodyNoteStyle`(12.5) / `CaptionStyle`(11.5) / `FieldLabelStyle`(13)，替换原先散落的硬编码 `FontSize` + `Foreground` 组合；颜色一律走 `DynamicResource`，深浅双主题不受影响。
+  - **强调按钮每卡片收敛为 1 个**：`SwitchNowButton`（🎶 立即切到目标曲）去掉 `AccentButtonStyle` 降级为次级按钮，避免与卡片1 主按钮「🍅 开始专注」同时出现两个强调色。全页强调按钮由 5 个收敛为 4 个：开启桌宠 / 开始专注 / 导入皮肤 / 立即锐评。
+  - **安全边界**：`TargetSongPanel`、`CustomStepsPanel`、`SwitchNowButton`、`MultiPetSlotsPanel` 四个由代码控制 `Visibility` 的元素保持在折叠区外，避免代码设 `Visible` 时被折叠区吞掉；已用脚本校验 68 个 `x:Name` 无重复、上述 4 个元素均未被 `Expander` 包裹。
+  - **未采纳原清单的两条**：① 倒计时改深色 `#1A1917` —— 会打掉夜间主题（夜间 ink 为 `#EDE6D9`），且现状已是强调色 34px/Bold 非「浅米黄看不清」；② 去掉描边改用 `#E6E4DE` 填充分层 —— 实测卡片 `#EEEDE8` 对控件底 `#E6E4DE` 仅 **1.08:1**、对描边 `#D0CFC8` 仅 1.33:1，均远低于 WCAG 1.4.11 的 3:1 门槛，去描边后输入框会糊进卡片。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 643584 bytes / `FileVersion=1.22.0.0`；`backups\` 已清理至最近两份（v1.21.2.0 / v1.20.0.0）。
+  - **待用户实机确认**：折叠区默认收起后的首屏观感、4 个折叠标题在深浅主题下的可读性；折叠区内的下拉框/输入框在首次展开时是否正常回填当前配置值。
+
+### v1.21.0.0 (2026-12-11) — VPet 浮层全面精修与真实食物图标
+- 2026-12-11 00:01 antigravity：完成右键浮层 6 项实机体验优化与旧原生菜单退休（新功能，版本 1.20.0.0 → 1.21.0.0）。
+  - **喂食真实物品图标**（[McMaidSyncService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/McMaidSyncService.cs)、[PetQuickMenuWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/PetQuickMenuWindow.xaml.cs)）：新增 `TryLoadMcItemIcon` 从 MC 版本 jar 提取原版 16×16 食物 PNG 像素风清晰缩放显示，Mod 食物自动匹配分类 Emoji。
+  - **独立「🎭 动作」与「⋯ 更多」毛玻璃二级面板**（[PetQuickMenuWindow.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/PetQuickMenuWindow.xaml)、[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs)）：彻底移除老式系统 `ContextMenu`，动作/贴图切换、生态光影、锐评歌曲、串门/分开玩、重置视角、鼠标穿透均在统一毛玻璃浮层内完成；底部「✕ 隐藏」明确为「✕ 隐藏桌宠」。
+  - **聊天框自动收起与专注暂停修复**（[DesktopPetWindow.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml)、[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs)）：聊天输入条失去焦点或 5 秒无操作自动隐藏；专注按钮基于 `IsPaused` 准确切换「开始专注 / 暂停专注 / 继续专注」。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 633856 bytes / `FileVersion=1.21.0.0`；`backups\` 已清理至最近两份。
+
+### v1.20.0.0 (2026-12-10) — 绑定 MC 女仆时自动同步皮肤与模型
+- 2026-12-10 23:20 antigravity：新增绑定女仆时的皮肤/模型自动匹配与切换（新功能，版本 1.19.0.0 → 1.20.0.0）。
+  - **智能匹配与多贴图对齐**（[McMaidSyncService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/McMaidSyncService.cs)）：新增 `TryResolveSkinForMaid`，结合女仆 `YsmModelId`、`ModelId`、名称及中英文别名（如 `winefox` ↔ `酒狐`），依次检索本地预设/皮肤目录及 MC `tlm_custom_pack`、`config\yes_steve_model\custom` 中的 `.bbmodel` / `.png`，并按 `YsmModelTexture` 自动对齐 `.bbmodel` 内嵌贴图索引。
+  - **设置页开关与即时应用**（[DesktopPetView.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml)、[DesktopPetView.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml.cs)）：新增默认勾选的「绑定时同步皮肤」复选框，绑定下拉框选中后自动切换皮肤并显示匹配结果（未命中时保留原皮肤不覆盖）。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 631808 bytes / `FileVersion=1.20.0.0`；`backups\` 已清理至最近两份。
+
+### v1.19.0.0 (2026-12-10) — VPet 风格右键快捷浮层 + 桌面饱食度流逝 + 飘字强反馈
+- 2026-12-10 23:18 antigravity：重做右键交互为 VPet 风格快捷浮层与独立喂食面板，恢复离线饱食度时间流逝并新增头顶飘字反馈（新功能，版本 1.18.0.1 → 1.19.0.0）。
+  - **VPet 风格右键浮层与喂食面板**（[PetQuickMenuWindow.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/PetQuickMenuWindow.xaml)、[PetQuickMenuWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/PetQuickMenuWindow.xaml.cs)、[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs)）：右键弹出圆角毛玻璃浮层，顶部展示女仆名称、MC 在线/桌面陪伴徽章及好感/饱食/血量三条进度条；中部 2×3 快捷按钮（喂食、聊天、动作、场景、专注、设置）；点击「🍱 喂食」切换为独立零食袋面板支持连续投喂并实时刷新进度条；底部保留「⋯ 完整菜单」入口。
+  - **桌面离线饱食度时间流逝**（[McMaidSyncService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/McMaidSyncService.cs)、[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetController.cs)）：MC 离线时在桌宠运行期间按每 45 分钟 `-1` 点饱食度自然消耗（下限 `0`，不掉血不饿死，持久化至 `mc-offline-hunger.json`，防休眠跨天误扣）。
+  - **头顶飘字强反馈**（[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs)）：新增 `ShowFloatingFeedback()`，摸头飘字 `+1 好感 ♥`，投喂飘字 `+N 饱食  +M 好感 ♥` 并配合弹簧弹跳与台词。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 628224 bytes / `FileVersion=1.19.0.0`；`backups\` 已清理至最近两份。
+
+### v1.18.0.0 (2026-12-10) — MC 1.20.1 车万女仆双向同步 + 「次元零食箱」
+- 2026-12-10 22:38 antigravity：完成 Forge 1.20.1 桥接 Mod（含红石脉冲次元零食箱）与 DesktopPet 双向同步集成（新功能，版本 1.17.0.0 → 1.18.0.0）。
+  - **Forge 1.20.1 桥接 Mod**（[mc-bridge-mod/](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/build.gradle)）：
+    - 本地 HTTP 服务 `127.0.0.1:28945`（[BridgeHttpServer.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/BridgeHttpServer.java)、[MaidReflectionHelper.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/MaidReflectionHelper.java)）：反射读写 `EntityMaid` / `FavorabilityManager`（实测车万女仆 1.5.3 好感阈值 `0 / 64 / 192 / 384`），提供 `/status`、`/maids`、`/maid/favorability`、`/maid/feed`。
+    - **次元零食箱**（`desktoppet_bridge:snack_box`，[SnackBoxBlock.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/SnackBoxBlock.java)、[SnackBoxBlockEntity.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/SnackBoxBlockEntity.java)、[SnackPantryStorage.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/SnackPantryStorage.java)）：9 格容器支持漏斗输入、GUI「传送到桌面」按钮与红石信号上升沿自动转换，识别原版/Mod 食物并原子写入 `%LOCALAPPDATA%\DesktopPet\mc-snack-pantry.json`。已编译 `desktoppet-bridge-1.0.0.jar`（39,373 bytes）并部署至 `D:\PCLce\.minecraft\versions\1.20.1-Forge_47.4.20\mods\`。
+  - **DesktopPet 双向联动**（[McMaidSyncService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/McMaidSyncService.cs)、[DesktopPetConfig.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetConfig.cs)、[PetBondService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/PetBondService.cs)、[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetController.cs)、[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs)、[DesktopPetView.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml)、[DesktopPetView.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml.cs)）：
+    - 在线直连桥接 Mod 实时读写，离线自动降级读取 `data\maid_backups\*.dat` 快照（离线暂停饥饿/掉血），桌宠摸头/聊天/专注/音乐/投喂收益记录至 `mc-pending-deltas.json` 并在 MC 上线时自动补发。
+    - 设置页新增「Minecraft 车万女仆双向联动」绑定面板；桌宠右键顶部展示好感等级/饱食/血量与「🍱 投喂零食」子菜单；低饱食/低血量触发 30 分钟冷却轻气泡提醒；AI 对话注入 MC 女仆实时状态。
+  - **验证**：Gradle `build` 成功（`desktoppet-bridge-1.0.0.jar` 已部署）；`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 608768 bytes / `FileVersion=1.18.0.0`；`backups\` 已清理至最近两份。
+
+### v1.16.0.0 (2026-12-09) — 更大缩放上限 + 可切换高清渲染分辨率
+- 2026-12-09 22:55 antigravity：放宽桌宠缩放上限并支持 1024 / 1536 / 2048 三档渲染分辨率（新功能，版本 1.15.0.3 → 1.16.0.0）。
+  - **更大缩放上限**（[DesktopPetConfig.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetConfig.cs)、[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs)、[DesktopPetView.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml)）：桌宠显示尺寸 `SizePx` 滚轮与设置滑块上限统一放宽至 `1000 px`；3D 内部镜头缩放 `UserZoom` 上限从 `2.4f` 放宽至 `4.0f`。
+  - **动态高清分辨率**（[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/MinecraftSkinRenderer.cs)、[DesktopPetView.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml)、[DesktopPetView.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml.cs)）：将渲染缓冲改为动态可重建的 `1024×1024` / `1536×1536` / `2048×2048`（默认 `2048×2048`），`Project()` 焦距按 `ssW / 1024f` 等比自适应以保持画面占比一致，设置页新增「渲染分辨率」下拉框并持久化至 `RenderResolution`。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 569856 bytes / `FileVersion=1.16.0.0`；`backups\` 已清理至最近两份。
+
+### 宣传视频物料（2026-12-09 22:47）— 不涨版本号
+- antigravity：v1.15.0.3 实测确认，备份解冻；新增 `docs/launch/2026-12-09-发布物料_v1.md`（分镜 + 逐镜头录制清单）与 `2026-12-09-字幕_v1.srt`。下一步：用户录素材，由 agent 用 ffmpeg 剪辑成片。
+
+### v1.15.0.1 ~ v1.15.0.3 (2026-12-09) — YSM 修复与同框/动作映射适配
+- **2026-12-09 21:07 antigravity（v1.15.0.1）**：修复 `.bbmodel` 动画关键帧 X/Y 轴旋转与 X 轴位移手性反向导致的膝盖反折（[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/MinecraftSkinRenderer.cs#L2486-L2501) `RenderBedrockBone` 对 `bp.Rx`、`bp.Ry`、`bp.Px` 取反），并通过酒狐动态 GIF 验证。`DesktopPet.exe` 567296 bytes / `FileVersion=1.15.0.1`。
+- **2026-12-09 21:13 antigravity（v1.15.0.2）**：修复多盔甲架 Litematic 场景下使用 `.bbmodel` 模型时因 `skinTex == null` 引发的 `NullReferenceException` 崩溃（[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/MinecraftSkinRenderer.cs#L870-L878) 补齐 `bedrockModel` 分流与 `DrawSkinQuad` 空纹理兜底）。`DesktopPet.exe` 567296 bytes / `FileVersion=1.15.0.2`。
+- **2026-12-09 22:20 antigravity（v1.15.0.3）**：修复 YSM 模型去做客时回退为 PNG 的问题（[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/MinecraftSkinRenderer.cs) `LoadedSkin` 与 `GetOrLoadExtraSkin` 支持 `.bbmodel` 访客渲染），并完善 PNG ↔ YSM 单人动作映射（[BedrockAnimationPlayer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/BedrockAnimationPlayer.cs#L28-L82) `Music`/`SpinDance`/`DjBeat`/`Pat`/`Bow`/`Salute`/`Think` 等区分映射，多人合作动作回退 `idle`）。`DesktopPet.exe` 568320 bytes / `FileVersion=1.15.0.3`。
+
+### v1.15.0.0 (2026-12-09) — YSM 专属动作轮盘替换 + 并行眨眼/耳动/摇尾巴
+- 2026-12-09 21:03 antigravity：完成 YSM 专属动作轮盘替换、安全并行环境轨道叠加与去传统位移防穿模（新功能，版本 1.14.0.0 → 1.15.0.0）。
+  - **专属动作筛选与并行轨道叠加**（[BedrockAnimationPlayer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/BedrockAnimationPlayer.cs)）：新增 `GetPlayableAnimations` 过滤 `tac:*`、`carryon:*`、`vehicle$`、`gui` 等模组/内部轨道并按优先级排序；新增 `SampleWithAmbientParallels` 自动叠加含 `ear`/`tail`/`hair`/`eyelid`/`eyebrow`/`eyedot`/`foxeye` 且不含整体/特效骨骼的 `pre_parallel`/`parallel` 轨道（实现眨眼、耳动、摇尾巴叠加）。
+  - **YSM 专属轮盘与防穿模**（[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/MinecraftSkinRenderer.cs)、[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs)）：`RenderBedrockModel` 优先使用 `BedrockAnimationOverride` 并移除传统 `BodyY` 垂直位移干扰；加载 `.bbmodel` 时右键「🎭 动作轮盘」自动替换为模型自带专属动作列表（顶部保留「自动」）。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 567296 bytes / `FileVersion=1.15.0.0`；`backups\` 已清理至最近两份。
+
+### v1.14.0.0 (2026-12-09) — `.bbmodel` 导入放行与内嵌多贴图切换（阶段 3）
+- 2026-12-09 20:49 antigravity：完成 `.bbmodel` 设置页导入放行与右键内嵌多贴图一键切换（新功能，版本 1.13.0.0 → 1.14.0.0）。
+  - **配置与路径放行**（[DesktopPetConfig.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetConfig.cs)）：`IsValidMinecraftSkinPath` 放行 `.bbmodel` 文件；`DesktopPetConfig` 与 `PetProfile` 新增 `BedrockTextureIndex` 持久化字段。
+  - **导入与贴图切换 UI**（[DesktopPetView.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetView.xaml.cs)、[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs)、[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetController.cs)、[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/MinecraftSkinRenderer.cs)）：设置页导入皮肤对话框支持选择 `.png` 或 `.bbmodel`；当模型包含多套内嵌贴图时，桌宠右键菜单自动显示「🎨 切换模型贴图」子菜单并持久化当前选择（例如酒狐红白 `skin.png` / 蓝白 `winefox_blue.png`）。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 562688 bytes / `FileVersion=1.14.0.0`；`backups\` 已清理至最近两份。
+
+### v1.13.0.0 (2026-12-09) — YSM / Blockbench `.bbmodel` 骨骼树与关键帧动画引擎
+- 2026-12-09 20:43 antigravity：完成 `.bbmodel` 原生模型加载、骨骼树 FK 渲染与关键帧动画播放（阶段 1 + 阶段 2，版本 1.12.0.0 → 1.13.0.0）。
+  - **`.bbmodel` 解析器**（[BedrockModelLoader.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/BedrockModelLoader.cs)）：解析 `resolution`、内嵌 Base64 贴图、490+ 方块元素的 `from`/`to`/`origin`/`rotation`/`inflate` 与逐面 UV、`outliner` 嵌套骨骼树及 `animations` 关键帧轨道。
+  - **关键帧与 Molang 播放器**（[BedrockAnimationPlayer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/BedrockAnimationPlayer.cs)）：支持线性插值、`loop`/`hold`/`once` 与轻量 Molang（`query.anim_time`、`math.sin`/`cos` 角度制及四则运算），并自动映射至 `Idle` / `Walk` / `SitSwing` / `Sleep` / `Wave` / `Music` 等现有动作池。
+  - **骨骼树 FK 渲染接入**（[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/MinecraftSkinRenderer.cs)）：`LoadSkin` 自动识别 `.bbmodel`，在 `RenderBedrockModel` 中按父子骨骼递归变换并复用透视投影与光影管线，头部骨骼叠加鼠标视线追踪。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 560640 bytes / `FileVersion=1.13.0.0`；已用 `d:\Edge_Download\大正女仆酒狐.bbmodel` 渲染 `Idle`/`SitSwing`/`Music` 动态 GIF 验证。
+
+### v1.12.0.0 (2026-12-09) — 轻陪伴养成 v2：陪伴收益接入 + 亲密度动作池解锁
+- 2026-12-09 20:24 antigravity：完成「路线 A：桌面生态挂件为主 + 轻陪伴养成为辅」升级并定版发布（新功能，版本 1.11.0.0 → 1.12.0.0）。
+  - **陪伴收益与防刷边界**（[PetBondService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/PetBondService.cs)、[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetController.cs)）：界面仍仅展示「相处 N 天 · 档位」，不暴露亲密度数值，暂不加破冰系数；摸头增加 30 秒收益冷却；聊天成功接入 `RecordChat`；番茄钟仅在成功完成（`TotalCompleted` 递增）时单次奖励（`FocusWeight=8.0`）；音乐陪伴仅在播放中、窗口可见且非休眠跳变（`elapsed <= 2min`）时按分钟累计，每 10 分钟奖励一次（`MusicWeight=2.0`），每日上限 6 次。
+  - **动作池解锁与不抢操作缓播**（[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPetWindow.xaml.cs)）：`TryIdleAct()` 按档位解锁动作——熟悉（`≥30`）解锁 `Wave` 与 `SitSwing`，亲近（`≥70`）仅在距上次交互 `≥10 分钟` 时以 15% 低概率触发 `Sleep`；跨档升级提示与番茄钟完成庆祝通过 `TryFlushPendingFeedback()` 缓播，若正在拖拽、交互、专注、安静时段或不可见则延后至空闲时补播。
+  - **验证**：`build.ps1` 编译 0 警告 0 错误，根目录 `DesktopPet.exe` 546304 bytes / `FileVersion=1.12.0.0`；`backups\` 已清理至最近 2 份。待用户实机按上述节奏与边界测试。
 
 ### v1.11.0.0 (2026-12-08) — 桌面 MC 微缩生态箱：昼夜双光源 + 原版 JSON 模型解析 + 大建筑适配
 - 2026-12-08 16:18 antigravity：完成桌面 MC 微缩生态箱系列升级并定版发布（新功能，版本 1.10.0.0 → 1.11.0.0）。
@@ -233,3 +312,5 @@
 - **prompt 改动**：`DesktopPetAiService.cs` 锐评请求改为场景化括号 —— "（我们正一起听《X》，刚好唱到「…」；…）"，歌词从"解读对象"回归"情绪线索"；加入 `CommentAngles` 四条切入视角（对歌词即时反应 / 歌名联想 / 听歌习惯玩笑 / 自言自语）按次轮换；指令改成"你是陪我听歌的桌宠，不是点评员……像平时聊天那样随口说一句，口语化、带点你自己的小情绪"。无歌词分支也统一为场景化构造。
 - **采样参数**：`temperature` 0.85→1.1，新增 `top_p` 0.92、`presence_penalty` 0.4，提升多样性并抑制历史重复。
 - **发布**：发布前备份 v1.4.0.0（17:11:43），四处版本同步升到 1.5.0.0，build 0 警告 0 错误；发布后清理最旧备份，最终仅保留 v1.3.1.0 / v1.4.0.0 两份。待用户实测锐评是否摆脱公式化。
+
+- 2026-12-10 15:05 antigravity：v1.17.0.0 自定义热键。DesktopPetConfig.cs 新增 HotkeyMods/HotkeyKey（默认 Ctrl+Alt+P）；DesktopPetController.cs 删除 P/H/D/Shift+P 四键自动回退，启动只试配置组合，新增 TrySetHotkey（试注册=冲突检测，失败恢复旧热键）与 FormatHotkey；DesktopPetView.xaml(.cs) 行为区新增热键录入框与状态文字，不做组合合理性校验。构建 0 警告 0 错误，exe 1.17.0.0，备份 1.16.0.0 已存。待用户实测：录入、被占用提示、重启后保留。
