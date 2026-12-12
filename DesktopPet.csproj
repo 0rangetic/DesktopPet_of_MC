@@ -16,6 +16,9 @@
     <FileVersion>1.30.0.4</FileVersion>
     <ProductVersion>1.30.0.4</ProductVersion>
     <Product>DeskCraft</Product>
+    <Authors>0rangetic</Authors>
+    <Company>DeskCraft Open Source</Company>
+    <RepositoryUrl>https://github.com/0rangetic/DesktopPet_of_MC</RepositoryUrl>
     <Description>DeskCraft · MC 3D 桌宠与微缩生态箱（支持皮肤/.bbmodel/Litematic 投影、音乐律动、番茄钟、AI 陪听与车万女仆联动）。</Description>
     <Copyright>Copyright © 2026</Copyright>
     <OutputPath>bin\x64\Release\</OutputPath>
