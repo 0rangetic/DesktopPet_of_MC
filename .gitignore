@@ -21,6 +21,17 @@ Thumbs.db
 desktop.ini
 *.lnk
 
-# Agent 运行痕迹（保留 memory 与 skills 文档）
-.workbuddy/tmp/
+# 根目录运行期产物（由 build.ps1 复制，正式发布见 Releases）
+/DeskCraft.exe
+/DeskCraft.exe.config
+/*.dll
+
+# 个人辅助脚本
+chat-exporter-web.py
+chat-exporter.html
+export-antigravity-chat.py
+启动对话导出.bat
+
+# Agent 运行痕迹
+.workbuddy/
 .tmp/

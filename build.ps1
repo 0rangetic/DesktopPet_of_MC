@@ -15,7 +15,7 @@ for ($i = 0; $i -lt 20 -and (Get-Process -Name "DeskCraft" -ErrorAction Silently
 }
 
 Copy-Item -LiteralPath $builtExe -Destination $rootExe -Force
-@("DeskCraft.exe.config", "ModernWpf.dll", "ModernWpf.Controls.dll", "System.ValueTuple.dll") | ForEach-Object {
+@("DeskCraft.exe.config", "ModernWpf.dll", "ModernWpf.Controls.dll", "System.ValueTuple.dll", "NAudio.Core.dll", "NAudio.Wasapi.dll") | ForEach-Object {
     $src = Join-Path $buildOutDir $_
     if (Test-Path -LiteralPath $src) {
         Copy-Item -LiteralPath $src -Destination (Join-Path $PSScriptRoot $_) -Force
