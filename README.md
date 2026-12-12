@@ -105,9 +105,10 @@ Release 压缩包同级附带精选 `预设场景包/`（含樱花木阳台、�
 ## 下载与运行
 
 ### 从 Release 下载运行（推荐）
-1. 前往仓库 [Releases](../../releases) 页面下载最新压缩包（如 `DeskCraft_v1.30.0.4.zip`）。
+1. 前往仓库 [Releases](../../releases) 页面下载最新压缩包（如 `DeskCraft_v1.30.0.4.zip`），可核对同页附带的 `SHA256SUMS.txt` 校验文件完整性。
 2. **完整解压到独立文件夹**（请勿在压缩包内直接双击运行）。
 3. 双击解压目录 `DeskCraft/` 中的 `DeskCraft.exe` 启动；右键系统托盘图标或桌宠可打开设置、切换显示/隐藏、查看运行日志或退出。
+   - **首次运行提示**：在代码签名正式生效前（或新版本初期信誉积累期），若 Windows SmartScreen 弹出「Windows 已保护你的电脑」，点击**「更多信息 → 仍要运行」**即可。
 4. 在设置页输入正版玩家 ID 拉取皮肤（或导入本地 `.png` / `.bbmodel` / `.json` 模型），并选择同级 `预设场景包/` 中的 `.litematic` 投影即可进入场景；如需联动 MC 1.20.1 车万女仆，将同级的 `desktoppet-bridge-1.0.0.jar` 放入游戏 `mods/` 文件夹即可。
 
 **下载包内容说明：**
@@ -175,3 +176,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 
 - 源码按 [MIT License](LICENSE) 开源。
 - **非官方声明**：本项目是独立的 Minecraft 粉丝向工具，与 Mojang AB / Microsoft 无任何关联。请在遵守 Minecraft EULA 的前提下使用你自己的本地资源包与皮肤文件。
+
+### 代码签名政策（Code Signing Policy）
+
+- **签名机制**：本项目的官方 GitHub Actions 发布流水线产物计划使用 [SignPath.io](https://signpath.io/) 提供的免费代码签名服务，并使用由 [SignPath Foundation](https://signpath.org/) 颁发的开源代码签名证书进行签名。
+- **团队角色**：本项目的代码提交者（Committers）与审核者（Reviewers）均为仓库维护者（`0rangetic`）。
+- **隐私与安全承诺**：本项目基于 MIT 协议完全开源，不包含任何遥测、广告或捆绑软件；所有外部网络请求均由用户主动触发（如输入正版 ID 拉取皮肤、或用户自行配置 AI API 接口后发起对话），详见上文「AI 陪听、长期记忆与角色人设」说明。
