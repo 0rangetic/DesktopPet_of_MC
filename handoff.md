@@ -1,18 +1,18 @@
 ﻿# DeskCraft 研发交接与更新日志
 
-- **当前正式版本**：`2.2.0.0`（2026-12-17 00:25，跨次元原创Buff「归心似箭」「女仆的祝福」+ 旅行酒狐双轨跨次元记忆闭环）
-- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.2.0.0`）
-- **最近备份**：`backups\DeskCraft_v2.1.0.0_20261217_0025.exe`、`backups\DeskCraft_v1.30.0.4_20261211_2250.exe`
+- **当前正式版本**：`2.3.0.0`（2026-12-18，跨次元魂符·跨存档搬家 + Mod 1.1.0 首次编入 v2.2 Buff/日记内容并安装至 mods）
+- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.3.0.0`）
+- **最近备份**：`backups\DeskCraft_v2.2.0.0_20261218_1521.exe`、`backups\DeskCraft_v2.1.0.0_20261217_0025.exe`
 - **永久归档**：`archive\DeskCraft_v1.30.0.4.exe`（`FileVersion=1.30.0.4`，去播放器化前的最终版）
-- **最近备份**：`backups\DeskCraft_v1.29.0.4_20261211_2225.exe`、`backups\DeskCraft_v1.28.0.2_20261211_2110.exe`
-- **版本控制**：git 仓库（基线 `c33ef96`，最近提交 `0184739`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
-- **下一步方向**：重新编译 `mc-bridge-mod`（本机无 Gradle 环境，需在有 Gradle/JDK 的环境编译 `desktoppet-bridge-1.0.0.jar` 使次元零食箱同步写入 `%LOCALAPPDATA%\DeskCraft\`）；实机测试 MC 1.20.1 车万女仆双向同步、次元零食箱与桌面投喂链路；后续规划：轻量联机串门
+- **桥接 Mod**：`desktoppet-bridge-1.1.0.jar`（已编译并安装至 `D:\PCLce\.minecraft\versions\1.20.1-Forge_47.4.20\mods\`，旧版 `1.0.0` 已移至 `backups\desktoppet-bridge-1.0.0_old.jar`）
+- **版本控制**：git 仓库（基线 `c33ef96`，v2.2 留档 `508c631`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
+- **下一步方向**：实机测试 MC 1.20.1 下 `desktoppet-bridge-1.1.0.jar` 的基础联动、Buff/日记、以及「跨次元魂符」跨存档搬家全链路；后续规划：轻量联机串门
 - **待用户实测（本机无法替代）**：
-  1. MC 1.20.1 启动验证 `desktoppet-bridge-1.0.0.jar` 实时同步、`次元零食箱`（GUI / 漏斗 / 红石上升沿）与桌面投喂
-  2. `v1.25.0.0` 绑定女仆自动生成人设（已有绑定需重选女仆触发）与瘦身后锐评手感
-  3. `v1.22`~`v1.24` 设置页首屏密度、折叠区回填、标题栏导航条窄屏换行与滚动高亮
-  4. `v1.14`~`v1.15` YSM `.bbmodel` 导入、多贴图切换、专属动作轮盘、并行眨眼/耳动/摇尾巴与做客同框
-- **更新时间**：`2026-12-17`
+  1. MC 1.20.1 启动验证 `desktoppet-bridge-1.1.0.jar` 实时同步、`次元零食箱`、原创 Buff（「归心似箭」「女仆的祝福」）与跨次元日记
+  2. 跨次元魂符：背包/物品栏未清空时转出被拒并列出阻塞项
+  3. 跨次元魂符：正常转出后魂符变空、生成 `%LOCALAPPDATA%\DeskCraft\maid-passport.json`、桌宠招手入场
+  4. 跨次元魂符：切换新存档执行 `/deskcraft passport import` 或桌面「转入当前存档」，放出后名字/外观/好感一致；再次导入被拒（已消耗）
+- **更新时间**：`2026-12-18`
 
 ---
 
@@ -28,7 +28,17 @@
 
 ---
 
-## 近期版本日志（v1.22.0.0 ~ v2.2.0.0）
+## 近期版本日志（v1.22.0.0 ~ v2.3.0.0）
+
+### v2.3.0.0 (2026-12-18) — 跨次元魂符·跨存档搬家 + Mod 1.1.0 首次编入 v2.2（antigravity）
+- **Mod 首次编入 v2.2 内容并升级至 1.1.0**（[PassportStorage.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/PassportStorage.java)、[DesktopPetBridgeMod.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/DesktopPetBridgeMod.java)、[BridgeHttpServer.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/BridgeHttpServer.java)）：
+  - 复用缓存 Gradle 8.10.2 将 v2.2 原创 Buff/日记源码与新增跨次元魂符护照一并编入 `desktoppet-bridge-1.1.0.jar` 并安装至 MC 1.20.1 `mods` 目录。
+  - 复用车万女仆原版 `smart_slab_has_maid` / `smart_slab_empty` 的 `MaidInfo` 完整实体 NBT，在 `%LOCALAPPDATA%\DeskCraft\maid-passport.json` 实现单槽位原子转出（写后读回 SNBT 一致性校验，通过才替换为空魂符）与安全转入（改写 `Owner` 为当前玩家、清理 `UUID`/`MaidRestrictCenter`/`Leash`/`Passengers`、校验 `ForgeRegistries.ITEMS` 存在性后发还魂符并标记 `consumed`）。
+  - 严格转出白名单：盔甲栏/主副手/饰品栏仅放行 `minecraft:`（排除潜影盒/收纳袋等容器）与 `touhou_little_maid:` 物品；`MaidInventory`/`MaidHideInventory`/`MaidTaskInventory`/`MaidBackpackData` 必须清空，否则整体拒绝并逐条列出阻塞项。
+  - 注册指令 `/deskcraft passport export|import|status` 及 HTTP 端点 `GET /passport`、`POST /passport/export`、`POST /passport/import`。
+- **桌面端接入**（[McMaidSyncService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Companion/McMaidSyncService.cs)、[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/App/DesktopPetController.cs)、[DesktopPetView.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/DesktopPetView.xaml)、[DesktopPetView.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/DesktopPetView.xaml.cs)）：
+  - 新增本地护照读取与桥接操作封装；在 MC 同步轮询中监听护照状态变化，转出时触发可见桌宠 `PlayEntranceAnimation` 招手入场，消耗时弹窗提示。
+  - 设置页 `CardMc` 新增「跨次元魂符（跨存档搬家）」折叠区（转出/转入/刷新按钮及阻塞清单展示）。
 
 ### v2.2.0.0 (2026-12-17) — 跨次元原创Buff + 旅行酒狐跨次元记忆闭环（antigravity）
 - **Mod端原创Buff与跨次元日记**（[DesktopPetBridgeMod.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/DesktopPetBridgeMod.java)、[CrossDimDiaryStorage.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/CrossDimDiaryStorage.java)、[CrossDimEvents.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/CrossDimEvents.java)、[BridgeHttpServer.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/BridgeHttpServer.java)）：
@@ -127,3 +137,4 @@
 - 2026-12-11 workbuddy（同日回退上一步火焰）：用户反馈火焰渲染形态不符预期（"井字变十字"），要求改了就回退。核查确认工作区 .cs 改动均为其他工具遗留、本次未改任何渲染源码；火焰"十字交叉面片"是 `MinecraftBlockGeometry.cs` 既有实现，非本次引入。已将 `8.litematic` 恢复至加火前状态：palette 移除 fire（回到 9 项），(0,2,3)/(5,2,3) 恢复云杉栅栏（4 格栅栏全回到位），总块数 98。端到端验证：无 fire、锚点/频谱墙/对称不变。纯素材改动。
 - 2026-12-16 antigravity：发布 `v2.1.0.0`（原定 `1.31.0.0` 升级为 `2.1.0.0`），并将 `v1.30.0.4` 永久归档至 `archive\DeskCraft_v1.30.0.4.exe`；完成去播放器化重新定位瘦身，`build.ps1` 0 警告 0 错误通过。
 - 2026-12-17 antigravity：发布 `v2.2.0.0`，落地跨次元原创Buff（「归心似箭」「女仆的祝福」）与旅行酒狐双轨跨次元记忆闭环（C# 端 `build.ps1` 0 警告 0 错误通过；`mc-bridge-mod` Java 源码与语言文件已写入，待有 Gradle 环境编译 jar）。
+- 2026-12-18 antigravity：发布 `v2.3.0.0`，实装「跨次元魂符（跨存档搬家）」并首次将 v2.2+v2.3 Mod 源码编入 `desktoppet-bridge-1.1.0.jar` 安装至 mods 目录；Gradle `build` 与 `build.ps1`（0 警告 0 错误）通过，游戏内全链路待实测。

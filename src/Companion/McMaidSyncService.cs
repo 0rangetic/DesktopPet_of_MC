@@ -78,6 +78,31 @@ namespace DesktopPet.Wpf
         public string Reason { get; set; } = "";
     }
 
+    internal sealed class McPassportInfo
+    {
+        public int Version { get; set; }
+        public string Status { get; set; } = "";
+        public string MaidName { get; set; } = "";
+        public string ModelId { get; set; } = "";
+        public bool IsYsm { get; set; }
+        public string YsmModelId { get; set; } = "";
+        public int Favorability { get; set; }
+        public int Experience { get; set; }
+        public string SourceWorld { get; set; } = "";
+        public string ExportedAt { get; set; } = "";
+        public string ConsumedAt { get; set; } = "";
+        public string TargetWorld { get; set; } = "";
+        public string McVersion { get; set; } = "";
+        public string TlmVersion { get; set; } = "";
+    }
+
+    internal sealed class McPassportActionResult
+    {
+        public bool Ok { get; set; }
+        public string Message { get; set; } = "";
+        public List<string> Blockers { get; set; } = new List<string>();
+    }
+
     internal sealed class McFeedResult
     {
         public bool Success { get; set; }
@@ -1920,6 +1945,87 @@ namespace DesktopPet.Wpf
                 }
             }
             return result;
+        }
+
+        private static string PassportPath
+        {
+            get { return Path.Combine(CrossDiaryDir, "maid-passport.json"); }
+        }
+
+        public McPassportInfo ReadPassport()
+        {
+            try
+            {
+                if (!File.Exists(PassportPath)) return null;
+                string raw = File.ReadAllText(PassportPath, Encoding.UTF8);
+                var dict = serializer.Deserialize<Dictionary<string, object>>(raw);
+                if (dict == null) return null;
+                return new McPassportInfo
+                {
+                    Version = ReadInt(dict, "version", 1),
+                    Status = ReadStr(dict, "status", ""),
+                    MaidName = ReadStr(dict, "maidName", ""),
+                    ModelId = ReadStr(dict, "modelId", ""),
+                    IsYsm = ReadBool(dict, "isYsm", false),
+                    YsmModelId = ReadStr(dict, "ysmModelId", ""),
+                    Favorability = ReadInt(dict, "favorability", 0),
+                    Experience = ReadInt(dict, "experience", 0),
+                    SourceWorld = ReadStr(dict, "sourceWorld", ""),
+                    ExportedAt = ReadStr(dict, "exportedAt", ""),
+                    ConsumedAt = ReadStr(dict, "consumedAt", ""),
+                    TargetWorld = ReadStr(dict, "targetWorld", ""),
+                    McVersion = ReadStr(dict, "mcVersion", ""),
+                    TlmVersion = ReadStr(dict, "tlmVersion", "")
+                };
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public Task<McPassportActionResult> ExportPassportAsync()
+        {
+            return PostPassportActionAsync("/passport/export");
+        }
+
+        public Task<McPassportActionResult> ImportPassportAsync()
+        {
+            return PostPassportActionAsync("/passport/import");
+        }
+
+        private async Task<McPassportActionResult> PostPassportActionAsync(string path)
+        {
+            try
+            {
+                string raw = await HttpRequestAsync("POST", BridgeBaseUrl + path, "{}").ConfigureAwait(false);
+                var dict = serializer.Deserialize<Dictionary<string, object>>(raw);
+                if (dict == null)
+                {
+                    return new McPassportActionResult { Ok = false, Message = "桥接返回了空响应。" };
+                }
+                bool ok = ReadBool(dict, "ok", false);
+                string msg = ok ? ReadStr(dict, "message", "") : ReadStr(dict, "error", "");
+                if (string.IsNullOrWhiteSpace(msg)) msg = ReadStr(dict, "message", "");
+                var blockers = new List<string>();
+                if (dict.TryGetValue("blockers", out object bObj) && bObj is System.Collections.IEnumerable seq)
+                {
+                    foreach (var item in seq)
+                    {
+                        string s = Convert.ToString(item, CultureInfo.InvariantCulture);
+                        if (!string.IsNullOrWhiteSpace(s)) blockers.Add(s);
+                    }
+                }
+                return new McPassportActionResult { Ok = ok, Message = msg ?? "", Blockers = blockers };
+            }
+            catch
+            {
+                return new McPassportActionResult
+                {
+                    Ok = false,
+                    Message = "MC 未运行或桥接 Mod 未加载（请确认已安装 desktoppet-bridge-1.1.0.jar 并进入存档）。"
+                };
+            }
         }
     }
 }

@@ -644,6 +644,23 @@
                                            Text="尚未绑定 MC 女仆。请先选择存档目录并点击「扫描女仆」。" />
                             </StackPanel>
                         </Expander>
+
+                        <!-- 跨次元魂符：单槽位跨存档搬家 -->
+                        <Expander Style="{StaticResource SectionExpanderStyle}" Header="跨次元魂符（跨存档搬家）" Margin="0,8,0,0" Expanded="OnPassportExpanderExpanded">
+                            <StackPanel Margin="0,8,0,0">
+                                <TextBlock FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                                           Text="先在 MC 里用原版「魂符」收起女仆并拿在主手，再点击「转出手中魂符」；换到新存档后点击「转入当前存档」，即可发还魂符右键放出。转出前请清空女仆物品栏与背包，仅允许原版与车万女仆随身装备。" />
+                                <WrapPanel Margin="0,10,0,0">
+                                    <Button x:Name="McPassportExportBtn" Content="转出手中魂符" Padding="12,5" Margin="0,0,8,6" Click="OnExportPassportClick" />
+                                    <Button x:Name="McPassportImportBtn" Content="转入当前存档" Padding="12,5" Margin="0,0,8,6" Click="OnImportPassportClick" />
+                                    <Button x:Name="McPassportRefreshBtn" Content="刷新状态" Padding="10,5" Margin="0,0,0,6" Click="OnRefreshPassportClick" />
+                                </WrapPanel>
+                                <TextBlock x:Name="McPassportStatusText" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                                           Text="当前跨次元魂符槽位为空。" />
+                            </StackPanel>
+                        </Expander>
                     </StackPanel>
                 </Grid>
             </Border>

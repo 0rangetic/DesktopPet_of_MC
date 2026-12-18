@@ -1764,6 +1764,7 @@ namespace DesktopPet.Wpf
                     ? transientMcStatusNote
                     : (McSyncStatusText.Text + "\n" + transientMcStatusNote);
             }
+            RefreshPassportStatusText();
         }
 
         private void OnBrowseMcSaveClick(object sender, RoutedEventArgs e)
@@ -1901,6 +1902,102 @@ namespace DesktopPet.Wpf
             {
                 syncingUi = false;
             }
+        }
+
+        private void OnPassportExpanderExpanded(object sender, RoutedEventArgs e)
+        {
+            RefreshPassportStatusText();
+        }
+
+        private void OnRefreshPassportClick(object sender, RoutedEventArgs e)
+        {
+            RefreshPassportStatusText();
+        }
+
+        private async void OnExportPassportClick(object sender, RoutedEventArgs e)
+        {
+            if (controller == null) return;
+            SetPassportButtonsEnabled(false);
+            if (McPassportStatusText != null) McPassportStatusText.Text = "正在转出手中魂符…";
+            try
+            {
+                var res = await controller.ExportPassportAsync();
+                ShowPassportActionResult(res);
+            }
+            finally
+            {
+                SetPassportButtonsEnabled(true);
+            }
+        }
+
+        private async void OnImportPassportClick(object sender, RoutedEventArgs e)
+        {
+            if (controller == null) return;
+            SetPassportButtonsEnabled(false);
+            if (McPassportStatusText != null) McPassportStatusText.Text = "正在转入当前存档…";
+            try
+            {
+                var res = await controller.ImportPassportAsync();
+                ShowPassportActionResult(res);
+            }
+            finally
+            {
+                SetPassportButtonsEnabled(true);
+            }
+        }
+
+        private void SetPassportButtonsEnabled(bool enabled)
+        {
+            if (McPassportExportBtn != null) McPassportExportBtn.IsEnabled = enabled;
+            if (McPassportImportBtn != null) McPassportImportBtn.IsEnabled = enabled;
+            if (McPassportRefreshBtn != null) McPassportRefreshBtn.IsEnabled = enabled;
+        }
+
+        private void ShowPassportActionResult(McPassportActionResult res)
+        {
+            if (McPassportStatusText == null) return;
+            if (res == null)
+            {
+                McPassportStatusText.Text = "操作未返回结果。";
+                return;
+            }
+            if (res.Ok)
+            {
+                RefreshPassportStatusText(res.Message);
+                return;
+            }
+            var sb = new System.Text.StringBuilder();
+            sb.Append(string.IsNullOrWhiteSpace(res.Message) ? "操作失败。" : res.Message);
+            if (res.Blockers != null && res.Blockers.Count > 0)
+            {
+                foreach (var b in res.Blockers)
+                {
+                    sb.AppendLine().Append("  • ").Append(b);
+                }
+            }
+            McPassportStatusText.Text = sb.ToString();
+        }
+
+        private void RefreshPassportStatusText(string prefixMessage = null)
+        {
+            if (McPassportStatusText == null || controller == null) return;
+            var p = controller.ReadPassport();
+            string summary;
+            if (p == null || string.IsNullOrWhiteSpace(p.Status))
+            {
+                summary = "当前跨次元魂符槽位为空。";
+            }
+            else
+            {
+                string stateLabel = string.Equals(p.Status, "stored", StringComparison.OrdinalIgnoreCase)
+                    ? "待转入（魂符中）"
+                    : "已消耗（已迁入 " + (string.IsNullOrWhiteSpace(p.TargetWorld) ? "新世界" : p.TargetWorld) + "）";
+                string name = string.IsNullOrWhiteSpace(p.MaidName) ? "未命名女仆" : p.MaidName;
+                summary = $"住着：{name} | 好感：{p.Favorability} | 来源世界：{p.SourceWorld} | 状态：{stateLabel}";
+            }
+            McPassportStatusText.Text = string.IsNullOrWhiteSpace(prefixMessage)
+                ? summary
+                : prefixMessage + "\n" + summary;
         }
     }
 }

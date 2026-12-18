@@ -13,10 +13,14 @@ import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.extensions.IForgeMenuType;
 import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
+import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -108,6 +112,55 @@ public class DesktopPetBridgeMod {
         if (httpServer != null) {
             httpServer.stop();
             httpServer = null;
+        }
+    }
+
+    @SubscribeEvent
+    public void onRegisterCommands(RegisterCommandsEvent event) {
+        event.getDispatcher().register(
+                Commands.literal("deskcraft")
+                        .then(Commands.literal("passport")
+                                .then(Commands.literal("export").executes(ctx -> {
+                                    if (!(ctx.getSource().getEntity() instanceof ServerPlayer player)) {
+                                        ctx.getSource().sendFailure(Component.literal("该指令只能由在线玩家执行。"));
+                                        return 0;
+                                    }
+                                    PassportStorage.Result res = PassportStorage.exportHeld(player);
+                                    sendPassportResult(player, res);
+                                    return res.ok ? 1 : 0;
+                                }))
+                                .then(Commands.literal("import").executes(ctx -> {
+                                    if (!(ctx.getSource().getEntity() instanceof ServerPlayer player)) {
+                                        ctx.getSource().sendFailure(Component.literal("该指令只能由在线玩家执行。"));
+                                        return 0;
+                                    }
+                                    PassportStorage.Result res = PassportStorage.importTo(player);
+                                    sendPassportResult(player, res);
+                                    return res.ok ? 1 : 0;
+                                }))
+                                .then(Commands.literal("status").executes(ctx -> {
+                                    var map = PassportStorage.statusMap();
+                                    boolean exists = Boolean.TRUE.equals(map.get("exists"));
+                                    if (!exists) {
+                                        ctx.getSource().sendSuccess(() -> Component.literal("§7[DeskCraft] 跨次元魂符槽位当前为空。"), false);
+                                    } else {
+                                        String msg = String.format("§b[DeskCraft] 护照状态: %s | 女仆: %s | 好感: %s | 来源: %s",
+                                                map.get("status"), map.get("maidName"), map.get("favorability"), map.get("sourceWorld"));
+                                        ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
+                                    }
+                                    return 1;
+                                })))
+        );
+    }
+
+    private static void sendPassportResult(ServerPlayer player, PassportStorage.Result res) {
+        if (res.ok) {
+            player.sendSystemMessage(Component.literal("§a[DeskCraft] " + res.message));
+        } else {
+            player.sendSystemMessage(Component.literal("§c[DeskCraft] " + res.message));
+            for (String blocker : res.blockers) {
+                player.sendSystemMessage(Component.literal("§c  - " + blocker));
+            }
         }
     }
 

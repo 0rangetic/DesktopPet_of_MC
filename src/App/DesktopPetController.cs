@@ -23,6 +23,7 @@ namespace DesktopPet.Wpf
         private readonly DispatcherTimer mcSyncTimer;
         private readonly Dictionary<string, DateTime> lastMcWarnUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private DateTime lastBondTickUtc = DateTime.UtcNow;
+        private string lastPassportSignature;
         private int lastCompletedPomodoros;
         private System.Windows.Media.Color? lastAppliedUiAccent;
         private bool hasAppliedUiAccent;
@@ -1248,10 +1249,55 @@ namespace DesktopPet.Wpf
                         : "🏠 刚刚看到你在 MC 里" + latest.Summary + "，我就在这里守着你呢~";
                     ShowBubble(bubble);
                 }
+
+                CheckPassportTransition();
             }
             finally
             {
                 Interlocked.Exchange(ref mcSyncBusy, 0);
+            }
+        }
+
+        internal McPassportInfo ReadPassport()
+        {
+            return mcSync.ReadPassport();
+        }
+
+        internal System.Threading.Tasks.Task<McPassportActionResult> ExportPassportAsync()
+        {
+            return mcSync.ExportPassportAsync();
+        }
+
+        internal System.Threading.Tasks.Task<McPassportActionResult> ImportPassportAsync()
+        {
+            return mcSync.ImportPassportAsync();
+        }
+
+        private void CheckPassportTransition()
+        {
+            var p = mcSync.ReadPassport();
+            string curSig = p == null ? "none" : (p.Status ?? "") + "|" + (p.ExportedAt ?? "");
+            if (lastPassportSignature == null)
+            {
+                lastPassportSignature = curSig;
+                return;
+            }
+            if (string.Equals(lastPassportSignature, curSig, StringComparison.Ordinal)) return;
+
+            bool wasStored = lastPassportSignature.StartsWith("stored|", StringComparison.OrdinalIgnoreCase);
+            lastPassportSignature = curSig;
+
+            if (p != null && string.Equals(p.Status, "stored", StringComparison.OrdinalIgnoreCase))
+            {
+                string maidName = string.IsNullOrWhiteSpace(p.MaidName) ? "她" : p.MaidName;
+                ForEachVisibleWindow(w => w.PlayEntranceAnimation(maidName + "已经收进跨次元魂符啦，下个世界见~"));
+                mcSync.RecordDesktopNote("刚把" + maidName + "收进跨次元魂符，准备跨存档搬家");
+            }
+            else if (wasStored && p != null && string.Equals(p.Status, "consumed", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowBubble("搬家完成~在新世界也请多关照");
+                string maidName = string.IsNullOrWhiteSpace(p.MaidName) ? "女仆" : p.MaidName;
+                mcSync.RecordDesktopNote("已在新世界迎回" + maidName);
             }
         }
 

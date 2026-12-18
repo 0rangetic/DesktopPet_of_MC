@@ -52,6 +52,9 @@ public class BridgeHttpServer {
             httpServer.createContext("/maid/feed", this::handleFeed);
             httpServer.createContext("/bless", this::handleBless);
             httpServer.createContext("/diary", this::handleDiary);
+            httpServer.createContext("/passport", this::handlePassport);
+            httpServer.createContext("/passport/export", this::handlePassportExport);
+            httpServer.createContext("/passport/import", this::handlePassportImport);
             httpServer.start();
             DesktopPetBridgeMod.LOGGER.info("DesktopPet Bridge HTTP listening on 127.0.0.1:{}", PORT);
         } catch (IOException e) {
@@ -75,7 +78,7 @@ public class BridgeHttpServer {
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("online", true);
         resp.put("world", mcServer.getWorldData().getLevelName());
-        resp.put("version", "1.0.0");
+        resp.put("version", "1.1.0");
         sendJson(ex, 200, resp);
     }
 
@@ -256,6 +259,62 @@ public class BridgeHttpServer {
         Map<String, Object> resp = CrossDimDiaryStorage.toApiMap();
         resp.put("ok", true);
         sendJson(ex, 200, resp);
+    }
+
+    private void handlePassport(HttpExchange ex) throws IOException {
+        if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, Map.of("error", "Method not allowed"));
+            return;
+        }
+        Map<String, Object> resp = PassportStorage.statusMap();
+        resp.put("ok", true);
+        sendJson(ex, 200, resp);
+    }
+
+    private void handlePassportExport(HttpExchange ex) throws IOException {
+        handlePassportAction(ex, true);
+    }
+
+    private void handlePassportImport(HttpExchange ex) throws IOException {
+        handlePassportAction(ex, false);
+    }
+
+    private void handlePassportAction(HttpExchange ex, boolean isExport) throws IOException {
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, Map.of("error", "Method not allowed"));
+            return;
+        }
+        try {
+            CompletableFuture<PassportStorage.Result> fut = new CompletableFuture<>();
+            mcServer.execute(() -> {
+                try {
+                    List<ServerPlayer> players = mcServer.getPlayerList().getPlayers();
+                    if (players.isEmpty()) {
+                        fut.complete(PassportStorage.Result.fail("没有在线玩家。", List.of()));
+                        return;
+                    }
+                    ServerPlayer player = players.get(0);
+                    PassportStorage.Result res = isExport
+                            ? PassportStorage.exportHeld(player)
+                            : PassportStorage.importTo(player);
+                    if (res.ok) {
+                        player.sendSystemMessage(Component.literal("§a[DeskCraft] " + res.message));
+                    } else {
+                        player.sendSystemMessage(Component.literal("§c[DeskCraft] " + res.message));
+                        for (String b : res.blockers) {
+                            player.sendSystemMessage(Component.literal("§c  - " + b));
+                        }
+                    }
+                    fut.complete(res);
+                } catch (Throwable t) {
+                    fut.completeExceptionally(t);
+                }
+            });
+            PassportStorage.Result res = fut.get(3, TimeUnit.SECONDS);
+            sendJson(ex, 200, res.toApiMap());
+        } catch (Exception e) {
+            sendJson(ex, 200, Map.of("ok", false, "error", e.getMessage() == null ? "internal error" : e.getMessage()));
+        }
     }
 
     private Entity findMaidByUuid(String uuidStr) {
