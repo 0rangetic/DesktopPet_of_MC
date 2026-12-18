@@ -58,7 +58,6 @@
                               Margin="0,0,8,0"
                               VerticalAlignment="Center"
                               SelectionChanged="OnAccentModeChanged">
-                        <ComboBoxItem Content="🎵 跟随专辑色" Tag="album" />
                         <ComboBoxItem Content="💻 跟随系统色" Tag="system" />
                         <ComboBoxItem Content="🔴 网易红" Tag="#D63333" />
                         <ComboBoxItem Content="🔵 晴空蓝" Tag="#0078D4" />

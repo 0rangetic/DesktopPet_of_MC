@@ -8,9 +8,8 @@ using NAudio.Wave;
 namespace DesktopPet
 {
     /// <summary>
-    /// 轻量级播放器进程音频节拍分析器：自动匹配正在运行的音乐播放器进程（QQ音乐 / 网易云 / 酷狗 / 酷我 /
-    /// Spotify / Apple Music / 洛雪 / foobar2000 / MusicBee），捕获其进程树音频，
-    /// 输出实时能量与低频鼓点脉冲供桌宠弹簧动画使用。
+    /// 轻量级系统总音频节拍分析器：通过 WASAPI Loopback 捕获系统默认输出设备的音频流，
+    /// 输出实时能量、低频鼓点脉冲与 6 频段频谱供桌宠弹簧动画及舞台红石灯使用。
     /// </summary>
     internal sealed class DesktopPetAudioMeter : IDisposable
     {
@@ -167,43 +166,11 @@ namespace DesktopPet
 
         private void RunLoop(CancellationToken token, int gen)
         {
-            bool supportsProcessLoopback = true;
-            try
-            {
-                supportsProcessLoopback = ProcessAudioCapture.WindowsBuild >= 20348;
-            }
-            catch
-            {
-                supportsProcessLoopback = false;
-            }
-
-            if (!supportsProcessLoopback)
-            {
-                if (IsCurrentSession(token, gen))
-                    statusText = "当前系统低于 Win11 Build 20348，仅按播放状态律动";
-                return;
-            }
-
             while (IsCurrentSession(token, gen))
             {
-                string playerName;
-                int pid = FindMusicPlayerPid(out playerName);
-                if (pid <= 0)
-                {
-                    if (IsCurrentSession(token, gen))
-                    {
-                        energy = 0f;
-                        beatImpulse = 0f;
-                        netEaseActive = false;
-                        statusText = "等待音乐播放器启动（QQ音乐 / 网易云 / 酷狗）…";
-                    }
-                    if (WaitCancel(token, 1500)) break;
-                    continue;
-                }
-
                 try
                 {
-                    CaptureProcessLoop(pid, playerName, token, gen);
+                    CaptureSystemLoop(token, gen);
                 }
                 catch (OperationCanceledException)
                 {
@@ -216,24 +183,31 @@ namespace DesktopPet
                         energy = 0f;
                         beatImpulse = 0f;
                         netEaseActive = false;
-                        statusText = "音频监听重试中：" + ex.Message;
+                        statusText = "系统音频监听重试中：" + ex.Message;
                     }
                     if (WaitCancel(token, 2000)) break;
                 }
             }
         }
 
-        private void CaptureProcessLoop(int pid, string playerName, CancellationToken token, int gen)
+        private void CaptureSystemLoop(CancellationToken token, int gen)
         {
-            var format = WaveFormat.CreateIeeeFloatWaveFormat(44100, 2);
-            using (var client = ProcessAudioCapture.Activate(pid))
+            using (var enumerator = new MMDeviceEnumerator())
+            using (var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia))
+            using (var client = device.AudioClient)
             {
+                var format = client.MixFormat;
+                int channels = Math.Max(1, format.Channels);
+                bool isFloat = format.Encoding == WaveFormatEncoding.IeeeFloat
+                    || (format is WaveFormatExtensible ext && ext.SubFormat == new Guid("00000003-0000-0010-8000-00aa00389b71"));
+                int bytesPerSample = Math.Max(2, format.BitsPerSample / 8);
+
                 client.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.Loopback, 400000, 0, format, Guid.Empty);
                 using (var capture = client.AudioCaptureClient)
                 {
                     client.Start();
                     if (IsCurrentSession(token, gen))
-                        statusText = "已连接 " + playerName + " 音频流 (PID " + pid + ")";
+                        statusText = "已连接系统总音频流";
 
                     // 简易一阶低通滤波器提取低频鼓点（约 180Hz 截止）
                     float lowpass = 0f;
@@ -244,7 +218,6 @@ namespace DesktopPet
                     float shortEnergyAvg = 0.15f; // ~1.5s 窗口
                     float longEnergyAvg = 0.15f;  // ~15s 窗口
                     long silentTicks = 0;
-                    int pidCheckCounter = 0;
                     const int FftSize = 512;
                     float[] fftRing = new float[FftSize];
                     int fftWritePos = 0;
@@ -252,6 +225,7 @@ namespace DesktopPet
                     float[] fftIm = new float[FftSize];
                     float[] smoothBands = new float[6];
                     float[] sampleBuffer = null; // 线程私有复用缓冲，避免每包音频分配
+                    short[] pcm16Buffer = null;
 
                     try
                     {
@@ -278,12 +252,6 @@ namespace DesktopPet
                                     if (silentTicks > 45) netEaseActive = false;
                                 }
 
-                                pidCheckCounter++;
-                                if (pidCheckCounter >= 120)
-                                {
-                                    pidCheckCounter = 0;
-                                    if (!IsProcessAlive(pid)) break;
-                                }
                                 Thread.Sleep(15);
                                 continue;
                             }
@@ -304,16 +272,34 @@ namespace DesktopPet
                                         }
                                         else
                                         {
-                                            int totalSamples = numFrames * 2;
+                                            int totalSamples = numFrames * channels;
                                             if (sampleBuffer == null || sampleBuffer.Length < totalSamples)
                                                 sampleBuffer = new float[totalSamples];
-                                            Marshal.Copy(dataPtr, sampleBuffer, 0, totalSamples);
+
+                                            if (isFloat)
+                                            {
+                                                Marshal.Copy(dataPtr, sampleBuffer, 0, totalSamples);
+                                            }
+                                            else if (bytesPerSample == 2)
+                                            {
+                                                if (pcm16Buffer == null || pcm16Buffer.Length < totalSamples)
+                                                    pcm16Buffer = new short[totalSamples];
+                                                Marshal.Copy(dataPtr, pcm16Buffer, 0, totalSamples);
+                                                for (int s = 0; s < totalSamples; s++)
+                                                    sampleBuffer[s] = pcm16Buffer[s] / 32768f;
+                                            }
+                                            else
+                                            {
+                                                Array.Clear(sampleBuffer, 0, totalSamples);
+                                            }
 
                                             double sumSq = 0;
                                             double bassSq = 0;
-                                            for (int i = 0; i < totalSamples; i += 2)
+                                            for (int i = 0; i < totalSamples; i += channels)
                                             {
-                                                float mono = (sampleBuffer[i] + sampleBuffer[i + 1]) * 0.5f;
+                                                float mono = channels >= 2
+                                                    ? (sampleBuffer[i] + sampleBuffer[i + 1]) * 0.5f
+                                                    : sampleBuffer[i];
                                                 sumSq += mono * mono;
                                                 lowpass += lpAlpha * (mono - lowpass);
                                                 bassSq += lowpass * lowpass;
@@ -452,70 +438,6 @@ namespace DesktopPet
                 smoothBands[b] = val > smoothBands[b]
                     ? (smoothBands[b] * 0.35f + val * 0.65f)
                     : (smoothBands[b] * 0.84f + val * 0.16f);
-            }
-        }
-
-        private static int FindMusicPlayerPid(out string playerName)
-        {
-            playerName = "";
-            var targets = new[]
-            {
-                Tuple.Create("QQMusic", "QQ音乐"),
-                Tuple.Create("cloudmusic", "网易云音乐"),
-                Tuple.Create("KuGou", "酷狗音乐"),
-                Tuple.Create("kwmusic", "酷我音乐"),
-                Tuple.Create("Spotify", "Spotify"),
-                Tuple.Create("AppleMusic", "Apple Music"),
-                Tuple.Create("lx-music-desktop", "洛雪音乐"),
-                Tuple.Create("foobar2000", "foobar2000"),
-                Tuple.Create("MusicBee", "MusicBee")
-            };
-
-            foreach (var target in targets)
-            {
-                try
-                {
-                    var procs = System.Diagnostics.Process.GetProcessesByName(target.Item1);
-                    if (procs == null || procs.Length == 0) continue;
-                    int fallbackPid = 0;
-                    int matchedPid = 0;
-                    foreach (var p in procs)
-                    {
-                        try
-                        {
-                            if (fallbackPid == 0) fallbackPid = p.Id;
-                            if (matchedPid == 0 && p.MainWindowHandle != IntPtr.Zero)
-                                matchedPid = p.Id;
-                        }
-                        catch { }
-                        finally { p.Dispose(); }
-                    }
-                    if (matchedPid > 0)
-                    {
-                        playerName = target.Item2;
-                        return matchedPid;
-                    }
-                    if (fallbackPid > 0)
-                    {
-                        playerName = target.Item2;
-                        return fallbackPid;
-                    }
-                }
-                catch { }
-            }
-            return 0;
-        }
-
-        private static bool IsProcessAlive(int pid)
-        {
-            try
-            {
-                using (var p = System.Diagnostics.Process.GetProcessById(pid))
-                    return !p.HasExited;
-            }
-            catch
-            {
-                return false;
             }
         }
 

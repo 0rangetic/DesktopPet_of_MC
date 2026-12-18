@@ -1,7 +1,9 @@
 ﻿# DeskCraft 研发交接与更新日志
 
-- **当前正式版本**：`1.30.0.4`（2026-12-11 22:55，多开单只独立隐藏/显示 + 内存与多开流畅度优化 + 多人阵型动作菜单恢复 + Bedrock `.json` 动画/贴图修复 + 零食袋图标异步预加载）
-- **正式发布文件**：`DeskCraft.exe`（698.5 KB / 715264 bytes / `FileVersion=1.30.0.4`）
+- **当前正式版本**：`2.2.0.0`（2026-12-17 00:25，跨次元原创Buff「归心似箭」「女仆的祝福」+ 旅行酒狐双轨跨次元记忆闭环）
+- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.2.0.0`）
+- **最近备份**：`backups\DeskCraft_v2.1.0.0_20261217_0025.exe`、`backups\DeskCraft_v1.30.0.4_20261211_2250.exe`
+- **永久归档**：`archive\DeskCraft_v1.30.0.4.exe`（`FileVersion=1.30.0.4`，去播放器化前的最终版）
 - **最近备份**：`backups\DeskCraft_v1.29.0.4_20261211_2225.exe`、`backups\DeskCraft_v1.28.0.2_20261211_2110.exe`
 - **版本控制**：git 仓库（基线 `c33ef96`，最近提交 `0184739`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
 - **下一步方向**：重新编译 `mc-bridge-mod`（本机无 Gradle 环境，需在有 Gradle/JDK 的环境编译 `desktoppet-bridge-1.0.0.jar` 使次元零食箱同步写入 `%LOCALAPPDATA%\DeskCraft\`）；实机测试 MC 1.20.1 车万女仆双向同步、次元零食箱与桌面投喂链路；后续规划：轻量联机串门
@@ -10,7 +12,7 @@
   2. `v1.25.0.0` 绑定女仆自动生成人设（已有绑定需重选女仆触发）与瘦身后锐评手感
   3. `v1.22`~`v1.24` 设置页首屏密度、折叠区回填、标题栏导航条窄屏换行与滚动高亮
   4. `v1.14`~`v1.15` YSM `.bbmodel` 导入、多贴图切换、专属动作轮盘、并行眨眼/耳动/摇尾巴与做客同框
-- **更新时间**：`2026-12-11`
+- **更新时间**：`2026-12-17`
 
 ---
 
@@ -26,7 +28,22 @@
 
 ---
 
-## 近期版本日志（v1.22.0.0 ~ v1.30.0.4）
+## 近期版本日志（v1.22.0.0 ~ v2.2.0.0）
+
+### v2.2.0.0 (2026-12-17) — 跨次元原创Buff + 旅行酒狐跨次元记忆闭环（antigravity）
+- **Mod端原创Buff与跨次元日记**（[DesktopPetBridgeMod.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/DesktopPetBridgeMod.java)、[CrossDimDiaryStorage.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/CrossDimDiaryStorage.java)、[CrossDimEvents.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/CrossDimEvents.java)、[BridgeHttpServer.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/BridgeHttpServer.java)）：
+  - 注册 2 个原创 `MobEffect`：「归心似箭（`homeward_bound`）」——面朝绑定女仆/家的方向奔跑时自动获得移速与跳跃加成；「女仆的祝福（`maid_blessing`）」——苦力怕主动逃离持有该Buff的玩家。
+  - 新增共享日记 `%LOCALAPPDATA%\DeskCraft\mc-cross-diary.json` 与 `/bless`、`/diary` HTTP 端点：支持桌面完成番茄钟/深夜陪伴后发放离线或实时祝福、爱心粒子与聊天栏迎回台词；记录跨维度/阵亡的宅家留守与同行出游双轨足迹。
+  - 注：Java 源码与中英文语言文件已就绪，待有 JDK/Gradle 环境编译 `desktoppet-bridge-1.0.0.jar`。
+- **桌宠端跨次元闭环接入**（[McMaidSyncService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Companion/McMaidSyncService.cs)、[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/App/DesktopPetController.cs)）：
+  - 番茄钟专注完成时向 MC 推送「归心似箭」+「女仆的祝福」（离线自动暂存）；深夜聊天自动记录现实日记。
+  - 定时轮询 MC 足迹并弹出桌面回忆气泡，同时注入 `[MC跨次元记忆]` 至 AI 对话与摸头上下文。
+
+### v2.1.0.0 (2026-12-16) — 产品重新定位与去播放器化瘦身（antigravity）
+- **删除播放器强耦合模块**：彻底移除 [DesktopPetLyricProvider.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Audio/DesktopPetLyricProvider.cs)、[NetEaseTransport.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Audio/NetEaseTransport.cs)、[SongNavigation.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Audio/SongNavigation.cs)、[ProcessAudioCapture.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Audio/ProcessAudioCapture.cs)。
+- **音频律动退级为系统总音频**（[DesktopPetAudioMeter.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Audio/DesktopPetAudioMeter.cs)）：移除播放器进程检测，统一采用系统默认输出设备 WASAPI Loopback 总音频采集，继续驱动桌宠鼓点律动与红石灯 6 频段频谱。
+- **番茄钟退级为自定义提示音效**（[PomodoroTimerService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Companion/PomodoroTimerService.cs)、[DesktopPetConfig.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/App/DesktopPetConfig.cs)、[DesktopPetView.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/DesktopPetView.xaml)）：移除 `WaitingSongEnd` 等曲完切歌、立即切歌与歌曲链接解析；专注结束动作简化为「仅桌面提示（`notify_only`）」与「播放自定义提示音效（`play_sound`，未指定则回退系统提示音）」，并保留「试听音效」。
+- **清理 AI「锐评歌曲」与歌名/封面联动**（[DesktopPetAiService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Companion/DesktopPetAiService.cs)、[OfflineChatResponder.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Companion/OfflineChatResponder.cs)、[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/App/DesktopPetController.cs)、[App.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/App/App.xaml.cs)、[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/DesktopPetWindow.xaml.cs)、[SettingsWindow.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/SettingsWindow.xaml)）：移除设置页/托盘/右键菜单的锐评歌曲入口，移除后台播放器轮询与专辑封面取色。
 
 ### v1.30.0.4 (2026-12-11) — 补丁收敛与体验修复（antigravity）
 - **Bedrock `.json`（酒狐等）模型动画与贴图修复**（[BedrockModelLoader.cs](BedrockModelLoader.cs)、[BedrockAnimationPlayer.cs](BedrockAnimationPlayer.cs)）：过滤跨模型变体贴图与尺寸不匹配贴图，解析配套 `.animation.json` / `.main.animation.json` 骨骼关键帧并兼容 `"loop": true` 循环标志。
@@ -108,3 +125,5 @@
 - 2026-12-11 workbuddy（第三次微调，用户指出 duo 与菌光体不对称）：`8.litematic` 盔甲架锚点由 (1.5,2,2.5)/(3.5,2,2.5) 改为 **(1.5,2,2.5)/(4.5,2,2.5)**，菌光体基座方块由 x=1/3 改为 **x=1/4**，中线金块拆为 x=2/3 两块（98 块不变）。原因：6 格宽墙的方块中心(x+0.5)中心=3.0，原 duo 中心 2.5 偏左半格；现墙/锚点/菌光三者中心均=3.0，高台行呈 `B M G G M B` 严格镜像。频谱墙 bbox 与 bandIdx=[0..5] 不受影响，净空保持。纯素材改动。
 - 2026-12-11 workbuddy（第四次微调，用户要求下界主题加两团火焰）：`8.litematic` 在高台前沿左右角 **(0,2,3)/(5,2,3)** 各放 1 格 `minecraft:fire`（替换原该处云杉栅栏，栅栏仅保留 z=2 两格），总块数仍 98。已确认渲染器原生支持：交叉面片几何(0.9 格宽)、isEmissive、`fire_0` 动画帧+橙色贴图 fallback；fire 不参与红石灯包围盒，6 频段映射 bandIdx=[0..5] 不变。端到端验证：火焰坐标/对称/频谱墙/头顶与正前方净空全通过。纯素材改动，无 exe/版本/备份变动。
 - 2026-12-11 workbuddy（同日回退上一步火焰）：用户反馈火焰渲染形态不符预期（"井字变十字"），要求改了就回退。核查确认工作区 .cs 改动均为其他工具遗留、本次未改任何渲染源码；火焰"十字交叉面片"是 `MinecraftBlockGeometry.cs` 既有实现，非本次引入。已将 `8.litematic` 恢复至加火前状态：palette 移除 fire（回到 9 项），(0,2,3)/(5,2,3) 恢复云杉栅栏（4 格栅栏全回到位），总块数 98。端到端验证：无 fire、锚点/频谱墙/对称不变。纯素材改动。
+- 2026-12-16 antigravity：发布 `v2.1.0.0`（原定 `1.31.0.0` 升级为 `2.1.0.0`），并将 `v1.30.0.4` 永久归档至 `archive\DeskCraft_v1.30.0.4.exe`；完成去播放器化重新定位瘦身，`build.ps1` 0 警告 0 错误通过。
+- 2026-12-17 antigravity：发布 `v2.2.0.0`，落地跨次元原创Buff（「归心似箭」「女仆的祝福」）与旅行酒狐双轨跨次元记忆闭环（C# 端 `build.ps1` 0 警告 0 错误通过；`mc-bridge-mod` Java 源码与语言文件已写入，待有 Gradle 环境编译 jar）。

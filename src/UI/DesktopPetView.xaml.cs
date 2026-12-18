@@ -357,7 +357,6 @@ namespace DesktopPet.Wpf
                 AiConfigStatusText.Text = string.IsNullOrWhiteSpace(aiKey)
                     ? "未配置 API Key（当前使用内置离线聊天）"
                     : "已加载本地配置";
-                UpdateCommentSongButtonState();
                 RefreshPresetCombo(cfg);
 
                 if (!FocusMinutesBox.IsKeyboardFocusWithin)
@@ -390,7 +389,7 @@ namespace DesktopPet.Wpf
                         break;
                     }
                 }
-                TargetSongPanel.Visibility = string.Equals(cfg.FocusEndAction, "switch_after_song", StringComparison.OrdinalIgnoreCase)
+                TargetSongPanel.Visibility = string.Equals(cfg.FocusEndAction, "play_sound", StringComparison.OrdinalIgnoreCase)
                     ? Visibility.Visible : Visibility.Collapsed;
 
                 UpdateTargetSongHint(cfg.TargetSongInput);
@@ -418,21 +417,16 @@ namespace DesktopPet.Wpf
         {
             if (string.IsNullOrWhiteSpace(input))
             {
-                TargetSongResolvedText.Text = "未设置目标歌曲。支持选择本机音频文件，或粘贴歌曲链接/ID。";
+                TargetSongResolvedText.Text = "未指定自定义文件，专注结束时将播放系统默认提示音。";
                 return;
             }
-            string id = DesktopPetStore.ExtractNetEaseSongId(input);
-            if (!string.IsNullOrEmpty(id))
+            if (File.Exists(input.Trim()))
             {
-                TargetSongResolvedText.Text = "已识别歌曲 ID：" + id + "（本曲播完后将自动切播）";
-            }
-            else if (File.Exists(input.Trim()))
-            {
-                TargetSongResolvedText.Text = "已识别本机音频文件：" + Path.GetFileName(input.Trim()) + "（本曲播完后将暂停音乐并播放此文件）";
+                TargetSongResolvedText.Text = "已选择提示音效：" + Path.GetFileName(input.Trim());
             }
             else
             {
-                TargetSongResolvedText.Text = "未能识别为有效歌曲 ID 或存在的本地音频，请检查路径或链接。";
+                TargetSongResolvedText.Text = "未找到该音频文件，专注结束时将回退播放系统提示音。";
             }
         }
 
@@ -449,16 +443,6 @@ namespace DesktopPet.Wpf
                         : snap.StatusHint;
                     PauseResumeButton.Content = "暂停";
                     PauseResumeButton.IsEnabled = false;
-                    SwitchNowButton.Visibility = Visibility.Collapsed;
-                }
-                else if (snap.Phase == PomodoroPhase.WaitingSongEnd)
-                {
-                    PomodoroClockText.Text = "待切歌";
-                    PomodoroPhaseHintText.Text = string.IsNullOrEmpty(snap.StatusHint)
-                        ? "专注已完成，正在等待当前歌曲播完后自动切歌…"
-                        : snap.StatusHint;
-                    PauseResumeButton.IsEnabled = false;
-                    SwitchNowButton.Visibility = Visibility.Visible;
                 }
                 else
                 {
@@ -468,7 +452,6 @@ namespace DesktopPet.Wpf
                     PomodoroPhaseHintText.Text = string.IsNullOrEmpty(snap.StatusHint) ? label : snap.StatusHint;
                     PauseResumeButton.Content = snap.IsPaused ? "▶ 继续" : "暂停";
                     PauseResumeButton.IsEnabled = true;
-                    SwitchNowButton.Visibility = Visibility.Collapsed;
                 }
                 TodayStatsText.Text = "今日完成：" + snap.TodayCompleted + " 🍅（累计 " + snap.TotalCompleted + "）";
             }));
@@ -542,11 +525,6 @@ namespace DesktopPet.Wpf
             SavePomodoroInputs();
             if (!controller.Config.Enabled) controller.SetPetEnabled(true, true);
             controller.Pomodoro.StartBreak(false);
-        }
-
-        private void OnSwitchNowClick(object sender, RoutedEventArgs e)
-        {
-            controller.Pomodoro.TriggerWaitingSwitchNow();
         }
 
         private void OnResetPomodoroClick(object sender, RoutedEventArgs e)
@@ -659,8 +637,8 @@ namespace DesktopPet.Wpf
         {
             if (syncingUi) return;
             var item = FocusEndActionCombo.SelectedItem as ComboBoxItem;
-            string tag = item != null ? Convert.ToString(item.Tag) : "switch_after_song";
-            TargetSongPanel.Visibility = string.Equals(tag, "switch_after_song", StringComparison.OrdinalIgnoreCase)
+            string tag = item != null ? Convert.ToString(item.Tag) : "notify_only";
+            TargetSongPanel.Visibility = string.Equals(tag, "play_sound", StringComparison.OrdinalIgnoreCase)
                 ? Visibility.Visible : Visibility.Collapsed;
             CommitConfig(cfg => cfg.FocusEndAction = tag);
         }
@@ -669,8 +647,8 @@ namespace DesktopPet.Wpf
         {
             var dlg = new OpenFileDialog
             {
-                Title = "选择专注结束后要切换播放的本地音频",
-                Filter = "音频文件|*.mp3;*.wav;*.flac;*.m4a;*.wma;*.aac|所有文件|*.*"
+                Title = "选择专注结束后的提示音效",
+                Filter = "音频文件|*.wav;*.mp3;*.wma;*.m4a;*.aac|所有文件|*.*"
             };
             if (dlg.ShowDialog() == true)
             {
@@ -682,27 +660,8 @@ namespace DesktopPet.Wpf
         private void OnTestTargetSongClick(object sender, RoutedEventArgs e)
         {
             SavePomodoroInputs();
-            string input = TargetSongBox.Text.Trim();
-            string id = DesktopPetStore.ExtractNetEaseSongId(input);
-            if (!string.IsNullOrEmpty(id))
-            {
-                SongNavigation.OpenSong(id);
-            }
-            else if (File.Exists(input))
-            {
-                string ext = Path.GetExtension(input).ToLowerInvariant();
-                if (ext != ".mp3" && ext != ".wav" && ext != ".flac" && ext != ".m4a" && ext != ".wma" && ext != ".aac" && ext != ".ogg")
-                {
-                    MessageBox.Show("仅支持试听常见本地音频文件（.mp3 / .wav / .flac / .m4a / .wma / .aac / .ogg）。", "试听切歌", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(input) { UseShellExecute = true }); }
-                catch { }
-            }
-            else
-            {
-                MessageBox.Show("请先选择存在的本地音频文件，或填写有效的歌曲链接/ID。", "试听切歌", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
+            string status = controller.Pomodoro.TestAlertSound(TargetSongBox.Text.Trim());
+            TargetSongResolvedText.Text = status;
         }
 
         private void OnImportMinecraftSkinClick(object sender, RoutedEventArgs e)
@@ -897,27 +856,11 @@ namespace DesktopPet.Wpf
                 AiConfigStatusText.Text = string.IsNullOrWhiteSpace(AiApiKeyBox.Password)
                     ? "已保存（未填 API Key，当前使用内置离线聊天）"
                     : "已保存";
-                UpdateCommentSongButtonState();
             }
             catch (Exception ex)
             {
                 AiConfigStatusText.Text = "保存失败：" + ex.Message;
             }
-        }
-
-        private void UpdateCommentSongButtonState()
-        {
-            if (CommentSongButton == null) return;
-            bool configured = DesktopPetAiService.IsLocalAiConfigured();
-            CommentSongButton.IsEnabled = configured;
-            CommentSongButton.ToolTip = configured
-                ? "让 AI 锐评当前正在播放的歌曲"
-                : "未配置 API Key，锐评歌曲已禁用";
-        }
-
-        private void OnCommentCurrentSongClick(object sender, RoutedEventArgs e)
-        {
-            controller.CommentCurrentSongAsync();
         }
 
         private void OnClearAiHistoryClick(object sender, RoutedEventArgs e)
@@ -1664,7 +1607,7 @@ namespace DesktopPet.Wpf
             CommitPetConfig((cfg, pet) =>
             {
                 cfg.AudioReactive = AudioReactiveCheck.IsChecked == true;
-                cfg.AlbumColorSync = true;
+                cfg.AlbumColorSync = false;
                 if (AutoChorusDanceCheck != null) cfg.AutoChorusDance = AutoChorusDanceCheck.IsChecked == true;
                 cfg.HideOnFullscreen = HideOnFullscreenCheck.IsChecked == true;
                 cfg.ClickThrough = ClickThroughCheck.IsChecked == true;

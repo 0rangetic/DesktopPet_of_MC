@@ -69,7 +69,9 @@ namespace DesktopPet.Wpf
             syncingAccentCombo = true;
             try
             {
-                string target = string.IsNullOrWhiteSpace(mode) ? "album" : mode.Trim();
+                string target = string.IsNullOrWhiteSpace(mode) || string.Equals(mode, "album", StringComparison.OrdinalIgnoreCase)
+                    ? "system"
+                    : mode.Trim();
                 ComboBoxItem matched = null;
                 ComboBoxItem customItem = null;
                 foreach (var obj in AccentModeCombo.Items)

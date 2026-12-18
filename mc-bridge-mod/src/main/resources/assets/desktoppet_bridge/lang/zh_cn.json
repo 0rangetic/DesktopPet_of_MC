@@ -3,5 +3,7 @@
   "container.desktoppet_bridge.snack_box": "次元零食箱",
   "gui.desktoppet_bridge.transfer": "传送到桌面",
   "message.desktoppet_bridge.transferred": "已将 %s 份食物传送到桌面零食袋！",
-  "message.desktoppet_bridge.empty": "箱子里没有可传送的食物。"
+  "message.desktoppet_bridge.empty": "箱子里没有可传送的食物。",
+  "effect.desktoppet_bridge.homeward_bound": "归心似箭",
+  "effect.desktoppet_bridge.maid_blessing": "女仆的祝福"
 }

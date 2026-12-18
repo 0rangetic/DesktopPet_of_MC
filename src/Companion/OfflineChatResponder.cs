@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace DesktopPet.Wpf
 {
     /// <summary>
-    /// 未配置 AI API Key 时的内置离线陪伴聊天与歌曲锐评回退器。
-    /// 支持时段感知、播放器/番茄钟/好感上下文回应，以及最近 4 条防复读轮换。
+    /// 未配置 AI API Key 时的内置离线陪伴聊天回退器。
+    /// 支持时段感知、番茄钟/好感上下文回应，以及最近 4 条防复读轮换。
     /// </summary>
     internal sealed class OfflineChatResponder
     {
@@ -18,7 +18,6 @@ namespace DesktopPet.Wpf
         public string Reply(
             string userMessage,
             PomodoroStateSnapshot pomodoroSnap,
-            NetEaseTrackSnapshot track,
             string bondContext)
         {
             string msg = (userMessage ?? "").Trim();
@@ -68,7 +67,11 @@ namespace DesktopPet.Wpf
             }
             else if (ContainsAny(lower, "听歌", "什么歌", "这首歌", "音乐", "歌词", "好听"))
             {
-                reply = BuildMusicReply(track);
+                reply = PickNonRepeating(new[]
+                {
+                    "如果开着系统音频律动，只要有声音我就能跟着节拍动起来哦～",
+                    "放点喜欢的 BGM 吧，我会跟着声音节奏一起陪你的！"
+                });
             }
             else if (ContainsAny(lower, "番茄", "专注", "计时", "还剩多久", "倒计时"))
             {
@@ -81,43 +84,6 @@ namespace DesktopPet.Wpf
             else
             {
                 reply = BuildFallbackReply(hour);
-            }
-
-            return MaybeAppendHint(reply);
-        }
-
-        public string CommentSong(NetEaseTrackSnapshot track, PomodoroStateSnapshot pomodoroSnap)
-        {
-            string reply;
-            if (track == null || string.IsNullOrEmpty(track.DisplayName))
-            {
-                reply = PickNonRepeating(new[]
-                {
-                    "现在好像还没放歌呢，点一首你喜欢的歌，我就可以跟着节拍一起晃啦～",
-                    "桌面有点安静呀，要不要放首歌来听听？",
-                    "还没检测到正在播放的曲目哦，打开播放器放一首吧！"
-                });
-            }
-            else
-            {
-                string title = track.DisplayName;
-                if (!track.IsPlaying)
-                {
-                    reply = PickNonRepeating(new[]
-                    {
-                        "《" + title + "》暂停着呢，是先去忙别的事了吗？",
-                        "刚才在听《" + title + "》对吧，随时继续播放我都陪你听～"
-                    });
-                }
-                else
-                {
-                    reply = PickNonRepeating(new[]
-                    {
-                        "《" + title + "》的节奏听着真舒服，我也跟着律动起来啦！",
-                        "这首《" + title + "》很耐听呢，一边听歌一边陪你刚刚好～",
-                        "正在一起听《" + title + "》，有喜欢的歌随时切，我都在这儿。"
-                    });
-                }
             }
 
             return MaybeAppendHint(reply);
@@ -153,24 +119,6 @@ namespace DesktopPet.Wpf
             {
                 "夜深啦……还没睡吗？我陪着你，不过也要注意早点休息哦。",
                 "深夜模式上线！别太熬夜啦，累了就早点去睡。"
-            });
-        }
-
-        private string BuildMusicReply(NetEaseTrackSnapshot track)
-        {
-            if (track != null && !string.IsNullOrEmpty(track.DisplayName))
-            {
-                string state = track.IsPlaying ? "正在放" : "刚暂停在";
-                return PickNonRepeating(new[]
-                {
-                    state + "《" + track.DisplayName + "》呢，有音乐陪着干活节奏会稳很多～",
-                    "《" + track.DisplayName + "》挺好听的呀，我也在跟着鼓点悄悄打拍子呢！"
-                });
-            }
-            return PickNonRepeating(new[]
-            {
-                "现在还没检测到在放歌哦，放一首喜欢的歌，我就能跟着节拍动起来啦！",
-                "播放器好像安静着呢，要不要先点一首 BGM？"
             });
         }
 

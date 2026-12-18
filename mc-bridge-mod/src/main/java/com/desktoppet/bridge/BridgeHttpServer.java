@@ -6,8 +6,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 
 import java.io.IOException;
@@ -48,6 +50,8 @@ public class BridgeHttpServer {
             httpServer.createContext("/maids", this::handleMaids);
             httpServer.createContext("/maid/favorability", this::handleFavorability);
             httpServer.createContext("/maid/feed", this::handleFeed);
+            httpServer.createContext("/bless", this::handleBless);
+            httpServer.createContext("/diary", this::handleDiary);
             httpServer.start();
             DesktopPetBridgeMod.LOGGER.info("DesktopPet Bridge HTTP listening on 127.0.0.1:{}", PORT);
         } catch (IOException e) {
@@ -85,12 +89,19 @@ public class BridgeHttpServer {
             mcServer.execute(() -> {
                 try {
                     List<Map<String, Object>> list = new ArrayList<>();
+                    boolean homeUpdated = false;
                     for (ServerLevel level : mcServer.getAllLevels()) {
                         for (Entity entity : level.getAllEntities()) {
                             if (MaidReflectionHelper.isMaid(entity)) {
                                 Map<String, Object> info = MaidReflectionHelper.readMaidInfo(entity);
-                                info.put("dimension", level.dimension().location().toString());
+                                String dim = level.dimension().location().toString();
+                                info.put("dimension", dim);
                                 list.add(info);
+                                if (!homeUpdated) {
+                                    String maidName = info.get("name") != null ? info.get("name").toString() : "";
+                                    CrossDimDiaryStorage.updateHomePos(dim, entity.getX(), entity.getY(), entity.getZ(), maidName);
+                                    homeUpdated = true;
+                                }
                             }
                         }
                     }
@@ -187,6 +198,64 @@ public class BridgeHttpServer {
         } catch (Exception e) {
             sendJson(ex, 500, Map.of("error", e.getMessage() == null ? "internal error" : e.getMessage()));
         }
+    }
+
+    private void handleBless(HttpExchange ex) throws IOException {
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, Map.of("error", "Method not allowed"));
+            return;
+        }
+        JsonObject body = readJsonBody(ex);
+        if (body == null || !body.has("type")) {
+            sendJson(ex, 400, Map.of("error", "Missing blessing type"));
+            return;
+        }
+        String type = body.get("type").getAsString();
+        int durationSec = body.has("durationSec") ? Math.max(30, Math.min(3600, body.get("durationSec").getAsInt())) : 600;
+        String note = body.has("note") ? body.get("note").getAsString() : "";
+
+        try {
+            CompletableFuture<Boolean> fut = new CompletableFuture<>();
+            mcServer.execute(() -> {
+                try {
+                    List<ServerPlayer> players = mcServer.getPlayerList().getPlayers();
+                    if (players.isEmpty()) {
+                        CrossDimDiaryStorage.queueBlessing(type, durationSec, note);
+                        fut.complete(false);
+                        return;
+                    }
+                    boolean anyApplied = false;
+                    for (ServerPlayer player : players) {
+                        if (CrossDimDiaryStorage.applyBlessingToPlayer(player, type, durationSec)) {
+                            CrossDimDiaryStorage.spawnHeartRing(player);
+                            anyApplied = true;
+                        }
+                    }
+                    if (anyApplied && !note.isBlank()) {
+                        for (ServerPlayer player : players) {
+                            player.sendSystemMessage(Component.literal("§d[DeskCraft] §f" + note + "，已为你送上跨次元祝福~"));
+                        }
+                    }
+                    fut.complete(anyApplied);
+                } catch (Throwable t) {
+                    fut.completeExceptionally(t);
+                }
+            });
+            boolean immediate = fut.get(3, TimeUnit.SECONDS);
+            sendJson(ex, 200, Map.of("ok", true, "immediate", immediate));
+        } catch (Exception e) {
+            sendJson(ex, 500, Map.of("error", e.getMessage() == null ? "internal error" : e.getMessage()));
+        }
+    }
+
+    private void handleDiary(HttpExchange ex) throws IOException {
+        if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, Map.of("error", "Method not allowed"));
+            return;
+        }
+        Map<String, Object> resp = CrossDimDiaryStorage.toApiMap();
+        resp.put("ok", true);
+        sendJson(ex, 200, resp);
     }
 
     private Entity findMaidByUuid(String uuidStr) {

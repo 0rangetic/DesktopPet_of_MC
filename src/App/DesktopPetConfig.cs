@@ -106,8 +106,8 @@ namespace DesktopPet
         public bool StateEnabled { get; set; } = true;
         public bool AudioReactive { get; set; } = true;
         public double AudioSensitivity { get; set; } = 1.25;
-        public bool AlbumColorSync { get; set; } = true;
-        public string UiAccentMode { get; set; } = "album"; // "album" | "system" | "#RRGGBB"
+        public bool AlbumColorSync { get; set; } = false;
+        public string UiAccentMode { get; set; } = "system"; // "system" | "#RRGGBB"
         public bool AutoChorusDance { get; set; } = true;
         public bool McSceneEnabled { get; set; } = true;
         public string McLightingMode { get; set; } = "auto";
@@ -129,7 +129,7 @@ namespace DesktopPet
         public int ShortBreakMinutes { get; set; } = 5;
         public int LongBreakMinutes { get; set; } = 15;
         public int LongBreakInterval { get; set; } = 4;
-        public string FocusEndAction { get; set; } = "switch_after_song"; // "notify" | "pause" | "switch_after_song"
+        public string FocusEndAction { get; set; } = "notify_only"; // "notify_only" | "play_sound"
         public string TargetSongInput { get; set; } = "";
         public string TargetSongLabel { get; set; } = "";
 
@@ -176,14 +176,22 @@ namespace DesktopPet
             ShortBreakMinutes = Math.Max(1, Math.Min(60, ShortBreakMinutes));
             LongBreakMinutes = Math.Max(1, Math.Min(90, LongBreakMinutes));
             LongBreakInterval = Math.Max(2, Math.Min(10, LongBreakInterval));
-            if (!string.Equals(FocusEndAction, "notify", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(FocusEndAction, "pause", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(FocusEndAction, "switch_after_song", StringComparison.OrdinalIgnoreCase))
-            {
-                FocusEndAction = "switch_after_song";
-            }
+            AlbumColorSync = false;
             TargetSongInput = (TargetSongInput ?? "").Trim();
             TargetSongLabel = (TargetSongLabel ?? "").Trim();
+            if (string.Equals(FocusEndAction, "play_sound", StringComparison.OrdinalIgnoreCase))
+            {
+                FocusEndAction = "play_sound";
+            }
+            else if (string.Equals(FocusEndAction, "switch_after_song", StringComparison.OrdinalIgnoreCase) &&
+                     !string.IsNullOrWhiteSpace(TargetSongInput) && File.Exists(TargetSongInput))
+            {
+                FocusEndAction = "play_sound";
+            }
+            else
+            {
+                FocusEndAction = "notify_only";
+            }
 
             // 多模式节奏预设校验
             string preset = (PomodoroPreset ?? "classic").Trim().ToLowerInvariant();
@@ -282,8 +290,9 @@ namespace DesktopPet
             McLitematicLibrary = dedup;
             if (string.IsNullOrWhiteSpace(McBeaconColor)) McBeaconColor = "cyan";
             if (string.IsNullOrWhiteSpace(McRedstoneLampMode)) McRedstoneLampMode = "wave";
-            UiAccentMode = (UiAccentMode ?? "album").Trim();
-            if (string.IsNullOrEmpty(UiAccentMode)) UiAccentMode = "album";
+            UiAccentMode = (UiAccentMode ?? "system").Trim();
+            if (string.IsNullOrEmpty(UiAccentMode) || string.Equals(UiAccentMode, "album", StringComparison.OrdinalIgnoreCase))
+                UiAccentMode = "system";
             AiPersona = (AiPersona ?? "").Trim();
             if (!string.Equals(MultiPetSyncMode, "staggered", StringComparison.OrdinalIgnoreCase))
                 MultiPetSyncMode = "synced";
@@ -556,7 +565,7 @@ namespace DesktopPet
                         { "AudioReactive", config.AudioReactive },
                         { "AudioSensitivity", Math.Round(config.AudioSensitivity, 2) },
                         { "AlbumColorSync", config.AlbumColorSync },
-                        { "UiAccentMode", config.UiAccentMode ?? "album" },
+                        { "UiAccentMode", config.UiAccentMode ?? "system" },
                         { "AutoChorusDance", config.AutoChorusDance },
                         { "McSceneEnabled", config.McSceneEnabled },
                         { "McLightingMode", config.McLightingMode ?? "auto" },
@@ -661,19 +670,6 @@ namespace DesktopPet
                     return ex.Message;
                 }
             }
-        }
-
-        internal static string ExtractNetEaseSongId(string input)
-        {
-            if (string.IsNullOrWhiteSpace(input)) return null;
-            string trimmed = input.Trim();
-            long direct;
-            if (long.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out direct) && direct > 0)
-                return direct.ToString(CultureInfo.InvariantCulture);
-
-            var m = Regex.Match(trimmed, @"(?:[?&#]id=|/song/|netease://song/)(\d{3,15})", RegexOptions.IgnoreCase);
-            if (m.Success) return m.Groups[1].Value;
-            return null;
         }
 
         /// <summary>

@@ -80,7 +80,7 @@
                                        Foreground="{DynamicResource PetTextPrimaryBrush}" />
                             <TextBlock Margin="0,6,0,0" FontSize="13" LineHeight="20" TextWrapping="Wrap"
                                        Foreground="{DynamicResource PetTextSecondaryBrush}"
-                                       Text="把 Minecraft 角色和建筑搬上桌面：它会跟着你放的歌律动、陪你专注工作，也能和存档里的女仆双向互动。" />
+                                       Text="把 Minecraft 角色和建筑搬上桌面：它会跟随系统声音律动、陪你专注工作，也能和存档里的女仆双向互动。" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0">
                             <Button x:Name="TogglePetButton" Content="开启桌宠"
@@ -256,15 +256,15 @@
                 </Grid>
             </Border>
 
-            <!-- 卡片 2：音乐律动与桌面行为 -->
+            <!-- 卡片 2：声音律动与桌面行为 -->
             <Border x:Name="CardRhythm" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
                 <Grid>
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
                                 <Border x:Name="CardRhythmFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource SystemControlHighlightAccentBrush}" />
                     <StackPanel Margin="20,18">
-                        <TextBlock Text="音乐律动与桌面行为" Style="{StaticResource SectionTitleStyle}" />
+                        <TextBlock Text="声音律动与桌面行为" Style="{StaticResource SectionTitleStyle}" />
                         <TextBlock Style="{StaticResource SectionHintStyle}"
-                                   Text="决定它在桌面上怎么存在：多大、多透、跟不跟音乐鼓点动，以及什么时候该自动躲开你。" />
+                                   Text="决定它在桌面上怎么存在：多大、多透、跟不跟系统声音律动，以及什么时候该自动躲开你。" />
 
                         <Grid Margin="0,14,0,0">
                             <Grid.ColumnDefinitions>
@@ -310,7 +310,7 @@
                         </Grid>
 
                         <WrapPanel Margin="0,10,0,0">
-                            <CheckBox x:Name="AudioReactiveCheck" Content="跟随音乐鼓点律动" Margin="0,0,20,8"
+                            <CheckBox x:Name="AudioReactiveCheck" Content="跟随系统音频律动" Margin="0,0,20,8"
                                       Checked="OnBehaviorCheckChanged" Unchecked="OnBehaviorCheckChanged" />
                             <CheckBox x:Name="AutoChorusDanceCheck" Content="🎬 主歌/副歌高潮自动演出编排" Margin="0,0,20,8"
                                       Checked="OnBehaviorCheckChanged" Unchecked="OnBehaviorCheckChanged" />
@@ -374,9 +374,6 @@
                                     Click="OnPauseResumeClick" />
                             <Button x:Name="StartShortBreakButton" Content="短休" Padding="14,6" Margin="0,0,8,8"
                                     Click="OnStartShortBreakClick" />
-                            <Button x:Name="SwitchNowButton" Content="立即切到目标曲" Visibility="Collapsed"
-                                    Padding="14,6" Margin="0,0,8,8"
-                                    Click="OnSwitchNowClick" />
                             <Button x:Name="ExtendFocusButton" Content="+5min 心流顺延" Padding="14,6" Margin="0,0,8,8"
                                     Click="OnExtendFocusClick" />
                             <Button x:Name="ResetPomodoroButton" Content="↺ 重置" Padding="14,6" Margin="0,0,8,8"
@@ -439,15 +436,14 @@
                             <TextBlock Text="专注结束动作：" VerticalAlignment="Center" Margin="0,0,10,0" />
                             <ComboBox x:Name="FocusEndActionCombo" Grid.Column="1" Width="320" HorizontalAlignment="Left"
                                       SelectionChanged="OnFocusEndActionChanged">
-                                <ComboBoxItem Tag="switch_after_song" Content="当前音频播完后，自动切到下方指定歌曲（推荐）" />
-                                <ComboBoxItem Tag="pause" Content="专注结束立即暂停音乐播放" />
-                                <ComboBoxItem Tag="notify" Content="仅桌宠气泡与休息提醒（不干预播放）" />
+                                <ComboBoxItem Tag="notify_only" Content="仅桌宠气泡与休息提醒" />
+                                <ComboBoxItem Tag="play_sound" Content="播放自定义提示音效（未选则播系统提示音）" />
                             </ComboBox>
                         </Grid>
 
-                        <!-- 目标歌曲配置 -->
+                        <!-- 提示音效配置 -->
                         <StackPanel x:Name="TargetSongPanel" Margin="0,12,0,0">
-                            <TextBlock Text="结束后自动切换的目标歌曲（本机音频文件，或歌曲链接 / ID）："
+                            <TextBlock Text="专注结束后播放的提示音效（可选本机音频文件，留空则播系统提示音）："
                                        Style="{StaticResource BodyNoteStyle}" Margin="0,0,0,6" />
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -456,21 +452,21 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBox x:Name="TargetSongBox" Grid.Column="0"
-                                         ToolTip="例如：https://music.163.com/#/song?id=186016 或纯数字 ID 186016，或点击右侧选择本地音频。"
+                                         ToolTip="选择本机 .wav / .mp3 / .wma / .m4a 等音频文件，留空则播放系统提示音。"
                                          LostFocus="OnPomodoroFieldChanged" />
-                                <Button Grid.Column="1" Content="选本地音频" Padding="12,5" Margin="8,0,0,0"
+                                <Button Grid.Column="1" Content="选择音频" Padding="12,5" Margin="8,0,0,0"
                                         Click="OnBrowseTargetAudioClick" />
-                                <Button Grid.Column="2" Content="试听切歌" Padding="12,5" Margin="8,0,0,0"
+                                <Button Grid.Column="2" Content="试听音效" Padding="12,5" Margin="8,0,0,0"
                                         Click="OnTestTargetSongClick" />
                             </Grid>
                             <TextBlock x:Name="TargetSongResolvedText" Style="{StaticResource CaptionStyle}" Margin="0,4,0,0"
-                                       Text="支持选择本机音频文件，或粘贴歌曲分享链接/纯数字 ID。" />
+                                       Text="未选择文件时将播放系统默认提示音。" />
                         </StackPanel>
                     </StackPanel>
                 </Grid>
             </Border>
 
-            <!-- 卡片 4：AI 陪听与人设 -->
+            <!-- 卡片 4：AI 陪伴与人设 -->
             <Border x:Name="CardAi" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
                 <Grid>
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
@@ -531,8 +527,6 @@
                                  LostFocus="OnAiPersonaLostFocus" />
 
                         <WrapPanel Margin="0,10,0,0">
-                            <Button x:Name="CommentSongButton" Content="锐评歌曲" Style="{DynamicResource AccentButtonStyle}"
-                                    Padding="12,5" Margin="0,0,8,0" Click="OnCommentCurrentSongClick" />
                             <Button Content="清空对话记忆" Padding="12,5" Click="OnClearAiHistoryClick" />
                         </WrapPanel>
                     </StackPanel>

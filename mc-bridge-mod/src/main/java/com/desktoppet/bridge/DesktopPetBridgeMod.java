@@ -2,6 +2,8 @@ package com.desktoppet.bridge;
 
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.gui.screens.MenuScreens;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -37,6 +39,19 @@ public class DesktopPetBridgeMod {
     public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, MODID);
     public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES = DeferredRegister.create(ForgeRegistries.BLOCK_ENTITY_TYPES, MODID);
     public static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(ForgeRegistries.MENU_TYPES, MODID);
+    public static final DeferredRegister<MobEffect> MOB_EFFECTS = DeferredRegister.create(ForgeRegistries.MOB_EFFECTS, MODID);
+
+    public static final RegistryObject<MobEffect> HOMEWARD_BOUND = MOB_EFFECTS.register("homeward_bound",
+            () -> new SimpleBlessingEffect(MobEffectCategory.BENEFICIAL, 0xFFB7D5));
+
+    public static final RegistryObject<MobEffect> MAID_BLESSING = MOB_EFFECTS.register("maid_blessing",
+            () -> new SimpleBlessingEffect(MobEffectCategory.BENEFICIAL, 0x7CE8FF));
+
+    private static class SimpleBlessingEffect extends MobEffect {
+        protected SimpleBlessingEffect(MobEffectCategory category, int color) {
+            super(category, color);
+        }
+    }
 
     public static final RegistryObject<Block> SNACK_BOX_BLOCK = BLOCKS.register("snack_box",
             () -> new SnackBoxBlock(BlockBehaviour.Properties.of()
@@ -61,10 +76,12 @@ public class DesktopPetBridgeMod {
         ITEMS.register(modBus);
         BLOCK_ENTITIES.register(modBus);
         MENUS.register(modBus);
+        MOB_EFFECTS.register(modBus);
 
         modBus.addListener(this::commonSetup);
         modBus.addListener(this::addCreative);
         MinecraftForge.EVENT_BUS.register(this);
+        MinecraftForge.EVENT_BUS.register(CrossDimEvents.class);
     }
 
     private void commonSetup(final FMLCommonSetupEvent event) {

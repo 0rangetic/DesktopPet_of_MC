@@ -50,7 +50,7 @@ namespace DesktopPet.Wpf
                 if (!createdNew)
                 {
                     System.Windows.MessageBox.Show(
-                        "DeskCraft 已在后台运行，可在系统托盘图标中打开设置或锐评当前歌曲。",
+                        "DeskCraft 已在后台运行，可在系统托盘图标中打开设置或查看状态。",
                         "DeskCraft",
                         MessageBoxButton.OK,
                         MessageBoxImage.Information);
@@ -352,23 +352,14 @@ namespace DesktopPet.Wpf
             togglePetMenuItem = new ToolStripMenuItem("🐾 开启/隐藏桌宠", null, (s, e) => controller?.TogglePet());
             var spawnPetItem = new ToolStripMenuItem("➕ 召唤新桌宠", null, (s, e) => controller?.SpawnNewPet());
             petsListMenuItem = new ToolStripMenuItem("👥 桌宠列表");
-            var commentItem = new ToolStripMenuItem("🎵 锐评歌曲", null, (s, e) => controller?.CommentCurrentSongAsync());
             var settingsItem = new ToolStripMenuItem("⚙ 打开设置与番茄钟", null, (s, e) => ShowSettingsWindow());
             var logItem = new ToolStripMenuItem("📜 查看运行日志", null, (s, e) => ShowLogWindow());
             var logFolderItem = new ToolStripMenuItem("📂 打开日志文件夹", null, (s, e) => OpenLogFolder());
             var exitItem = new ToolStripMenuItem("✕ 退出桌宠", null, (s, e) => ExitApp());
 
-            menu.Opening += (s, e) =>
-            {
-                bool aiReady = DesktopPetAiService.IsLocalAiConfigured();
-                commentItem.Enabled = aiReady;
-                commentItem.ToolTipText = aiReady ? "" : "未配置 API Key，锐评歌曲已禁用";
-            };
-
             menu.Items.Add(togglePetMenuItem);
             menu.Items.Add(spawnPetItem);
             menu.Items.Add(petsListMenuItem);
-            menu.Items.Add(commentItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(settingsItem);
             menu.Items.Add(logItem);

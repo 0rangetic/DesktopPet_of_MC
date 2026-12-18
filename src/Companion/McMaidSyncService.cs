@@ -64,6 +64,20 @@ namespace DesktopPet.Wpf
         public double Saturation { get; set; }
     }
 
+    internal sealed class McFootprintItem
+    {
+        public string Time { get; set; } = "";
+        public string Track { get; set; } = "home"; // "home" | "outing"
+        public string Summary { get; set; } = "";
+    }
+
+    internal sealed class McPendingBlessing
+    {
+        public string Type { get; set; } = "";
+        public int DurationSec { get; set; } = 600;
+        public string Reason { get; set; } = "";
+    }
+
     internal sealed class McFeedResult
     {
         public bool Success { get; set; }
@@ -1680,6 +1694,232 @@ namespace DesktopPet.Wpf
             if (s.Contains("honey") || s.Contains("sugar")) return "🍯";
             if (s.Contains("beef") || s.Contains("pork") || s.Contains("mutton") || s.Contains("chicken") || s.Contains("rabbit") || s.Contains("steak")) return "🍖";
             return "🍱";
+        }
+
+        // ==================== 跨次元日记与原创Buff ====================
+
+        private const string CrossDiaryFileName = "mc-cross-diary.json";
+        private const string CrossDiaryReadFileName = "mc-cross-diary-read.txt";
+        private readonly object diaryLock = new object();
+
+        private static string CrossDiaryDir
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeskCraft"); }
+        }
+
+        private static string CrossDiaryPath
+        {
+            get { return Path.Combine(CrossDiaryDir, CrossDiaryFileName); }
+        }
+
+        private static string CrossDiaryReadPath
+        {
+            get { return Path.Combine(CrossDiaryDir, CrossDiaryReadFileName); }
+        }
+
+        public async Task QueueDesktopBlessingAsync(string blessingType, int durationSec, string desktopNote)
+        {
+            if (string.IsNullOrWhiteSpace(blessingType) || durationSec <= 0) return;
+
+            bool sentLive = false;
+            try
+            {
+                string payload = serializer.Serialize(new Dictionary<string, object>
+                {
+                    { "type", blessingType.Trim() },
+                    { "durationSec", durationSec },
+                    { "note", desktopNote ?? "" }
+                });
+                string resp = await HttpRequestAsync("POST", BridgeBaseUrl + "/bless", payload).ConfigureAwait(false);
+                if (!string.IsNullOrEmpty(resp) && resp.IndexOf("\"ok\":true", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    sentLive = true;
+                }
+            }
+            catch { }
+
+            if (sentLive) return;
+
+            // 离线或桥接暂未升级时写入共享 JSON，待玩家下次进 MC 自动发放
+            lock (diaryLock)
+            {
+                var root = LoadCrossDiaryRawUnlocked();
+                var blessings = GetOrCreateList(root, "pendingBlessings");
+                blessings.Add(new Dictionary<string, object>
+                {
+                    { "type", blessingType.Trim() },
+                    { "durationSec", durationSec },
+                    { "reason", desktopNote ?? "" }
+                });
+                if (blessings.Count > 10) blessings.RemoveAt(0);
+
+                if (!string.IsNullOrWhiteSpace(desktopNote))
+                {
+                    AppendDesktopNoteUnlocked(root, desktopNote.Trim());
+                }
+                SaveCrossDiaryRawUnlocked(root);
+            }
+        }
+
+        public void RecordDesktopNote(string note)
+        {
+            if (string.IsNullOrWhiteSpace(note)) return;
+            lock (diaryLock)
+            {
+                var root = LoadCrossDiaryRawUnlocked();
+                AppendDesktopNoteUnlocked(root, note.Trim());
+                SaveCrossDiaryRawUnlocked(root);
+            }
+        }
+
+        public async Task<List<McFootprintItem>> PullNewMcFootprintsAsync()
+        {
+            List<McFootprintItem> all = null;
+            try
+            {
+                string json = await HttpRequestAsync("GET", BridgeBaseUrl + "/diary", null).ConfigureAwait(false);
+                if (!string.IsNullOrEmpty(json))
+                {
+                    var obj = serializer.Deserialize<Dictionary<string, object>>(json);
+                    if (obj != null && obj.TryGetValue("footprints", out object fpObj))
+                    {
+                        all = ParseFootprints(fpObj);
+                    }
+                }
+            }
+            catch { }
+
+            if (all == null)
+            {
+                lock (diaryLock)
+                {
+                    var root = LoadCrossDiaryRawUnlocked();
+                    if (root.TryGetValue("mcFootprints", out object fpObj))
+                    {
+                        all = ParseFootprints(fpObj);
+                    }
+                }
+            }
+
+            if (all == null || all.Count == 0) return new List<McFootprintItem>();
+
+            string lastSeenTime = "";
+            try
+            {
+                if (File.Exists(CrossDiaryReadPath))
+                    lastSeenTime = (File.ReadAllText(CrossDiaryReadPath, Encoding.UTF8) ?? "").Trim();
+            }
+            catch { }
+
+            var fresh = new List<McFootprintItem>();
+            string newestTime = lastSeenTime;
+            foreach (var item in all)
+            {
+                if (string.IsNullOrWhiteSpace(item.Summary)) continue;
+                if (string.IsNullOrEmpty(lastSeenTime) || string.CompareOrdinal(item.Time ?? "", lastSeenTime) > 0)
+                {
+                    fresh.Add(item);
+                    if (string.CompareOrdinal(item.Time ?? "", newestTime) > 0)
+                        newestTime = item.Time ?? "";
+                }
+            }
+
+            if (fresh.Count > 0 && !string.IsNullOrEmpty(newestTime))
+            {
+                try
+                {
+                    Directory.CreateDirectory(CrossDiaryDir);
+                    File.WriteAllText(CrossDiaryReadPath, newestTime, Encoding.UTF8);
+                }
+                catch { }
+            }
+
+            return fresh;
+        }
+
+        public string DescribeCrossDiaryForAi()
+        {
+            List<McFootprintItem> all = null;
+            lock (diaryLock)
+            {
+                var root = LoadCrossDiaryRawUnlocked();
+                if (root.TryGetValue("mcFootprints", out object fpObj))
+                {
+                    all = ParseFootprints(fpObj);
+                }
+            }
+            if (all == null || all.Count == 0) return null;
+
+            int start = Math.Max(0, all.Count - 3);
+            var sb = new StringBuilder();
+            for (int i = start; i < all.Count; i++)
+            {
+                if (sb.Length > 0) sb.Append("；");
+                sb.Append(all[i].Summary);
+            }
+            return sb.Length > 0 ? "[MC跨次元记忆] 最近发生过：" + sb : null;
+        }
+
+        private Dictionary<string, object> LoadCrossDiaryRawUnlocked()
+        {
+            try
+            {
+                if (File.Exists(CrossDiaryPath))
+                {
+                    string raw = File.ReadAllText(CrossDiaryPath, Encoding.UTF8);
+                    var dict = serializer.Deserialize<Dictionary<string, object>>(raw);
+                    if (dict != null) return dict;
+                }
+            }
+            catch { }
+            return new Dictionary<string, object>();
+        }
+
+        private void SaveCrossDiaryRawUnlocked(Dictionary<string, object> root)
+        {
+            try
+            {
+                Directory.CreateDirectory(CrossDiaryDir);
+                root["updatedAt"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+                string tmp = CrossDiaryPath + ".tmp";
+                File.WriteAllText(tmp, serializer.Serialize(root), Encoding.UTF8);
+                if (File.Exists(CrossDiaryPath)) File.Delete(CrossDiaryPath);
+                File.Move(tmp, CrossDiaryPath);
+            }
+            catch { }
+        }
+
+        private static System.Collections.ArrayList GetOrCreateList(Dictionary<string, object> root, string key)
+        {
+            if (root.TryGetValue(key, out object obj) && obj is System.Collections.ArrayList arr) return arr;
+            var created = new System.Collections.ArrayList();
+            root[key] = created;
+            return created;
+        }
+
+        private static void AppendDesktopNoteUnlocked(Dictionary<string, object> root, string note)
+        {
+            var notes = GetOrCreateList(root, "desktopNotes");
+            notes.Add(note);
+            while (notes.Count > 5) notes.RemoveAt(0);
+        }
+
+        private static List<McFootprintItem> ParseFootprints(object fpObj)
+        {
+            var result = new List<McFootprintItem>();
+            if (!(fpObj is System.Collections.IEnumerable seq)) return result;
+            foreach (var el in seq)
+            {
+                if (!(el is Dictionary<string, object> d)) continue;
+                string time = d.TryGetValue("time", out object tObj) ? Convert.ToString(tObj, CultureInfo.InvariantCulture) : "";
+                string track = d.TryGetValue("track", out object trObj) ? Convert.ToString(trObj, CultureInfo.InvariantCulture) : "home";
+                string summary = d.TryGetValue("summary", out object sObj) ? Convert.ToString(sObj, CultureInfo.InvariantCulture) : "";
+                if (!string.IsNullOrWhiteSpace(summary))
+                {
+                    result.Add(new McFootprintItem { Time = time ?? "", Track = track ?? "home", Summary = summary });
+                }
+            }
+            return result;
         }
     }
 }

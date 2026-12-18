@@ -133,7 +133,6 @@ namespace DesktopPet.Wpf
         public event Action RemovePetRequested;
         public event Action SpawnCompanionRequested;
         public event Action<string> AiChatSubmitted;
-        public event Action AiCommentSongRequested;
 #pragma warning disable 67
         public event Action<string> PomodoroPresetChangeRequested;
 #pragma warning restore 67
@@ -1085,8 +1084,7 @@ namespace DesktopPet.Wpf
         private void OnCapsuleMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             e.Handled = true;
-            if (currentPomodoroPhase == PomodoroPhase.WaitingSongEnd) pomodoro?.TriggerWaitingSwitchNow();
-            else pomodoro?.TogglePause();
+            pomodoro?.TogglePause();
         }
 
         private void OnPetMouseRightButtonDown(object sender, MouseButtonEventArgs e)
@@ -1134,7 +1132,6 @@ namespace DesktopPet.Wpf
             Func<string> getFocusLabel = () =>
             {
                 if (currentPomodoroPhase == PomodoroPhase.Idle) return "开始专注";
-                if (currentPomodoroPhase == PomodoroPhase.WaitingSongEnd) return "立即切歌";
                 return isPomodoroPaused ? "继续专注" : "暂停专注";
             };
 
@@ -1155,7 +1152,6 @@ namespace DesktopPet.Wpf
             quick.PomodoroToggleRequested += () =>
             {
                 if (currentPomodoroPhase == PomodoroPhase.Idle) pomodoro?.StartFocus();
-                else if (currentPomodoroPhase == PomodoroPhase.WaitingSongEnd) pomodoro?.TriggerWaitingSwitchNow();
                 else pomodoro?.TogglePause();
             };
             quick.SettingsRequested += () => OpenSettingsRequested?.Invoke();
@@ -1286,15 +1282,6 @@ namespace DesktopPet.Wpf
         private List<PetQuickMenuWindow.QuickActionOption> BuildMoreQuickOptions()
         {
             var list = new List<PetQuickMenuWindow.QuickActionOption>();
-            if (DesktopPetAiService.IsLocalAiConfigured())
-            {
-                list.Add(new PetQuickMenuWindow.QuickActionOption
-                {
-                    Label = "🎵 锐评歌曲",
-                    OnClick = () => AiCommentSongRequested?.Invoke()
-                });
-            }
-
             if (currentPomodoroPhase != PomodoroPhase.Idle)
             {
                 list.Add(new PetQuickMenuWindow.QuickActionOption

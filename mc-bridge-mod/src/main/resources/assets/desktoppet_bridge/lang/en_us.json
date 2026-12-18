@@ -3,5 +3,7 @@
   "container.desktoppet_bridge.snack_box": "Dimensional Snack Box",
   "gui.desktoppet_bridge.transfer": "Send to Desktop",
   "message.desktoppet_bridge.transferred": "Sent %s food item(s) to DesktopPet pantry!",
-  "message.desktoppet_bridge.empty": "No food items found in the box."
+  "message.desktoppet_bridge.empty": "No food items found in the box.",
+  "effect.desktoppet_bridge.homeward_bound": "Homeward Bound",
+  "effect.desktoppet_bridge.maid_blessing": "Maid's Blessing"
 }

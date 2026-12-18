@@ -13,7 +13,6 @@ namespace DesktopPet
     {
         Idle,
         Focus,
-        WaitingSongEnd,
         ShortBreak,
         LongBreak
     }
@@ -119,8 +118,6 @@ namespace DesktopPet
                 {
                     case PomodoroPhase.Focus:
                         return (IsPaused ? "⏸ 专注 " : "🍅 专注 ") + FormatClock(Remaining) + label;
-                    case PomodoroPhase.WaitingSongEnd:
-                        return "🎵 等本曲播完切歌…" + label;
                     case PomodoroPhase.ShortBreak:
                         return (IsPaused ? "⏸ 短休 " : "☕ 短休 ") + FormatClock(Remaining) + label;
                     case PomodoroPhase.LongBreak:
@@ -159,15 +156,7 @@ namespace DesktopPet
         private bool isQueueMode;
         private bool icebreakerJustCompleted;
 
-        // “等当前歌曲播完后自动切歌”检测上下文
-        private string waitingTrackKey = "";
-        private string waitingTrackName = "";
-        private TimeSpan waitingLastPos = TimeSpan.Zero;
-        private DateTime waitingStartedAt = DateTime.MinValue;
-        private int waitingCheckBusy;
-        private bool disposed;
-
-        // 本地目标音频播放器（若用户指定的目标歌曲是本地文件）
+        // 本地结束提示音效播放器
         private MediaPlayer localMediaPlayer;
 
         public event Action<PomodoroStateSnapshot> StateChanged;
@@ -219,7 +208,7 @@ namespace DesktopPet
                 CompletedInCycle = completedInCycle,
                 TodayCompleted = config.TodayCompletedPomodoros,
                 TotalCompleted = config.TotalCompletedPomodoros,
-                WaitingTrackName = waitingTrackName,
+                WaitingTrackName = "",
                 StatusHint = statusHint ?? "",
                 StepLabel = activeStepLabel
             };
@@ -274,7 +263,7 @@ namespace DesktopPet
 
         public void TogglePause()
         {
-            if (phase == PomodoroPhase.Idle || phase == PomodoroPhase.WaitingSongEnd) return;
+            if (phase == PomodoroPhase.Idle) return;
             if (!isPaused)
             {
                 TimeSpan current = phaseStartRemaining - phaseStopwatch.Elapsed;
@@ -297,15 +286,6 @@ namespace DesktopPet
             EmitState("已重置");
         }
 
-        public void TriggerWaitingSwitchNow()
-        {
-            if (phase != PomodoroPhase.WaitingSongEnd) return;
-            ExecuteTargetSongSwitchAndAdvance("已手动提前切换目标歌曲。");
-        }
-
-        private readonly object waitingLock = new object();
-        private int waitingGen;
-
         private void ResetCore()
         {
             tickTimer.Stop();
@@ -316,13 +296,6 @@ namespace DesktopPet
             remaining = TimeSpan.Zero;
             phaseStartRemaining = TimeSpan.Zero;
             totalDuration = TimeSpan.Zero;
-            lock (waitingLock)
-            {
-                waitingGen++;
-                waitingTrackKey = "";
-                waitingTrackName = "";
-                waitingLastPos = TimeSpan.Zero;
-            }
             activeStepLabel = "";
             currentStepIndex = -1;
             currentSteps.Clear();
@@ -339,13 +312,6 @@ namespace DesktopPet
             remaining = totalDuration;
             phaseStartRemaining = totalDuration;
             phaseStopwatch.Restart();
-            lock (waitingLock)
-            {
-                waitingGen++;
-                waitingTrackKey = "";
-                waitingTrackName = "";
-                waitingLastPos = TimeSpan.Zero;
-            }
             tickTimer.Start();
         }
 
@@ -401,12 +367,6 @@ namespace DesktopPet
         {
             if (phase == PomodoroPhase.Idle || isPaused) return;
 
-            if (phase == PomodoroPhase.WaitingSongEnd)
-            {
-                PollWaitingSongEnd();
-                return;
-            }
-
             TimeSpan computed = phaseStartRemaining - phaseStopwatch.Elapsed;
             remaining = computed > TimeSpan.Zero ? computed : TimeSpan.Zero;
             if (remaining > TimeSpan.Zero)
@@ -439,194 +399,55 @@ namespace DesktopPet
             config.TodayCompletedPomodoros++;
             config.TotalCompletedPomodoros++;
 
-            string action = config.FocusEndAction ?? "notify";
-            if (string.Equals(action, "pause", StringComparison.OrdinalIgnoreCase))
+            string action = config.FocusEndAction ?? "notify_only";
+            if (string.Equals(action, "play_sound", StringComparison.OrdinalIgnoreCase))
             {
-                Task.Run(() =>
+                string soundErr = PlayAlertSound(config.TargetSongInput, out bool usedCustomFile);
+                if (soundErr != null)
                 {
-                    bool paused = NetEaseTransport.TrySetPlayback(false);
-                    string msg = paused ? "专注完成，已自动暂停音乐播放。" : "专注完成（未检测到正在播放的音乐会话）。";
-                    tickTimer.Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        if (disposed) return;
-                        NotifyTask?.Invoke("番茄钟", "完成", msg);
-                    }));
-                });
-                AdvanceStep();
-                return;
+                    NotifyTask?.Invoke("番茄钟", "部分失败", "专注完成，但自定义音效播放失败：" + soundErr);
+                }
+                else
+                {
+                    string extra = usedCustomFile
+                        ? "已播放提示音效：" + Path.GetFileName(config.TargetSongInput.Trim())
+                        : "已播放系统提示音。";
+                    NotifyTask?.Invoke("番茄钟", "完成", "专注完成！今日已完成 " + config.TodayCompletedPomodoros + " 个番茄。" + extra);
+                }
             }
-
-            if (string.Equals(action, "switch_after_song", StringComparison.OrdinalIgnoreCase) &&
-                !string.IsNullOrWhiteSpace(config.TargetSongInput))
+            else
             {
-                EnterWaitingSongEndMode();
-                return;
+                NotifyTask?.Invoke("番茄钟", "完成", "专注完成！今日已完成 " + config.TodayCompletedPomodoros + " 个番茄。");
             }
-
-            NotifyTask?.Invoke("番茄钟", "完成", "专注完成！今日已完成 " + config.TodayCompletedPomodoros + " 个番茄。");
             AdvanceStep();
         }
 
-        private void EnterWaitingSongEndMode()
+        public string TestAlertSound(string filePath)
         {
-            phase = PomodoroPhase.WaitingSongEnd;
-            isPaused = false;
-            lock (waitingLock)
-            {
-                waitingGen++;
-                waitingStartedAt = DateTime.UtcNow;
-                waitingTrackKey = "";
-                waitingTrackName = "";
-                waitingLastPos = TimeSpan.Zero;
-            }
-            EmitState("专注完成，正在等待当前歌曲播放结束…");
-            PetBubbleRequested?.Invoke("🎵 专注完成！等这首歌播完就自动切到你的休息曲~");
-            NotifyTask?.Invoke("番茄钟", "进行中", "专注已完成，正在等待当前歌曲播完后自动切歌。");
-
-            // 立即采样当前曲目快照
-            PollWaitingSongEnd();
+            string err = PlayAlertSound(filePath, out bool usedCustomFile);
+            if (err != null) return "播放失败：" + err;
+            return usedCustomFile ? "正在试听：" + Path.GetFileName(filePath.Trim()) : "已播放系统提示音（未指定自定义音频文件）";
         }
 
-        private void PollWaitingSongEnd()
+        private string PlayAlertSound(string filePath, out bool usedCustomFile)
         {
-            if (Interlocked.Exchange(ref waitingCheckBusy, 1) == 1) return;
-            int capturedGen;
-            lock (waitingLock) capturedGen = waitingGen;
-            Task.Run(() =>
+            usedCustomFile = false;
+            string trimmed = (filePath ?? "").Trim();
+            if (!string.IsNullOrEmpty(trimmed) && File.Exists(trimmed))
             {
-                try
-                {
-                    var snap = NetEaseTransport.GetTrackSnapshot();
-                    bool shouldSwitch = false;
-                    string reason = "";
-                    string displayTrackName = "";
-
-                    lock (waitingLock)
-                    {
-                        if (capturedGen != waitingGen) return;
-
-                        if (!snap.SessionAvailable || !snap.IsPlaying)
-                        {
-                            shouldSwitch = true;
-                            reason = "当前未在播放音乐，立即切换到目标歌曲。";
-                        }
-                        else if (string.IsNullOrEmpty(waitingTrackKey))
-                        {
-                            waitingTrackKey = snap.TrackKey;
-                            waitingTrackName = snap.DisplayName;
-                            waitingLastPos = snap.Position;
-                            if (snap.HasTimeline && (snap.EndTime - snap.Position).TotalSeconds <= 1.2)
-                            {
-                                shouldSwitch = true;
-                                reason = "当前歌曲即将结束，自动切换到目标歌曲。";
-                            }
-                        }
-                        else
-                        {
-                            if (!string.IsNullOrEmpty(snap.TrackKey) &&
-                                !string.Equals(snap.TrackKey, waitingTrackKey, StringComparison.Ordinal))
-                            {
-                                shouldSwitch = true;
-                                reason = "检测到原曲目《" + waitingTrackName + "》已播完，自动切换目标歌曲。";
-                            }
-                            else if (snap.HasTimeline && snap.EndTime > TimeSpan.FromSeconds(5) &&
-                                     (snap.EndTime - snap.Position).TotalSeconds <= 1.2)
-                            {
-                                shouldSwitch = true;
-                                reason = "当前曲目《" + waitingTrackName + "》已播放至结尾，自动切换目标歌曲。";
-                            }
-                            else if (snap.HasTimeline && waitingLastPos > TimeSpan.FromSeconds(15) &&
-                                     snap.Position < TimeSpan.FromSeconds(3))
-                            {
-                                shouldSwitch = true;
-                                reason = "检测到单曲循环回绕，自动切换目标歌曲。";
-                            }
-                            else if (snap.HasTimeline)
-                            {
-                                waitingLastPos = snap.Position;
-                            }
-                        }
-
-                        if (!shouldSwitch && waitingStartedAt != DateTime.MinValue &&
-                            (DateTime.UtcNow - waitingStartedAt) >= TimeSpan.FromMinutes(15))
-                        {
-                            shouldSwitch = true;
-                            reason = "等待当前歌曲结束已超过 15 分钟，已自动切换目标歌曲。";
-                        }
-                        displayTrackName = waitingTrackName;
-                    }
-
-                    if (shouldSwitch)
-                    {
-                        tickTimer.Dispatcher.BeginInvoke(new Action(() =>
-                        {
-                            if (disposed || phase != PomodoroPhase.WaitingSongEnd) return;
-                            lock (waitingLock)
-                            {
-                                if (capturedGen != waitingGen) return;
-                            }
-                            ExecuteTargetSongSwitchAndAdvance(reason);
-                        }));
-                    }
-                    else
-                    {
-                        tickTimer.Dispatcher.BeginInvoke(new Action(() =>
-                        {
-                            if (disposed || phase != PomodoroPhase.WaitingSongEnd) return;
-                            lock (waitingLock)
-                            {
-                                if (capturedGen != waitingGen) return;
-                            }
-                            EmitState(string.IsNullOrEmpty(displayTrackName)
-                                ? "正在等待当前歌曲播完…"
-                                : "等待播完：《" + displayTrackName + "》");
-                        }));
-                    }
-                }
-                finally
-                {
-                    Interlocked.Exchange(ref waitingCheckBusy, 0);
-                }
-            });
-        }
-
-        private void ExecuteTargetSongSwitchAndAdvance(string reason)
-        {
-            string target = (config.TargetSongInput ?? "").Trim();
-            string songId = DesktopPetStore.ExtractNetEaseSongId(target);
-
-            if (!string.IsNullOrEmpty(songId))
-            {
-                SongNavigation.OpenSong(songId, (task, status, detail) =>
-                {
-                    NotifyTask?.Invoke("番茄钟切歌", status, reason + " " + detail);
-                });
-                PetBubbleRequested?.Invoke("🎶 本曲播完啦！已为你切到专属休息曲~");
-            }
-            else if (File.Exists(target))
-            {
-                Task.Run(() => NetEaseTransport.TrySetPlayback(false));
-                string err = PlayLocalTargetAudio(target);
-                if (err != null)
-                    NotifyTask?.Invoke("番茄钟切歌", "失败", "无法播放目标本地音频：" + err);
-                else
-                    NotifyTask?.Invoke("番茄钟切歌", "完成", reason + " 已暂停当前音乐并播放本地音频：" + Path.GetFileName(target));
-                PetBubbleRequested?.Invoke("🎶 本曲播完啦！正在为你播放本地休息曲~");
-            }
-            else
-            {
-                NotifyTask?.Invoke("番茄钟切歌", "部分失败", "未找到有效的目标歌曲（请选择存在的本地音频文件，或填写歌曲 ID/链接）。");
+                usedCustomFile = true;
+                return PlayLocalTargetAudio(trimmed);
             }
 
-            if (isQueueMode) AdvanceStep();
-            else
+            StopLocalTargetAudio();
+            try
             {
-                tickTimer.Stop();
-                phase = PomodoroPhase.Idle;
-                isPaused = false;
-                phaseStartRemaining = TimeSpan.Zero;
-                activeStepLabel = "";
-                EmitState("已切换到目标歌曲");
+                System.Media.SystemSounds.Exclamation.Play();
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return ex.Message;
             }
         }
 
@@ -668,7 +489,6 @@ namespace DesktopPet
 
         public void Dispose()
         {
-            disposed = true;
             ResetCore();
         }
     }

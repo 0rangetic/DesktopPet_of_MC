@@ -24,17 +24,8 @@ namespace DesktopPet.Wpf
         private readonly Dictionary<string, DateTime> lastMcWarnUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private DateTime lastBondTickUtc = DateTime.UtcNow;
         private int lastCompletedPomodoros;
-        private readonly DispatcherTimer trackPollTimer;
-        private readonly object historyLock = new object();
-        private readonly List<string> recentTracks = new List<string>();
-        private string lastTrackKey = "";
-        private string lastTrackDisplay = "";
-        private double lastPositionSec;
-        private int currentLoopCount = 1;
-        private string lastAccentTrackKey = "";
         private System.Windows.Media.Color? lastAppliedUiAccent;
         private bool hasAppliedUiAccent;
-        private int accentPollBusy;
         private readonly Dispatcher uiDispatcher;
         private DesktopPetConfig config;
         private readonly Dictionary<string, DesktopPetWindow> petWindows = new Dictionary<string, DesktopPetWindow>(StringComparer.OrdinalIgnoreCase);
@@ -81,11 +72,6 @@ namespace DesktopPet.Wpf
             pomodoro.StateChanged += OnPomodoroStateChanged;
             pomodoro.NotifyTask += (t, s, d) => ReportTask?.Invoke(t, s, d);
             pomodoro.PetBubbleRequested += ShowBubble;
-            aiService.LyricDiagnostic += msg => ReportTask?.Invoke("歌词提取诊断", "完成", msg);
-
-            trackPollTimer = new DispatcherTimer(DispatcherPriority.Background);
-            trackPollTimer.Interval = TimeSpan.FromSeconds(4);
-            trackPollTimer.Tick += (s, e) => RefreshTrackAndAccentAsync();
 
             life = new PetLifeService(config);
             life.ContextProvider = GetLifeContext;
@@ -297,7 +283,6 @@ namespace DesktopPet.Wpf
             {
                 SetPetEnabled(true, false);
             }
-            UpdateTrackPollTimerState();
             RefreshUiAccent();
             life.UpdateConfig(config);
             life.Start();
@@ -320,7 +305,6 @@ namespace DesktopPet.Wpf
             bond.Enabled = config.StateEnabled;
             audioMeter.Sensitivity = (float)config.AudioSensitivity;
             audioMeter.SetEnabled(config.Enabled && config.AudioReactive);
-            UpdateTrackPollTimerState();
             life.UpdateConfig(config);
 
             SyncActiveWindow(false);
@@ -339,7 +323,6 @@ namespace DesktopPet.Wpf
 
             audioMeter.Sensitivity = (float)config.AudioSensitivity;
             audioMeter.SetEnabled(config.Enabled && config.AudioReactive);
-            UpdateTrackPollTimerState();
             SyncActiveWindow(true);
             if (enabled)
             {
@@ -355,96 +338,27 @@ namespace DesktopPet.Wpf
             ReportTask?.Invoke("DeskCraft", "完成", enabled ? "DeskCraft 桌宠已开启。" : "DeskCraft 桌宠已隐藏。");
         }
 
-        private void UpdateTrackPollTimerState()
+        public void RefreshUiAccent()
         {
-            bool needPoll = config.Enabled || string.Equals(config.UiAccentMode, "album", StringComparison.OrdinalIgnoreCase);
-            if (needPoll) trackPollTimer.Start();
-            else trackPollTimer.Stop();
-        }
-
-        public void RefreshUiAccent(NetEaseTrackSnapshot snap = null)
-        {
-            RefreshTrackAndAccentAsync(forceAccentRefresh: true, providedSnap: snap);
-        }
-
-        private void RefreshTrackAndAccentAsync(bool forceAccentRefresh = false, NetEaseTrackSnapshot providedSnap = null)
-        {
-            if (Interlocked.Exchange(ref accentPollBusy, 1) == 1) return;
-            string mode = (config.UiAccentMode ?? "album").Trim();
-            bool shouldUpdateHistory = config.Enabled;
-
-            Task.Run(() =>
+            string mode = (config.UiAccentMode ?? "system").Trim();
+            System.Windows.Media.Color? nextColor = null;
+            if (mode.StartsWith("#", StringComparison.Ordinal))
             {
                 try
                 {
-                    var current = providedSnap ?? NetEaseTransport.GetTrackSnapshot();
-                    if (shouldUpdateHistory)
-                    {
-                        UpdateListeningHistory(current);
-                    }
-
-                    System.Windows.Media.Color? nextColor = null;
-                    bool shouldNotifyAccent = false;
-
-                    if (string.Equals(mode, "system", StringComparison.OrdinalIgnoreCase))
-                    {
-                        nextColor = null;
-                        lastAccentTrackKey = "";
-                        shouldNotifyAccent = forceAccentRefresh || !hasAppliedUiAccent || lastAppliedUiAccent.HasValue;
-                    }
-                    else if (mode.StartsWith("#", StringComparison.Ordinal))
-                    {
-                        try
-                        {
-                            var obj = System.Windows.Media.ColorConverter.ConvertFromString(mode);
-                            if (obj is System.Windows.Media.Color c) nextColor = c;
-                        }
-                        catch { nextColor = null; }
-                        lastAccentTrackKey = "";
-                        shouldNotifyAccent = forceAccentRefresh || !hasAppliedUiAccent || !Nullable.Equals(lastAppliedUiAccent, nextColor);
-                    }
-                    else
-                    {
-                        string trackKey = current != null ? (current.TrackKey ?? "") : "";
-                        if (string.IsNullOrEmpty(trackKey))
-                        {
-                            lastAccentTrackKey = "";
-                            nextColor = null;
-                            shouldNotifyAccent = forceAccentRefresh || !hasAppliedUiAccent || lastAppliedUiAccent.HasValue;
-                        }
-                        else if (forceAccentRefresh || !hasAppliedUiAccent || !string.Equals(trackKey, lastAccentTrackKey, StringComparison.Ordinal))
-                        {
-                            byte r, g, b;
-                            if (NetEaseTransport.TryGetCurrentAlbumAccentColor(out r, out g, out b))
-                            {
-                                lastAccentTrackKey = trackKey;
-                                nextColor = System.Windows.Media.Color.FromRgb(r, g, b);
-                                shouldNotifyAccent = true;
-                            }
-                            else if (!hasAppliedUiAccent)
-                            {
-                                nextColor = null;
-                                shouldNotifyAccent = true;
-                            }
-                        }
-                    }
-
-                    if (shouldNotifyAccent && (!hasAppliedUiAccent || !Nullable.Equals(lastAppliedUiAccent, nextColor) || forceAccentRefresh))
-                    {
-                        hasAppliedUiAccent = true;
-                        uiDispatcher.BeginInvoke(new Action(() =>
-                        {
-                            lastAppliedUiAccent = nextColor;
-                            UiAccentChanged?.Invoke(nextColor);
-                            ForEachPetWindow(w => w.ApplyThemeAccent(nextColor));
-                        }));
-                    }
+                    var obj = System.Windows.Media.ColorConverter.ConvertFromString(mode);
+                    if (obj is System.Windows.Media.Color c) nextColor = c;
                 }
-                finally
-                {
-                    Interlocked.Exchange(ref accentPollBusy, 0);
-                }
-            });
+                catch { nextColor = null; }
+            }
+
+            if (!hasAppliedUiAccent || !Nullable.Equals(lastAppliedUiAccent, nextColor))
+            {
+                hasAppliedUiAccent = true;
+                lastAppliedUiAccent = nextColor;
+                UiAccentChanged?.Invoke(nextColor);
+                ForEachPetWindow(w => w.ApplyThemeAccent(nextColor));
+            }
         }
 
         public void TogglePet()
@@ -560,9 +474,6 @@ namespace DesktopPet.Wpf
             aiChatInFlight.Add(petId);
             try
             {
-                var snap = NetEaseTransport.GetTrackSnapshot();
-                UpdateListeningHistory(snap);
-                string listeningSummary = BuildListeningContextSummary(snap);
                 string audioAtmosphere = audioMeter.GetAtmosphereSummary();
                 string persona = ResolveAiPersona(petId);
                 string bondContext = bond.DescribeForAi(petId);
@@ -570,10 +481,17 @@ namespace DesktopPet.Wpf
                 string mcDesc = !string.IsNullOrEmpty(maidUuid) ? mcSync.DescribeForAi(maidUuid) : null;
                 if (!string.IsNullOrEmpty(mcDesc))
                     bondContext = string.IsNullOrEmpty(bondContext) ? mcDesc : (bondContext + "；" + mcDesc);
+                string diaryDesc = mcSync.DescribeCrossDiaryForAi();
+                if (!string.IsNullOrEmpty(diaryDesc))
+                    bondContext = string.IsNullOrEmpty(bondContext) ? diaryDesc : (bondContext + "；" + diaryDesc);
+
+                int nowHour = DateTime.Now.Hour;
+                if (nowHour >= 23 || nowHour <= 4)
+                    mcSync.RecordDesktopNote("昨晚熬夜到 " + DateTime.Now.ToString("HH:mm") + " 还在桌面上陪着");
 
                 ForPetWindow(petId, w => w.SetAiThinking(true));
                 ShowBubbleToPet("💭 思考中…", petId);
-                var res = await aiService.ChatAsync(userText.Trim(), persona, pomodoro.GetSnapshot(), listeningSummary, audioAtmosphere, bondContext, petId);
+                var res = await aiService.ChatAsync(userText.Trim(), persona, pomodoro.GetSnapshot(), null, audioAtmosphere, bondContext, petId);
                 ForPetWindowAnyVisibility(petId, w => w.SetAiThinking(false));
                 if (res.Item1)
                 {
@@ -607,139 +525,6 @@ namespace DesktopPet.Wpf
                 aiChatInFlight.Remove(petId);
                 ForPetWindowAnyVisibility(petId, w => w.SetAiThinking(false));
             }
-        }
-
-        public async void CommentCurrentSongAsync(string petId = null)
-        {
-            petId = ResolveEffectivePetId(petId);
-            if (aiChatInFlight.Contains(petId))
-            {
-                ShowBubbleToPet("还在听上一句呢，稍等一下~", petId);
-                return;
-            }
-            aiChatInFlight.Add(petId);
-            try
-            {
-                if (!config.Enabled) SetPetEnabled(true, true);
-                var snap = NetEaseTransport.GetTrackSnapshot();
-                UpdateListeningHistory(snap);
-                string listeningSummary = BuildListeningContextSummary(snap);
-                string audioAtmosphere = audioMeter.GetAtmosphereSummary();
-                string persona = ResolveAiPersona(petId);
-                string bondContext = bond.DescribeForAi(petId);
-                string maidUuid2 = GetBoundMaidUuid(petId);
-                string mcDesc2 = !string.IsNullOrEmpty(maidUuid2) ? mcSync.DescribeForAi(maidUuid2) : null;
-                if (!string.IsNullOrEmpty(mcDesc2))
-                    bondContext = string.IsNullOrEmpty(bondContext) ? mcDesc2 : (bondContext + "；" + mcDesc2);
-
-                ForPetWindow(petId, w => w.SetAiThinking(true));
-                ShowBubbleToPet("🎵 正在听这首歌…", petId);
-                var res = await aiService.CommentCurrentSongAsync(persona, pomodoro.GetSnapshot(), listeningSummary, audioAtmosphere, bondContext, petId);
-                ForPetWindowAnyVisibility(petId, w => w.SetAiThinking(false));
-                if (res.Item1)
-                {
-                    int upgradedTier;
-                    bond.RecordChat(petId, out upgradedTier);
-                    if (!string.IsNullOrEmpty(maidUuid2))
-                    {
-                        var _ = ApplyMcFavorabilityDeltaAsync(petId, maidUuid2, 2, isPat: false, showFeedback: false);
-                    }
-                    ForPetWindow(petId, w =>
-                    {
-                        w.TriggerHappyReaction();
-                        if (upgradedTier > 0) w.NotifyTierUp(upgradedTier);
-                    });
-                    ShowBubbleToPet(res.Item2, petId);
-                }
-                else
-                {
-                    ShowBubbleToPet(res.Item2, petId);
-                    ReportTask?.Invoke("桌宠 AI 锐评", "失败", res.Item2);
-                }
-            }
-            catch (Exception ex)
-            {
-                ForPetWindowAnyVisibility(petId, w => w.SetAiThinking(false));
-                DesktopPetLogger.Error("桌宠 AI", "CommentCurrentSongAsync 异常", ex);
-                ShowBubbleToPet("听歌锐评出了点小状况，请稍后再试。", petId);
-            }
-            finally
-            {
-                aiChatInFlight.Remove(petId);
-                ForPetWindowAnyVisibility(petId, w => w.SetAiThinking(false));
-            }
-        }
-
-        private void UpdateListeningHistory(NetEaseTrackSnapshot snap)
-        {
-            if (snap == null || string.IsNullOrWhiteSpace(snap.TrackKey)) return;
-            lock (historyLock)
-            {
-                if (!string.Equals(lastTrackKey, snap.TrackKey, StringComparison.Ordinal))
-                {
-                    if (!string.IsNullOrWhiteSpace(lastTrackDisplay))
-                    {
-                        if (recentTracks.Count == 0 || !string.Equals(recentTracks[recentTracks.Count - 1], lastTrackDisplay, StringComparison.Ordinal))
-                        {
-                            recentTracks.Add(lastTrackDisplay);
-                            while (recentTracks.Count > 4) recentTracks.RemoveAt(0);
-                        }
-                    }
-                    lastTrackKey = snap.TrackKey;
-                    lastTrackDisplay = snap.DisplayName;
-                    currentLoopCount = 1;
-                    lastPositionSec = snap.HasTimeline ? snap.Position.TotalSeconds : 0;
-                    if (!string.IsNullOrWhiteSpace(snap.DisplayName))
-                    {
-                        DesktopPetLogger.Info("播放", "切歌：" + snap.DisplayName + " | 状态=" + snap.State
-                            + " | 总长=" + (snap.HasTimeline ? snap.EndTime.TotalSeconds.ToString("F0") + "s" : "未知"));
-                    }
-                    return;
-                }
-
-                if (snap.HasTimeline)
-                {
-                    double posSec = snap.Position.TotalSeconds;
-                    if (lastPositionSec - posSec >= 20.0 && posSec < 15.0)
-                    {
-                        currentLoopCount++;
-                    }
-                    lastPositionSec = posSec;
-                }
-            }
-        }
-
-        private string BuildListeningContextSummary(NetEaseTrackSnapshot current)
-        {
-            if (current == null || string.IsNullOrWhiteSpace(current.DisplayName)) return "";
-            var sb = new StringBuilder();
-            lock (historyLock)
-            {
-                if (recentTracks.Count > 0)
-                {
-                    sb.Append("最近切歌轨迹：");
-                    for (int i = 0; i < recentTracks.Count; i++)
-                    {
-                        sb.Append("《").Append(recentTracks[i]).Append("》→ ");
-                    }
-                    sb.Append("当前《").Append(current.DisplayName).Append("》");
-                }
-                if (currentLoopCount >= 2)
-                {
-                    if (sb.Length > 0) sb.Append("；");
-                    sb.Append("已单曲循环 ").Append(currentLoopCount).Append(" 遍");
-                }
-            }
-
-            if (current.HasTimeline && current.EndTime.TotalSeconds > 10.0)
-            {
-                double ratio = current.Position.TotalSeconds / current.EndTime.TotalSeconds;
-                string stage = ratio < 0.18 ? "刚开头" : (ratio > 0.82 ? "快结束了" : "听到一半");
-                if (sb.Length > 0) sb.Append("；");
-                sb.Append("当前进度：").Append(stage);
-            }
-
-            return sb.ToString();
         }
 
         public void SpawnNewPet()
@@ -960,7 +745,6 @@ namespace DesktopPet.Wpf
                         win.RemovePetRequested += () => RemovePet(capturedId);
                         win.SpawnCompanionRequested += SpawnNewPet;
                         win.AiChatSubmitted += text => SendAiChatAsync(text, capturedId);
-                        win.AiCommentSongRequested += () => CommentCurrentSongAsync(capturedId);
                         win.GetMcStatusSummary = () => GetMcMaidStatusText(capturedId);
                         win.GetMcMaidSnapshot = () => GetMcMaidSnapshot(capturedId);
                         win.GetMcPantrySnacks = () => mcSync.GetPantrySnacks();
@@ -1076,6 +860,9 @@ namespace DesktopPet.Wpf
                         }
                         w.NotifyFocusCompleted(upgradedTier);
                     }
+                    var _b1 = mcSync.QueueDesktopBlessingAsync("homeward_bound", 600, "在桌面完成了 1 个专注番茄钟");
+                    var _b2 = mcSync.QueueDesktopBlessingAsync("maid_blessing", 600, null);
+                    ShowBubble("✨ 专注完成！已为 MC 角色送上「归心似箭」与「女仆的祝福」~");
                 }
             }
             ForEachPetWindow(w => w.UpdatePomodoroState(snap));
@@ -1451,6 +1238,16 @@ namespace DesktopPet.Wpf
                         }
                     }
                 }
+
+                var freshFootprints = await mcSync.PullNewMcFootprintsAsync();
+                if (freshFootprints != null && freshFootprints.Count > 0)
+                {
+                    var latest = freshFootprints[freshFootprints.Count - 1];
+                    string bubble = string.Equals(latest.Track, "outing", StringComparison.OrdinalIgnoreCase)
+                        ? "✨ 刚刚在 MC 里" + latest.Summary + "，下次还要一起去呀~"
+                        : "🏠 刚刚看到你在 MC 里" + latest.Summary + "，我就在这里守着你呢~";
+                    ShowBubble(bubble);
+                }
             }
             finally
             {
@@ -1508,9 +1305,6 @@ namespace DesktopPet.Wpf
             lastAiPatUtc[key] = now;
             try
             {
-                var snap = NetEaseTransport.GetTrackSnapshot();
-                UpdateListeningHistory(snap);
-                string listeningSummary = BuildListeningContextSummary(snap);
                 string audioAtmosphere = audioMeter.GetAtmosphereSummary();
                 string persona = ResolveAiPersona(petId);
                 string bondContext = bond.DescribeForAi(petId);
@@ -1518,8 +1312,11 @@ namespace DesktopPet.Wpf
                 string mcDesc = !string.IsNullOrEmpty(maidUuid) ? mcSync.DescribeForAi(maidUuid) : null;
                 if (!string.IsNullOrEmpty(mcDesc))
                     bondContext = string.IsNullOrEmpty(bondContext) ? mcDesc : (bondContext + "；" + mcDesc);
+                string diaryDesc = mcSync.DescribeCrossDiaryForAi();
+                if (!string.IsNullOrEmpty(diaryDesc))
+                    bondContext = string.IsNullOrEmpty(bondContext) ? diaryDesc : (bondContext + "；" + diaryDesc);
 
-                var res = await aiService.ReactToPatAsync(intensity, rapidCount, persona, pomodoro.GetSnapshot(), listeningSummary, audioAtmosphere, bondContext, petId);
+                var res = await aiService.ReactToPatAsync(intensity, rapidCount, persona, pomodoro.GetSnapshot(), null, audioAtmosphere, bondContext, petId);
                 if (res != null && res.Item1 && !string.IsNullOrWhiteSpace(res.Item2))
                 {
                     ShowBubbleToPet(res.Item2, petId);
@@ -1560,7 +1357,6 @@ namespace DesktopPet.Wpf
 
         public void Dispose()
         {
-            trackPollTimer.Stop();
             bondTimer.Stop();
             if (mcSyncTimer != null) mcSyncTimer.Stop();
             StopGlobalHotkey();

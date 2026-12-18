@@ -35,27 +35,12 @@ namespace DesktopPet.Wpf
             new Dictionary<string, PetMemoryData>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> summarizingPets =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        private readonly DesktopPetLyricProvider lyricProvider = new DesktopPetLyricProvider();
         private readonly OfflineChatResponder offlineResponder = new OfflineChatResponder();
 
         public DesktopPetAiService()
         {
             LoadMemories();
         }
-
-        // 锐评切入视角轮换，避免每次同结构导致回复套路化
-        private static readonly object commentAngleLock = new object();
-        private static int commentAngleIndex = 0;
-        private static readonly string[] CommentAngles =
-        {
-            "就此刻唱到的内容给个真实反应，像被戳中了一样脱口而出",
-            "从这首歌名联想点画面或场景，随口吐槽一句",
-            "拿我的听歌习惯开个无伤大雅的小玩笑",
-            "像自己嘀咕一样，说个听着歌冒出来的小念头"
-        };
-
-        // 歌词提取诊断，供 UI 消息记录展示（每次锐评触发）。
-        public event Action<string> LyricDiagnostic;
 
         private static string LocalAiConfigPath
         {
@@ -186,22 +171,6 @@ namespace DesktopPet.Wpf
             }
         }
 
-        private static string LyricDiagnosticLogPath
-        {
-            get
-            {
-                return Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    @"DeskCraft\lyric-diagnostic.log");
-            }
-        }
-
-        private static void AppendLyricDiagnosticLog(string message)
-        {
-            // 统一写入按大小轮转的运行日志，避免独立日志文件无限增长
-            DesktopPetLogger.Info("歌词诊断", message);
-        }
-
         public void ClearHistory(string petId = null)
         {
             lock (memoryLock)
@@ -269,64 +238,6 @@ namespace DesktopPet.Wpf
             return Task.Run(() => ChatInternal(userMessage, persona, pomodoroSnap, listeningSummary, audioAtmosphere, bondContext, petId, true));
         }
 
-        public Task<Tuple<bool, string>> CommentCurrentSongAsync(
-            string persona,
-            PomodoroStateSnapshot pomodoroSnap,
-            string listeningSummary = null,
-            string audioAtmosphere = null,
-            string bondContext = null,
-            string petId = null)
-        {
-            return Task.Run(() =>
-            {
-                string _, __, ___;
-                bool isUnconfigured;
-                string cfgErr = LoadAiEndpoint(out _, out __, out ___, out isUnconfigured);
-                if (cfgErr != null && isUnconfigured)
-                {
-                    return Tuple.Create(false, "未配置 API Key，锐评歌曲功能已禁用。请在设置中填写 API Key。");
-                }
-
-                var snap = NetEaseTransport.GetTrackSnapshot();
-                if (string.IsNullOrEmpty(snap.DisplayName))
-                {
-                    return ChatInternal("我现在还没放歌，用你的性格提醒我放一首好听的歌吧！", persona, pomodoroSnap, listeningSummary, audioAtmosphere, bondContext, petId, false);
-                }
-
-                string lyricSnippet = lyricProvider.GetCurrentLyricSnippet(snap);
-                string diag = "曲目=" + snap.DisplayName + "；" + lyricProvider.LastDiagnostic;
-                LyricDiagnostic?.Invoke(diag);
-                AppendLyricDiagnosticLog(diag);
-
-                int angle;
-                lock (commentAngleLock)
-                {
-                    angle = commentAngleIndex++ % CommentAngles.Length;
-                }
-
-                var prompt = new StringBuilder();
-                prompt.Append("（我们正一起听《").Append(snap.DisplayName).Append("》");
-                if (!string.IsNullOrEmpty(lyricSnippet))
-                {
-                    prompt.Append("，刚好唱到「").Append(lyricSnippet).Append("」");
-                }
-                if (!string.IsNullOrEmpty(listeningSummary))
-                {
-                    prompt.Append("；").Append(listeningSummary);
-                }
-                if (string.IsNullOrEmpty(lyricSnippet) && !string.IsNullOrEmpty(audioAtmosphere))
-                {
-                    prompt.Append("；音频粗略参考（可能不准）：").Append(audioAtmosphere);
-                }
-                prompt.Append("）\n");
-                // 身份交给 system 里的人设（绑定女仆时是女仆角色），这里只管这一轮怎么接话
-                prompt.Append("这一轮只接一句闲聊，别写乐评、别打分。").Append(CommentAngles[angle]);
-                prompt.Append("。像平时聊天那样随口说一句，口语化、带点你自己的小情绪。");
-
-                return ChatInternal(prompt.ToString(), persona, pomodoroSnap, listeningSummary, audioAtmosphere, bondContext, petId, false);
-            });
-        }
-
         private Tuple<bool, string> ChatInternal(
             string userMessage,
             string persona,
@@ -347,8 +258,7 @@ namespace DesktopPet.Wpf
                 {
                     if (isUnconfigured)
                     {
-                        var offlineTrack = NetEaseTransport.GetTrackSnapshot();
-                        string offlineReply = offlineResponder.Reply(userMessage, pomodoroSnap, offlineTrack, bondContext);
+                        string offlineReply = offlineResponder.Reply(userMessage, pomodoroSnap, bondContext);
                         DesktopPetLogger.Info("AI 离线回退", "未配置 API Key，已使用内置离线回复。");
                         return Tuple.Create(true, offlineReply);
                     }
@@ -368,7 +278,6 @@ namespace DesktopPet.Wpf
                         historySnapshot.Add(new Dictionary<string, string>(item));
                 }
 
-                var track = NetEaseTransport.GetTrackSnapshot();
                 var ctx = new StringBuilder();
                 ctx.Append(string.IsNullOrWhiteSpace(persona) ? DefaultPersona : persona.Trim());
                 if (!string.IsNullOrWhiteSpace(bondContext))
@@ -381,12 +290,6 @@ namespace DesktopPet.Wpf
                 }
                 ctx.Append("\n[当前状态] 时间：");
                 ctx.Append(DateTime.Now.ToString("HH:mm"));
-                if (!string.IsNullOrEmpty(track.DisplayName))
-                {
-                    ctx.Append("；当前播放");
-                    ctx.Append(track.IsPlaying ? "正在播放：" : "已暂停：");
-                    ctx.Append(track.DisplayName);
-                }
                 if (!string.IsNullOrEmpty(audioAtmosphere))
                 {
                     ctx.Append("；音频弱参考（可能不准，仅作背景参考）：");
