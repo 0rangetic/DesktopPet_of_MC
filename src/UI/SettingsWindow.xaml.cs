@@ -47,6 +47,7 @@ namespace DesktopPet.Wpf
             {
                 settingsView?.SetActive(IsVisible);
                 UpdateLiquidBackdropState();
+                if (!IsVisible) MinecraftSkinRenderer.CompactLohIfIdle();
             };
             StateChanged += (s, e) => UpdateLiquidBackdropState();
         }

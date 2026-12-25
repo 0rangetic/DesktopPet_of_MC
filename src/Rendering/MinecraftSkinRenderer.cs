@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime;
 using System.Text;
 using System.Web.Script.Serialization;
 using System.Windows;
@@ -292,6 +293,7 @@ namespace DesktopPet.Wpf
         private static float[] sharedSsZBuf;
         private static int sharedSsDim;
         private static int sharedLastSsW;
+        private static DateTime lastLohCompactUtc = DateTime.MinValue;
         private static int sharedDirtyMinY = 0;
         private static int sharedDirtyMaxY = -1;
         private int frameMinY;
@@ -697,6 +699,50 @@ namespace DesktopPet.Wpf
             ssZBuf = sharedSsZBuf;
         }
 
+        internal static void CompactLohIfIdle()
+        {
+            DateTime now = DateTime.UtcNow;
+            if ((now - lastLohCompactUtc).TotalSeconds < 10.0) return;
+            lastLohCompactUtc = now;
+            try
+            {
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(2, GCCollectionMode.Forced, blocking: false);
+            }
+            catch { }
+        }
+
+        internal static void TrimScratchBuffers(int activeMaxDim)
+        {
+            if (activeMaxDim <= 0)
+            {
+                if (sharedSsBgra != null || sharedSsZBuf != null)
+                {
+                    sharedSsBgra = null;
+                    sharedSsZBuf = null;
+                    sharedSsDim = 0;
+                    sharedLastSsW = 0;
+                    sharedDirtyMinY = 0;
+                    sharedDirtyMaxY = -1;
+                    CompactLohIfIdle();
+                }
+                return;
+            }
+
+            if (sharedSsDim > activeMaxDim && sharedSsDim >= 1024)
+            {
+                int needPixels = activeMaxDim * activeMaxDim;
+                int needBytes = needPixels * 4;
+                sharedSsBgra = new byte[needBytes];
+                sharedSsZBuf = new float[needPixels];
+                sharedSsDim = activeMaxDim;
+                sharedLastSsW = activeMaxDim;
+                sharedDirtyMinY = 0;
+                sharedDirtyMaxY = -1;
+                CompactLohIfIdle();
+            }
+        }
+
         private void InvalidateBakedScene(bool freeBuffers = false)
         {
             bakedSceneRef = null;
@@ -719,6 +765,7 @@ namespace DesktopPet.Wpf
                 return false;
             }
 
+            int prevOutW = outW;
             outW = resolution;
             outH = resolution;
             ssW = resolution;
@@ -728,6 +775,8 @@ namespace DesktopPet.Wpf
             bitmap = new WriteableBitmap(outW, outH, 96, 96, PixelFormats.Bgra32, null);
             prevOutMinY = 0;
             prevOutMaxY = -1;
+            if (prevOutW > resolution && prevOutW >= 1024)
+                CompactLohIfIdle();
             return true;
         }
 
@@ -2103,8 +2152,13 @@ namespace DesktopPet.Wpf
             float dayW, sunsetW, nightW;
             ResolveTimeOfDayWeights(out dayW, out sunsetW, out nightW);
 
-            // 静态场景层 Color+Depth 烘焙与帧间复用：相机/分辨率/光照未变时跳过全部静态方块光栅化
-            bool canUseBake = scene.StaticOpaqueBlocks != null && scene.StaticTransparentBlocks != null && ssW > 0 && ssH > 0;
+            // 静态场景层 Color+Depth 烘焙与帧间复用：仅在 <=1024 档位常驻，避免 1536/2048 档额外占用 32MB LOH
+            bool canUseBake = scene.StaticOpaqueBlocks != null && scene.StaticTransparentBlocks != null &&
+                              ssW > 0 && ssH > 0 && ssW <= 1024 && ssH <= 1024;
+            if (!canUseBake && (bakedSceneBgra != null || bakedSceneZBuf != null))
+            {
+                InvalidateBakedScene(freeBuffers: true);
+            }
             bool bakeHit = canUseBake &&
                 ReferenceEquals(bakedSceneRef, scene) &&
                 bakedSceneBgra != null && bakedSceneZBuf != null &&

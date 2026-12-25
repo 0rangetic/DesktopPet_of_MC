@@ -399,7 +399,19 @@ namespace DesktopPet.Wpf
                 perchTimer?.Stop();
                 if (CustomPetImage != null) CustomPetImage.Source = null;
                 mcRenderer.ReleaseBitmap();
+                TrimSharedScratchToVisibleWindows();
             }
+        }
+
+        private static void TrimSharedScratchToVisibleWindows()
+        {
+            int maxDim = 0;
+            foreach (var w in VisibleWindows)
+            {
+                if (w != null && w.mcRenderer != null && w.mcRenderer.RenderResolution > maxDim)
+                    maxDim = w.mcRenderer.RenderResolution;
+            }
+            MinecraftSkinRenderer.TrimScratchBuffers(maxDim);
         }
 
         private static void RefreshAllFrameIntervals()
@@ -414,6 +426,7 @@ namespace DesktopPet.Wpf
                 if (w.animTimer.Interval != target) w.animTimer.Interval = target;
                 w.RefreshEffectiveResolution();
             }
+            TrimSharedScratchToVisibleWindows();
         }
 
         /// <summary>按当前窗口物理尺寸与可见桌宠数自动推导渲染分辨率（受限于用户配置上限，消除小窗超采样与多开LOH爆炸）。</summary>
@@ -805,6 +818,7 @@ namespace DesktopPet.Wpf
                 {
                     wheelSaveTimer.Stop();
                     RefreshEffectiveResolution();
+                    TrimSharedScratchToVisibleWindows();
                     if (config != null) SizeCommitted?.Invoke(config.SizePx);
                 };
             }

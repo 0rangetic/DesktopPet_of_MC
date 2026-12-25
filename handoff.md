@@ -1,8 +1,8 @@
 ﻿# DeskCraft 研发交接与更新日志
 
-- **当前正式版本**：`2.5.0.0`（2026-12-26，第二阶段结构化性能优化：静态场景Color+Depth烘焙/1.5×超采样/低动态降帧/Molang预编译/窗沿缓存分档 + 游戏并发零卡顿验收）
-- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.5.0.0`）
-- **最近备份**：`backups\DeskCraft_v2.4.1.0_20261226_0048.exe`、`backups\DeskCraft_v2.4.0.0_20261226_0035.exe`
+- **当前正式版本**：`2.5.0.1`（2026-12-26，补丁：高档位烘焙限制≤1024 + 共享缓冲按需收缩 + LOH非阻塞自动紧缩）
+- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.5.0.1`）
+- **最近备份**：`backups\DeskCraft_v2.5.0.0_20261226_0134.exe`、`backups\DeskCraft_v2.4.1.0_20261226_0048.exe`
 - **永久归档**：`archive\DeskCraft_v1.30.0.4.exe`（`FileVersion=1.30.0.4`，去播放器化前的最终版）
 - **桥接 Mod**：`desktoppet-bridge-1.2.0.jar`（已编译并安装至 `D:\PCLce\.minecraft\versions\1.20.1-Forge_47.4.20\mods\`，旧版 `1.1.0` 已移至 `backups\desktoppet-bridge-1.1.0_old.jar`）
 - **版本控制**：git 仓库（基线 `c33ef96`，v2.2 留档 `508c631`，v2.3 留档 `716e3b1`，UI/动画合并 `fad1ef4`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
@@ -29,6 +29,10 @@
 ---
 
 ## 近期版本日志（v1.22.0.0 ~ v2.4.0.0）
+
+### v2.5.0.1 (2026-12-26) — 高档位缓冲收缩与LOH自动紧缩补丁（antigravity）
+- **LOH与内存回落**（[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Rendering/MinecraftSkinRenderer.cs)、[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/DesktopPetWindow.xaml.cs)、[SettingsWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/SettingsWindow.xaml.cs)）：限制静态场景烘焙缓冲仅在`≤1024`档常驻；新增`TrimScratchBuffers(activeMaxDim)`与带10s冷却的非阻塞`CompactLohIfIdle()`，在降档/全隐藏/关闭设置页时自动释放或收缩共享缓冲并紧缩LOH碎片。
+- **验证**：`build.ps1` 0警告0错误；镜像用户真实`SizePx=362.9`配置实测（21s）：`Cpu1C 7.02%~8.98%`、`WS 200.36~216.85MB`、`PM 172.73~190.09MB`、`Heap 24.59MB`、`LOH 17.73MB`、`GC 7/3/1`稳定零新增（对比此前实抓`WS 407.86MB / PM 371.47MB / LOH 126.73MB`大幅回落）。
 
 ### v2.5.0.0 (2026-12-26) — 第二阶段结构化性能优化与游戏并发验收（antigravity）
 - **静态`.litematic`场景层Color+Depth烘焙**（[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Rendering/MinecraftSkinRenderer.cs)）：拆分`StaticOpaqueBlocks`/`StaticTransparentBlocks`与`DynamicBlocks`（红石灯/信标/火焰），相机/分辨率/光照未变时通过`Buffer.BlockCopy`复用烘焙帧，并在切分辨率/隐藏/释放时销毁缓冲；复用`reusablePrevBedrockTextures`。
