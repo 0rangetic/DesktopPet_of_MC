@@ -104,6 +104,15 @@ namespace DesktopPet.Wpf
             public uint dwTime;
         }
 
+        private static readonly StringBuilder TitleBuffer = new StringBuilder(256);
+        private static readonly StringBuilder ClassBuffer = new StringBuilder(128);
+        private static IntPtr cachedFgHwnd;
+        private static RECT cachedFgRect;
+        private static DateTime cachedMetaExpiryUtc = DateTime.MinValue;
+        private static WindowPerchDiagnostic cachedDiag;
+        private static double cachedPetW;
+        private static double cachedPetH;
+
         private static readonly int CurrentProcessId = Process.GetCurrentProcess().Id;
 
         /// <summary>获取系统自上次键鼠输入以来的空闲秒数（无钩子）。</summary>
@@ -125,44 +134,72 @@ namespace DesktopPet.Wpf
 
         internal static WindowPerchDiagnostic EvaluateForeground(double petWidthDip, double petHeightDip)
         {
-            var diag = new WindowPerchDiagnostic
-            {
-                IdleSeconds = GetSystemIdleSeconds()
-            };
-
+            double idleSec = GetSystemIdleSeconds();
             try
             {
                 IntPtr fg = GetForegroundWindow();
-                if (TryEvaluateWindow(fg, petWidthDip, petHeightDip, diag))
+                RECT rc = default(RECT);
+                bool hasRect = false;
+                if (fg != IntPtr.Zero)
                 {
-                    return diag;
-                }
-
-                // 若当前前景是全屏应用，严格遵守“全屏不打扰”，不再穿透寻找下层窗口
-                if (string.Equals(diag.ExcludeReason, "全屏窗口不打扰", StringComparison.Ordinal))
-                {
-                    return diag;
-                }
-
-                // 常见场景：用户刚点完右键菜单「停靠窗沿」或操作调试面板时，前景是 DeskCraft 自身/桌面壳/小弹窗；
-                // 沿 Z 序向下回退寻找首个可见的真实应用窗口，避免“点了停靠却毫无反应”。
-                string firstReason = diag.ExcludeReason;
-                IntPtr cursor = fg != IntPtr.Zero ? GetWindow(fg, GW_HWNDNEXT) : IntPtr.Zero;
-                for (int i = 0; i < 40 && cursor != IntPtr.Zero; i++, cursor = GetWindow(cursor, GW_HWNDNEXT))
-                {
-                    var cand = new WindowPerchDiagnostic { IdleSeconds = diag.IdleSeconds };
-                    if (TryEvaluateWindow(cursor, petWidthDip, petHeightDip, cand))
+                    if (DwmGetWindowAttribute(fg, DWMWA_EXTENDED_FRAME_BOUNDS, out rc, Marshal.SizeOf(typeof(RECT))) == 0 ||
+                        GetWindowRect(fg, out rc))
                     {
-                        cand.ExcludeReason = "回退命中（原前景：" + firstReason + "）";
-                        return cand;
+                        hasRect = true;
                     }
                 }
+
+                DateTime nowUtc = DateTime.UtcNow;
+                bool sizeSame = Math.Abs(petWidthDip - cachedPetW) < 0.5 && Math.Abs(petHeightDip - cachedPetH) < 0.5;
+                if (cachedDiag != null &&
+                    fg == cachedFgHwnd &&
+                    hasRect &&
+                    rc.Left == cachedFgRect.Left && rc.Top == cachedFgRect.Top &&
+                    rc.Right == cachedFgRect.Right && rc.Bottom == cachedFgRect.Bottom &&
+                    sizeSame &&
+                    nowUtc < cachedMetaExpiryUtc)
+                {
+                    cachedDiag.IdleSeconds = idleSec;
+                    return cachedDiag;
+                }
+
+                var diag = new WindowPerchDiagnostic { IdleSeconds = idleSec };
+                if (!TryEvaluateWindow(fg, petWidthDip, petHeightDip, diag))
+                {
+                    if (!string.Equals(diag.ExcludeReason, "全屏窗口不打扰", StringComparison.Ordinal))
+                    {
+                        // 常见场景：用户刚点完右键菜单「停靠窗沿」或操作调试面板时，前景是 DeskCraft 自身/桌面壳/小弹窗；
+                        // 沿 Z 序向下回退寻找首个可见的真实应用窗口，避免“点了停靠却毫无反应”。
+                        string firstReason = diag.ExcludeReason;
+                        IntPtr cursor = fg != IntPtr.Zero ? GetWindow(fg, GW_HWNDNEXT) : IntPtr.Zero;
+                        for (int i = 0; i < 40 && cursor != IntPtr.Zero; i++, cursor = GetWindow(cursor, GW_HWNDNEXT))
+                        {
+                            var cand = new WindowPerchDiagnostic { IdleSeconds = idleSec };
+                            if (TryEvaluateWindow(cursor, petWidthDip, petHeightDip, cand))
+                            {
+                                cand.ExcludeReason = "回退命中（原前景：" + firstReason + "）";
+                                diag = cand;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                cachedFgHwnd = fg;
+                cachedFgRect = rc;
+                cachedPetW = petWidthDip;
+                cachedPetH = petHeightDip;
+                cachedDiag = diag;
+                cachedMetaExpiryUtc = nowUtc.AddSeconds(2.0);
                 return diag;
             }
             catch (Exception ex)
             {
-                diag.ExcludeReason = "探测异常: " + ex.Message;
-                return diag;
+                return new WindowPerchDiagnostic
+                {
+                    IdleSeconds = idleSec,
+                    ExcludeReason = "探测异常: " + ex.Message
+                };
             }
         }
 
@@ -315,16 +352,16 @@ namespace DesktopPet.Wpf
 
         private static string ReadWindowTitle(IntPtr hwnd)
         {
-            var sb = new StringBuilder(256);
-            int len = GetWindowText(hwnd, sb, sb.Capacity);
-            return len > 0 ? sb.ToString() : "";
+            TitleBuffer.Clear();
+            int len = GetWindowText(hwnd, TitleBuffer, TitleBuffer.Capacity);
+            return len > 0 ? TitleBuffer.ToString() : "";
         }
 
         private static string ReadWindowClass(IntPtr hwnd)
         {
-            var sb = new StringBuilder(128);
-            int len = GetClassName(hwnd, sb, sb.Capacity);
-            return len > 0 ? sb.ToString() : "";
+            ClassBuffer.Clear();
+            int len = GetClassName(hwnd, ClassBuffer, ClassBuffer.Capacity);
+            return len > 0 ? ClassBuffer.ToString() : "";
         }
     }
 }

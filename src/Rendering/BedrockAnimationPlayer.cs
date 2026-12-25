@@ -293,24 +293,26 @@ namespace DesktopPet.Wpf
             return result;
         }
 
+        private static readonly string[] InternalAnimPrefixes =
+        {
+            "tac:", "carryon:", "vehicle$", "pre_parallel", "parallel",
+            "head:", "ladder_", "swim", "climb", "use_", "ride", "sneak", "game_"
+        };
+        private static readonly string[] InternalAnimExacts =
+            { "gui", "death", "attacked", "fly", "elytra_fly", "boat", "custom_breakthrough" };
+
         private static bool IsInternalOrModAnimation(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return true;
             string n = name.Trim().ToLowerInvariant();
 
-            string[] prefixes =
+            for (int i = 0; i < InternalAnimPrefixes.Length; i++)
             {
-                "tac:", "carryon:", "vehicle$", "pre_parallel", "parallel",
-                "head:", "ladder_", "swim", "climb", "use_", "ride", "sneak", "game_"
-            };
-            foreach (string p in prefixes)
-            {
-                if (n.StartsWith(p, StringComparison.Ordinal)) return true;
+                if (n.StartsWith(InternalAnimPrefixes[i], StringComparison.Ordinal)) return true;
             }
-            string[] exacts = { "gui", "death", "attacked", "fly", "elytra_fly", "boat", "custom_breakthrough" };
-            foreach (string e in exacts)
+            for (int i = 0; i < InternalAnimExacts.Length; i++)
             {
-                if (n == e) return true;
+                if (n == InternalAnimExacts[i]) return true;
             }
             return false;
         }
@@ -430,6 +432,7 @@ namespace DesktopPet.Wpf
             model.AmbientParallels.Clear();
             foreach (var kv in model.Animations)
             {
+                PrecompileAnimationMolang(kv.Value);
                 string n = kv.Key;
                 if (!n.StartsWith("pre_parallel", StringComparison.OrdinalIgnoreCase) &&
                     !n.StartsWith("parallel", StringComparison.OrdinalIgnoreCase))
@@ -437,6 +440,169 @@ namespace DesktopPet.Wpf
                 if (IsSafeAmbientParallel(kv.Value))
                     model.AmbientParallels.Add(kv.Value);
             }
+        }
+
+        private static readonly Dictionary<string, Func<float, float>> CompiledMolangCache =
+            new Dictionary<string, Func<float, float>>(StringComparer.Ordinal);
+        private static readonly Func<float, float> ZeroFunc = t => 0f;
+
+        private static void PrecompileAnimationMolang(BedrockAnimation anim)
+        {
+            if (anim == null) return;
+            foreach (var track in anim.TracksByUuid.Values)
+            {
+                PrecompileChannel(track.Rotation);
+                PrecompileChannel(track.Position);
+                PrecompileChannel(track.Scale);
+            }
+        }
+
+        private static void PrecompileChannel(List<BedrockKeyframe> list)
+        {
+            if (list == null) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var kf = list[i];
+                if (kf == null || kf.HasConst) continue;
+                kf.XFunc = CompileMolangCached(kf.XExpr);
+                kf.YFunc = CompileMolangCached(kf.YExpr);
+                kf.ZFunc = CompileMolangCached(kf.ZExpr);
+            }
+        }
+
+        private static Func<float, float> CompileMolangCached(string expr)
+        {
+            if (string.IsNullOrWhiteSpace(expr)) return ZeroFunc;
+            string key = expr.Trim();
+            Func<float, float> cached;
+            if (CompiledMolangCache.TryGetValue(key, out cached)) return cached;
+            if (CompiledMolangCache.Count > 2048) CompiledMolangCache.Clear();
+
+            float direct;
+            if (float.TryParse(key, NumberStyles.Float, CultureInfo.InvariantCulture, out direct))
+            {
+                float safe = (float.IsNaN(direct) || float.IsInfinity(direct)) ? 0f : direct;
+                cached = t => safe;
+                CompiledMolangCache[key] = cached;
+                return cached;
+            }
+
+            try
+            {
+                int pos = 0;
+                var compiled = CompileExpr(key, ref pos);
+                cached = t =>
+                {
+                    float v = compiled(t);
+                    return (float.IsNaN(v) || float.IsInfinity(v)) ? 0f : v;
+                };
+            }
+            catch
+            {
+                cached = ZeroFunc;
+            }
+            CompiledMolangCache[key] = cached;
+            return cached;
+        }
+
+        private static Func<float, float> CompileExpr(string s, ref int pos)
+        {
+            var left = CompileTerm(s, ref pos);
+            while (true)
+            {
+                SkipWs(s, ref pos);
+                if (pos >= s.Length) break;
+                char op = s[pos];
+                if (op != '+' && op != '-') break;
+                pos++;
+                var right = CompileTerm(s, ref pos);
+                var l = left;
+                var r = right;
+                left = op == '+' ? (Func<float, float>)(t => l(t) + r(t)) : (t => l(t) - r(t));
+            }
+            return left;
+        }
+
+        private static Func<float, float> CompileTerm(string s, ref int pos)
+        {
+            var left = CompileFactor(s, ref pos);
+            while (true)
+            {
+                SkipWs(s, ref pos);
+                if (pos >= s.Length) break;
+                char op = s[pos];
+                if (op != '*' && op != '/') break;
+                pos++;
+                var right = CompileFactor(s, ref pos);
+                var l = left;
+                var r = right;
+                if (op == '*') left = t => l(t) * r(t);
+                else left = t => { float rv = r(t); return Math.Abs(rv) > 1e-6f ? l(t) / rv : 0f; };
+            }
+            return left;
+        }
+
+        private static Func<float, float> CompileFactor(string s, ref int pos)
+        {
+            SkipWs(s, ref pos);
+            if (pos >= s.Length) return ZeroFunc;
+
+            if (s[pos] == '+') { pos++; return CompileFactor(s, ref pos); }
+            if (s[pos] == '-') { pos++; var innerNeg = CompileFactor(s, ref pos); return t => -innerNeg(t); }
+
+            if (s[pos] == '(')
+            {
+                pos++;
+                var inner = CompileExpr(s, ref pos);
+                SkipWs(s, ref pos);
+                if (pos < s.Length && s[pos] == ')') pos++;
+                return inner;
+            }
+
+            if (char.IsDigit(s[pos]) || s[pos] == '.')
+            {
+                int start = pos;
+                while (pos < s.Length && (char.IsDigit(s[pos]) || s[pos] == '.')) pos++;
+                if (pos < s.Length && (s[pos] == 'e' || s[pos] == 'E'))
+                {
+                    pos++;
+                    if (pos < s.Length && (s[pos] == '+' || s[pos] == '-')) pos++;
+                    while (pos < s.Length && char.IsDigit(s[pos])) pos++;
+                }
+                float num;
+                if (float.TryParse(s.Substring(start, pos - start), NumberStyles.Float, CultureInfo.InvariantCulture, out num)
+                    && !float.IsNaN(num) && !float.IsInfinity(num))
+                {
+                    float c = num;
+                    return t => c;
+                }
+                return ZeroFunc;
+            }
+
+            if (char.IsLetter(s[pos]) || s[pos] == '_')
+            {
+                int start = pos;
+                while (pos < s.Length && (char.IsLetterOrDigit(s[pos]) || s[pos] == '.' || s[pos] == '_')) pos++;
+                string ident = s.Substring(start, pos - start).ToLowerInvariant();
+                SkipWs(s, ref pos);
+                if (pos < s.Length && s[pos] == '(')
+                {
+                    pos++;
+                    var arg = CompileExpr(s, ref pos);
+                    SkipWs(s, ref pos);
+                    if (pos < s.Length && s[pos] == ')') pos++;
+                    const float Deg2Rad = (float)(Math.PI / 180.0);
+                    if (ident == "math.sin") return t => (float)Math.Sin(arg(t) * Deg2Rad);
+                    if (ident == "math.cos") return t => (float)Math.Cos(arg(t) * Deg2Rad);
+                    if (ident == "math.abs") return t => Math.Abs(arg(t));
+                    return ZeroFunc;
+                }
+                if (ident == "query.anim_time" || ident == "q.anim_time") return t => t;
+                return ZeroFunc;
+            }
+
+            pos++;
+            return ZeroFunc;
         }
 
         private static void CollectBones(BedrockBone bone, Dictionary<string, BedrockBone> map)
@@ -1203,9 +1369,12 @@ namespace DesktopPet.Wpf
                 z = kf.Z;
                 return;
             }
-            x = EvalMolang(kf.XExpr, animTime);
-            y = EvalMolang(kf.YExpr, animTime);
-            z = EvalMolang(kf.ZExpr, animTime);
+            if (kf.XFunc == null) kf.XFunc = CompileMolangCached(kf.XExpr);
+            if (kf.YFunc == null) kf.YFunc = CompileMolangCached(kf.YExpr);
+            if (kf.ZFunc == null) kf.ZFunc = CompileMolangCached(kf.ZExpr);
+            x = kf.XFunc(animTime);
+            y = kf.YFunc(animTime);
+            z = kf.ZFunc(animTime);
         }
 
         internal static float EvalMolang(string expr, float animTime)

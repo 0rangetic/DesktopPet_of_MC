@@ -1,8 +1,8 @@
 ﻿# DeskCraft 研发交接与更新日志
 
-- **当前正式版本**：`2.4.1.0`（2026-12-26，第一阶段P0性能优化：DPI感知智能分辨率/多开自动降档/共享缓冲只增不重分配/热路径零分配/LRU缓存/运行态全隐藏门控）
-- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.4.1.0`）
-- **最近备份**：`backups\DeskCraft_v2.4.0.0_20261226_0035.exe`、`backups\DeskCraft_v2.3.0.0_20261225_2130.exe`
+- **当前正式版本**：`2.5.0.0`（2026-12-26，第二阶段结构化性能优化：静态场景Color+Depth烘焙/1.5×超采样/低动态降帧/Molang预编译/窗沿缓存分档 + 游戏并发零卡顿验收）
+- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.5.0.0`）
+- **最近备份**：`backups\DeskCraft_v2.4.1.0_20261226_0048.exe`、`backups\DeskCraft_v2.4.0.0_20261226_0035.exe`
 - **永久归档**：`archive\DeskCraft_v1.30.0.4.exe`（`FileVersion=1.30.0.4`，去播放器化前的最终版）
 - **桥接 Mod**：`desktoppet-bridge-1.2.0.jar`（已编译并安装至 `D:\PCLce\.minecraft\versions\1.20.1-Forge_47.4.20\mods\`，旧版 `1.1.0` 已移至 `backups\desktoppet-bridge-1.1.0_old.jar`）
 - **版本控制**：git 仓库（基线 `c33ef96`，v2.2 留档 `508c631`，v2.3 留档 `716e3b1`，UI/动画合并 `fad1ef4`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
@@ -29,6 +29,16 @@
 ---
 
 ## 近期版本日志（v1.22.0.0 ~ v2.4.0.0）
+
+### v2.5.0.0 (2026-12-26) — 第二阶段结构化性能优化与游戏并发验收（antigravity）
+- **静态`.litematic`场景层Color+Depth烘焙**（[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Rendering/MinecraftSkinRenderer.cs)）：拆分`StaticOpaqueBlocks`/`StaticTransparentBlocks`与`DynamicBlocks`（红石灯/信标/火焰），相机/分辨率/光照未变时通过`Buffer.BlockCopy`复用烘焙帧，并在切分辨率/隐藏/释放时销毁缓冲；复用`reusablePrevBedrockTextures`。
+- **1.5×超采样+低动态自适应降帧**（[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/DesktopPetWindow.xaml.cs)）：默认超采样倍率由`2.0`降至`1.5`；非交互/无音乐状态下`Idle`/`Focus`降至66ms、`Sleep`降至90ms，交互即恢复满帧。
+- **Molang表达式预编译**（[BedrockModelLoader.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Rendering/BedrockModelLoader.cs)、[BedrockAnimationPlayer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Rendering/BedrockAnimationPlayer.cs)）：递归下降预编译为委托缓存（支持`+ - * / ()`、一元正负号、`math.sin/cos/abs`、`query.anim_time`/`q.anim_time`），保留除零/NaN防护与懒编译兜底；`IsInternalOrModAnimation`前缀/精确表提升为`static readonly`。
+- **窗沿探测缓存与分档轮询**（[WindowPerchService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Companion/WindowPerchService.cs)、[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/DesktopPetWindow.xaml.cs)）：复用静态`StringBuilder`并缓存前景HWND/RECT与2s元数据；滑动吸附33ms，到位/空闲回落120ms。
+- **实机对比与游戏并发验收（`--debug-sandbox`，AMD Ryzen 9 8940HX）**：
+  - 未开游戏：`A_Default_PNG_768` Cpu1C `21.39%→5.46%`（`-74.5%`）；`C_Res_2048_Winefox` `63.36%→10.88%`（`-82.8%`，LOH `36.87→10.73MB`）；`D1_Multi_768_4pet` `25.82%→7.03%`（`-72.8%`）。
+  - 游戏并发（`THE FINALS`，整机CPU 69%~74%、内存3.8GB）：自动隐藏`G1` Cpu1C `0.47%`（整机`0.01%`）；90s隐藏长跑`0.41%`且GC `7/3/1→7/3/1`零新增；强制同屏`G2`（2048）Cpu1C `28.84%`、Pm `170MB`、UI消息泵延迟`Avg 3.81ms / P95 19.70ms / P99 21.78ms / Max 24.44ms`、>50ms卡顿0次、无响应0次。
+- **验证**：`build.ps1` 0警告0错误，多路PAL审查与`GLM-5.3-Flash`终审签核通过；已达性能目标，无需启动第三阶段SIMD/多线程/GPU重构。
 
 ### v2.4.1.0 (2026-12-26) — 第一阶段P0性能优化（antigravity）
 - **运行态全隐藏节能门控**（[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/App/DesktopPetController.cs)）：新增`HasAnyActivePetWindow()`/`RefreshRuntimeActivity()`，在`SyncActiveWindow`、`ToggleAllPetsVisible`、`SetPetEnabled`统一门控`audioMeter`、`bondTimer`、`mcSyncTimer`并在Tick入口防御早退（保持启动自动恢复首宠逻辑不变）。

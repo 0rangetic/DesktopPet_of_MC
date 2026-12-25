@@ -46,6 +46,9 @@ namespace DesktopPet.Wpf
         public string ZExpr;
         public bool HasConst;
         public float X, Y, Z;
+        public Func<float, float> XFunc;
+        public Func<float, float> YFunc;
+        public Func<float, float> ZFunc;
     }
 
     internal sealed class BedrockBoneTrack

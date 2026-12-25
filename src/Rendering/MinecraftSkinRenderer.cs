@@ -149,6 +149,9 @@ namespace DesktopPet.Wpf
             public string BlockDir;
             public CachedSceneBlock[] OpaqueBlocks;
             public CachedSceneBlock[] TransparentBlocks;
+            public CachedSceneBlock[] StaticOpaqueBlocks;
+            public CachedSceneBlock[] StaticTransparentBlocks;
+            public CachedSceneBlock[] DynamicBlocks;
             public Dictionary<long, uint> BeaconStainedColorMap;
             public int LampCount;
             public int MinLampX, MaxLampX, MinLampY, MaxLampY, MinLampZ, MaxLampZ;
@@ -302,6 +305,21 @@ namespace DesktopPet.Wpf
         private string loadedLitematicPath;
         private CachedLitematicScene cachedScene;
         private readonly List<BeaconBeamEntry> reusableBeaconBeams = new List<BeaconBeamEntry>();
+        private readonly List<Tex2D> reusablePrevBedrockTextures = new List<Tex2D>();
+        private byte[] bakedSceneBgra;
+        private float[] bakedSceneZBuf;
+        private CachedLitematicScene bakedSceneRef;
+        private int bakedW;
+        private int bakedH;
+        private int bakedMinY;
+        private int bakedMaxY = -1;
+        private float bakedPitch;
+        private float bakedYaw;
+        private float bakedZoom;
+        private float bakedDayW;
+        private float bakedSunsetW;
+        private float bakedNightW;
+        private DateTime bakedTuneWriteUtc;
         private readonly Tex2D reusableInnerBeamTex = new Tex2D { Bgra = new byte[4], W = 1, H = 1 };
         private readonly Tex2D reusableOuterBeamTex = new Tex2D { Bgra = new byte[4], W = 1, H = 1 };
 
@@ -679,6 +697,18 @@ namespace DesktopPet.Wpf
             ssZBuf = sharedSsZBuf;
         }
 
+        private void InvalidateBakedScene(bool freeBuffers = false)
+        {
+            bakedSceneRef = null;
+            bakedMaxY = -1;
+            bakedMinY = 0;
+            if (freeBuffers)
+            {
+                bakedSceneBgra = null;
+                bakedSceneZBuf = null;
+            }
+        }
+
         public bool SetResolution(int resolution)
         {
             if (resolution != 512 && resolution != 768 && resolution != 1024 && resolution != 1536 && resolution != 2048)
@@ -693,6 +723,7 @@ namespace DesktopPet.Wpf
             outH = resolution;
             ssW = resolution;
             ssH = resolution;
+            InvalidateBakedScene(freeBuffers: true);
             EnsureScratchBuffers(resolution);
             bitmap = new WriteableBitmap(outW, outH, 96, 96, PixelFormats.Bgra32, null);
             prevOutMinY = 0;
@@ -712,6 +743,7 @@ namespace DesktopPet.Wpf
         public void ReleaseBitmap()
         {
             bitmap = null;
+            InvalidateBakedScene(freeBuffers: true);
             prevOutMinY = 0;
             prevOutMaxY = -1;
         }
@@ -719,6 +751,7 @@ namespace DesktopPet.Wpf
         public void Release()
         {
             bitmap = null;
+            InvalidateBakedScene(freeBuffers: true);
             prevOutMinY = 0;
             prevOutMaxY = -1;
             cachedScene = null;
@@ -1996,12 +2029,31 @@ namespace DesktopPet.Wpf
                 }
             }
 
+            var staticOpaqueList = new List<CachedSceneBlock>(opaqueList.Count);
+            var staticTransparentList = new List<CachedSceneBlock>(transparentList.Count);
+            var dynamicList = new List<CachedSceneBlock>();
+            for (int i = 0; i < opaqueList.Count; i++)
+            {
+                var cb = opaqueList[i];
+                if (cb.IsRedstoneLamp || cb.IsBeacon || cb.IsFire || cb.IsSoulFire) dynamicList.Add(cb);
+                else staticOpaqueList.Add(cb);
+            }
+            for (int i = 0; i < transparentList.Count; i++)
+            {
+                var cb = transparentList[i];
+                if (cb.IsRedstoneLamp || cb.IsBeacon || cb.IsFire || cb.IsSoulFire) dynamicList.Add(cb);
+                else staticTransparentList.Add(cb);
+            }
+
             return new CachedLitematicScene
             {
                 Model = model,
                 BlockDir = loadedBlockDir ?? "",
                 OpaqueBlocks = opaqueList.ToArray(),
                 TransparentBlocks = transparentList.ToArray(),
+                StaticOpaqueBlocks = staticOpaqueList.ToArray(),
+                StaticTransparentBlocks = staticTransparentList.ToArray(),
+                DynamicBlocks = dynamicList.ToArray(),
                 BeaconStainedColorMap = beaconColorMap,
                 LampCount = lamps.Count,
                 MinLampX = minLampX,
@@ -2051,8 +2103,76 @@ namespace DesktopPet.Wpf
             float dayW, sunsetW, nightW;
             ResolveTimeOfDayWeights(out dayW, out sunsetW, out nightW);
 
-            RenderCachedBlockList(scene.OpaqueBlocks, scene, model, time, energy, beat, spectrumBands, isMeterMode, dayW, sunsetW, nightW, identity, camRot, camCenter);
-            RenderCachedBlockList(scene.TransparentBlocks, scene, model, time, energy, beat, spectrumBands, isMeterMode, dayW, sunsetW, nightW, identity, camRot, camCenter);
+            // 静态场景层 Color+Depth 烘焙与帧间复用：相机/分辨率/光照未变时跳过全部静态方块光栅化
+            bool canUseBake = scene.StaticOpaqueBlocks != null && scene.StaticTransparentBlocks != null && ssW > 0 && ssH > 0;
+            bool bakeHit = canUseBake &&
+                ReferenceEquals(bakedSceneRef, scene) &&
+                bakedSceneBgra != null && bakedSceneZBuf != null &&
+                bakedW == ssW && bakedH == ssH &&
+                Math.Abs(bakedPitch - UserPitchOffset) < 1e-4f &&
+                Math.Abs(bakedYaw - (curCamYaw + UserYawOffset)) < 1e-4f &&
+                Math.Abs(bakedZoom - UserZoom) < 1e-4f &&
+                Math.Abs(bakedDayW - dayW) < 1e-3f &&
+                Math.Abs(bakedSunsetW - sunsetW) < 1e-3f &&
+                Math.Abs(bakedNightW - nightW) < 1e-3f &&
+                bakedTuneWriteUtc == lastTuneWriteUtc;
+
+            if (bakeHit)
+            {
+                if (bakedMaxY >= bakedMinY)
+                {
+                    int rows = bakedMaxY - bakedMinY + 1;
+                    int pxOff = bakedMinY * ssW;
+                    int pxCnt = rows * ssW;
+                    Buffer.BlockCopy(bakedSceneBgra, pxOff * 4, ssBgra, pxOff * 4, pxCnt * 4);
+                    Buffer.BlockCopy(bakedSceneZBuf, pxOff * 4, ssZBuf, pxOff * 4, pxCnt * 4);
+                    if (bakedMinY < frameMinY) frameMinY = bakedMinY;
+                    if (bakedMaxY > frameMaxY) frameMaxY = bakedMaxY;
+                }
+            }
+            else if (canUseBake)
+            {
+                RenderCachedBlockList(scene.StaticOpaqueBlocks, scene, model, time, energy, beat, spectrumBands, isMeterMode, dayW, sunsetW, nightW, identity, camRot, camCenter);
+                RenderCachedBlockList(scene.StaticTransparentBlocks, scene, model, time, energy, beat, spectrumBands, isMeterMode, dayW, sunsetW, nightW, identity, camRot, camCenter);
+
+                int needPixels = ssW * ssH;
+                int needBytes = needPixels * 4;
+                if (bakedSceneBgra == null || bakedSceneBgra.Length != needBytes)
+                    bakedSceneBgra = new byte[needBytes];
+                if (bakedSceneZBuf == null || bakedSceneZBuf.Length != needPixels)
+                    bakedSceneZBuf = new float[needPixels];
+
+                bakedMinY = Math.Max(0, frameMinY);
+                bakedMaxY = Math.Min(ssH - 1, frameMaxY);
+                if (bakedMaxY >= bakedMinY)
+                {
+                    int rows = bakedMaxY - bakedMinY + 1;
+                    int pxOff = bakedMinY * ssW;
+                    int pxCnt = rows * ssW;
+                    Buffer.BlockCopy(ssBgra, pxOff * 4, bakedSceneBgra, pxOff * 4, pxCnt * 4);
+                    Buffer.BlockCopy(ssZBuf, pxOff * 4, bakedSceneZBuf, pxOff * 4, pxCnt * 4);
+                }
+                bakedSceneRef = scene;
+                bakedW = ssW;
+                bakedH = ssH;
+                bakedPitch = UserPitchOffset;
+                bakedYaw = curCamYaw + UserYawOffset;
+                bakedZoom = UserZoom;
+                bakedDayW = dayW;
+                bakedSunsetW = sunsetW;
+                bakedNightW = nightW;
+                bakedTuneWriteUtc = lastTuneWriteUtc;
+            }
+            else
+            {
+                RenderCachedBlockList(scene.OpaqueBlocks, scene, model, time, energy, beat, spectrumBands, isMeterMode, dayW, sunsetW, nightW, identity, camRot, camCenter);
+                RenderCachedBlockList(scene.TransparentBlocks, scene, model, time, energy, beat, spectrumBands, isMeterMode, dayW, sunsetW, nightW, identity, camRot, camCenter);
+            }
+
+            if (canUseBake && scene.DynamicBlocks != null && scene.DynamicBlocks.Length > 0)
+            {
+                RenderCachedBlockList(scene.DynamicBlocks, scene, model, time, energy, beat, spectrumBands, isMeterMode, dayW, sunsetW, nightW, identity, camRot, camCenter);
+            }
             curLightR = curLightG = curLightB = 1f;
 
             // 最后渲染信标旋转光柱（半透明双层光柱，随鼓点微脉动）
@@ -2915,11 +3035,11 @@ namespace DesktopPet.Wpf
         {
             BedrockModelData prevModel = bedrockModel;
             int prevTexIdx = activeBedrockTextureIndex;
-            List<Tex2D> prevTextures = null;
-
-            if (modelOverride != null && texturesOverride != null && texturesOverride.Count > 0)
+            bool hasOverride = modelOverride != null && texturesOverride != null && texturesOverride.Count > 0;
+            if (hasOverride)
             {
-                prevTextures = new List<Tex2D>(bedrockTextures);
+                reusablePrevBedrockTextures.Clear();
+                reusablePrevBedrockTextures.AddRange(bedrockTextures);
                 bedrockModel = modelOverride;
                 bedrockTextures.Clear();
                 bedrockTextures.AddRange(texturesOverride);
@@ -2993,11 +3113,12 @@ namespace DesktopPet.Wpf
             }
             finally
             {
-                if (prevTextures != null)
+                if (hasOverride)
                 {
                     bedrockModel = prevModel;
                     bedrockTextures.Clear();
-                    bedrockTextures.AddRange(prevTextures);
+                    bedrockTextures.AddRange(reusablePrevBedrockTextures);
+                    reusablePrevBedrockTextures.Clear();
                     activeBedrockTextureIndex = prevTexIdx;
                 }
             }

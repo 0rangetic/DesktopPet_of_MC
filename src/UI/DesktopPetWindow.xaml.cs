@@ -302,6 +302,7 @@ namespace DesktopPet.Wpf
             double ph = Height > 0 ? Height : 280;
             WindowPerchDiagnostic diag = WindowPerchService.EvaluateForeground(pw, ph);
 
+            bool needSmoothTick = false;
             if (diag.IsValidTarget && diag.HasTargetPos)
             {
                 double dx = diag.TargetLeft - Left;
@@ -317,8 +318,13 @@ namespace DesktopPet.Wpf
                     double alpha = dist > 180.0 ? 0.60 : 0.45;
                     Left += dx * alpha;
                     Top += dy * alpha;
+                    needSmoothTick = dist >= 2.0;
                 }
             }
+
+            TimeSpan nextPerchInterval = TimeSpan.FromMilliseconds(needSmoothTick ? 33 : 120);
+            if (perchTimer.Interval != nextPerchInterval)
+                perchTimer.Interval = nextPerchInterval;
 
             // 无钩子节奏感知（基于 GetLastInputInfo）
             DateTime now = DateTime.UtcNow;
@@ -426,7 +432,7 @@ namespace DesktopPet.Wpf
             catch { }
 
             double sizePx = config != null ? Math.Max(110.0, config.SizePx) : 190.0;
-            double needed = sizePx * dpiScale * 2.0;
+            double needed = sizePx * dpiScale * 1.5;
             int target = 512;
             for (int i = 0; i < StandardRenderResolutions.Length; i++)
             {
@@ -1020,6 +1026,32 @@ namespace DesktopPet.Wpf
             else Array.Clear(spectrumBands, 0, spectrumBands.Length);
 
             mcRenderer.Render(mcPose, animPhase, energy, beat, lookX, lookY, spectrumBands);
+
+            // 低动态自适应降帧：交互/音乐/入离场动画保持满帧，Idle/Focus/Sleep 平滑降至 15/11fps
+            int count = VisibleWindows.Count;
+            int baseMs = count <= 1 ? 33 : (count == 2 ? 45 : (count == 3 ? 60 : 75));
+            bool activeAnim = isDragging || isOrbiting || musicPlaying || isAiThinking ||
+                              animPhase < happyUntil || isPlayingExit ||
+                              entranceTimer != null || walkMergeTimer != null;
+            int targetMs;
+            if (activeAnim)
+            {
+                targetMs = baseMs;
+            }
+            else if (mcPose == McPetPose.Sleep)
+            {
+                targetMs = Math.Min(95, Math.Max(baseMs, 90));
+            }
+            else if (mcPose == McPetPose.Idle || mcPose == McPetPose.Focus)
+            {
+                targetMs = Math.Min(95, Math.Max(baseMs, 66));
+            }
+            else
+            {
+                targetMs = baseMs;
+            }
+            var targetInterval = TimeSpan.FromMilliseconds(targetMs);
+            if (animTimer.Interval != targetInterval) animTimer.Interval = targetInterval;
         }
 
         private void CheckFullscreenHide()
