@@ -90,6 +90,7 @@ namespace DesktopPet.Wpf
             bondTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
             bondTimer.Tick += delegate
             {
+                if (!IsPetVisible) return;
                 DateTime now = DateTime.UtcNow;
                 TimeSpan elapsed = now - lastBondTickUtc;
                 lastBondTickUtc = now;
@@ -121,6 +122,7 @@ namespace DesktopPet.Wpf
             mcSyncTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) };
             mcSyncTimer.Tick += async (s, e) =>
             {
+                if (!IsPetVisible) return;
                 try { await RefreshMcSyncAsync(); }
                 catch (Exception ex) { DesktopPetLogger.Error("MC 同步", "定时刷新异常", ex); }
             };
@@ -277,8 +279,41 @@ namespace DesktopPet.Wpf
                 }
             }
             string label = string.IsNullOrEmpty(activeHotkeyLabel) ? "热键" : activeHotkeyLabel;
+            RefreshRuntimeActivity();
             ReportTask?.Invoke("DeskCraft", "完成",
                 anyVisible ? "已隐藏全部桌宠（" + label + "）" : "已恢复全部桌宠（" + label + "）");
+        }
+
+        private bool HasAnyActivePetWindow()
+        {
+            foreach (var w in petWindows.Values)
+            {
+                if (w != null && w.IsVisible && !w.IsHiddenByUser) return true;
+            }
+            return false;
+        }
+
+        /// <summary>统一门控后台音频采集与定时轮询：运行态全部桌宠隐藏时自动暂停，恢复可见时立刻重启。</summary>
+        private void RefreshRuntimeActivity()
+        {
+            bool active = config.Enabled && HasAnyActivePetWindow();
+            audioMeter.Sensitivity = (float)config.AudioSensitivity;
+            audioMeter.SetEnabled(active && config.AudioReactive);
+
+            if (active)
+            {
+                if (!bondTimer.IsEnabled)
+                {
+                    lastBondTickUtc = DateTime.UtcNow;
+                    bondTimer.Start();
+                }
+                if (!mcSyncTimer.IsEnabled) mcSyncTimer.Start();
+            }
+            else
+            {
+                bondTimer.Stop();
+                mcSyncTimer.Stop();
+            }
         }
 
         public void InitializeOnStartup()
@@ -350,6 +385,7 @@ namespace DesktopPet.Wpf
                     if (win != null && win.IsHiddenByUser) win.SetHiddenByUser(false);
                 }
             }
+            RefreshRuntimeActivity();
             ConfigChanged?.Invoke(config.Clone());
             ReportTask?.Invoke("DeskCraft", "完成", enabled ? "DeskCraft 桌宠已开启。" : "DeskCraft 桌宠已隐藏。");
         }
@@ -848,6 +884,7 @@ namespace DesktopPet.Wpf
                     try { closingWin?.Close(); } catch { }
                 }
             }
+            RefreshRuntimeActivity();
         }
 
         private void OnPetPositionCommitted(string petId, double left, double top)

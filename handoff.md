@@ -1,8 +1,8 @@
 ﻿# DeskCraft 研发交接与更新日志
 
-- **当前正式版本**：`2.4.0.0`（2026-12-25，5套插画风主题UI + 酒狐动作/破屏入场/末影珍珠离场 + Debug调试版底座 + 窗沿空中露台 + 存档家园微缩拓印 + 双端《成书》手信 + Mod 1.2.0）
-- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.4.0.0`）
-- **最近备份**：`backups\DeskCraft_v2.3.0.0_20261225_2130.exe`、`backups\DeskCraft_v2.2.0.0_20261218_1521.exe`
+- **当前正式版本**：`2.4.1.0`（2026-12-26，第一阶段P0性能优化：DPI感知智能分辨率/多开自动降档/共享缓冲只增不重分配/热路径零分配/LRU缓存/运行态全隐藏门控）
+- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.4.1.0`）
+- **最近备份**：`backups\DeskCraft_v2.4.0.0_20261226_0035.exe`、`backups\DeskCraft_v2.3.0.0_20261225_2130.exe`
 - **永久归档**：`archive\DeskCraft_v1.30.0.4.exe`（`FileVersion=1.30.0.4`，去播放器化前的最终版）
 - **桥接 Mod**：`desktoppet-bridge-1.2.0.jar`（已编译并安装至 `D:\PCLce\.minecraft\versions\1.20.1-Forge_47.4.20\mods\`，旧版 `1.1.0` 已移至 `backups\desktoppet-bridge-1.1.0_old.jar`）
 - **版本控制**：git 仓库（基线 `c33ef96`，v2.2 留档 `508c631`，v2.3 留档 `716e3b1`，UI/动画合并 `fad1ef4`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
@@ -12,7 +12,7 @@
   2. 存档家园微缩拓印：点击「拓印女仆小屋(9×7×9)」或执行 `/deskcraft snapshot`
   3. 双端《成书》手信：`/deskcraft debug letter` 发放测试成书放入讲台/雕纹书架；《书与笔》抄送寄回桌面
   4. 跨次元魂符：背包未清空拒绝、正常转出/转入新存档与再次导入被拒
-- **更新时间**：`2026-12-25`
+- **更新时间**：`2026-12-26`
 
 ---
 
@@ -29,6 +29,19 @@
 ---
 
 ## 近期版本日志（v1.22.0.0 ~ v2.4.0.0）
+
+### v2.4.1.0 (2026-12-26) — 第一阶段P0性能优化（antigravity）
+- **运行态全隐藏节能门控**（[DesktopPetController.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/App/DesktopPetController.cs)）：新增`HasAnyActivePetWindow()`/`RefreshRuntimeActivity()`，在`SyncActiveWindow`、`ToggleAllPetsVisible`、`SetPetEnabled`统一门控`audioMeter`、`bondTimer`、`mcSyncTimer`并在Tick入口防御早退（保持启动自动恢复首宠逻辑不变）。
+- **DPI感知智能分辨率+多开自动降档+缓冲复用**（[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/DesktopPetWindow.xaml.cs)、[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Rendering/MinecraftSkinRenderer.cs)）：按`SizePx×dpiScale×2.0`推导有效渲染分辨率（受限于用户配置上限；≥2窗封顶768、≥4窗封顶512）；`EnsureScratchBuffers`改为只增不重分配并配合`sharedLastSsW`越界保护清脏行。
+- **热路径零分配与加载期预计算**（[BedrockModelLoader.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Rendering/BedrockModelLoader.cs)、[BedrockAnimationPlayer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Rendering/BedrockAnimationPlayer.cs)、[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Rendering/MinecraftSkinRenderer.cs)）：预筛选缓存`AmbientParallels`、复用`reusablePoseMap`原地叠加、候选数组改`static readonly`；`reusableBeaconBeams`改为`struct`、预计算`BeaconStainedColorMap`实现O(1)查表、复用`reusableGuestSlots`。
+- **三处缓存改定容LRU**（[MinecraftSkinRenderer.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Rendering/MinecraftSkinRenderer.cs)）：新增内部`LruCache<TKey, TValue>`替换`extraSkinCache`(16)、`blendedLampCache`(32)、`sharedBlockTexCache`(512)。
+- **实机前后对比（`--debug-sandbox`，AMD Ryzen 9 8940HX）**：
+  - `C_Res_2048_Winefox`：Cpu1C `63.36%→23.92%`（`-62.2%`），Pm `208.09→163.78MB`（`-21.3%`），LOH `36.87→6.23MB`（`-83.1%`），GC `9/4/2→7/3/1`
+  - `D1_Multi_768_4pet`：Cpu1C `25.82%→16.88%`（`-34.6%`）
+  - `D2_Multi_2048_4pet`：Cpu1C `83.83%→18.66%`（`-77.7%`），Pm `460.89→220.67MB`（`-52.1%`），LOH `144.12→6.23MB`（`-95.7%`），GC `12/4/2→10/3/1`
+  - `D3_Multi_768_4pet_AllScene`：Cpu1C `56.24%→35.16%`（`-37.5%`）
+  - `A_Default_PNG_768`：Cpu1C `21.39%→26.08%`（单次噪声/690→768未触发降档，GC/LOH持平`5/2/1`、`4.89MB`）
+- **验证**：`build.ps1` 0警告0错误，`pal.analyze`终审评级**A–（8.5/10）**。
 
 ### v2.4.0.0 (2026-12-25) — 窗沿空中露台 + 家园微缩拓印 + 双端《成书》手信 + Debug调试版 + 新UI/入离场合并（antigravity）
 - **合入 UI 与动画大改版**（`8904502`、`dbe6ba1`）：5 套清新柔和插画风主题、插画图标、动态液体背景与快捷菜单重绘；酒狐自然语言动作重绑、MC 破屏入场与末影珍珠离场动画。

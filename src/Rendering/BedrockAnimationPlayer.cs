@@ -149,6 +149,29 @@ namespace DesktopPet.Wpf
             return false;
         }
 
+        private readonly Dictionary<string, BedrockBonePose> reusablePoseMap =
+            new Dictionary<string, BedrockBonePose>(StringComparer.OrdinalIgnoreCase);
+
+        private static readonly string[] CandWalk = { "walk", "run", "idle" };
+        private static readonly string[] CandSit = { "sit", "chair", "idle" };
+        private static readonly string[] CandSleep = { "sleep", "sit", "idle" };
+        private static readonly string[] CandWave = { "custom_wave", "swing_hand", "extra0", "idle" };
+        private static readonly string[] CandPat = { "beg", "custom_tail_wag", "extra0", "idle" };
+        private static readonly string[] CandMusic = { "dance3", "dance4", "dance1", "custom_sway_dance", "beg", "idle" };
+        private static readonly string[] CandSpin = { "dance1", "dance2", "custom_spin_dance", "custom_sway_dance", "idle" };
+        private static readonly string[] CandDj = { "keyboard", "dance4", "custom_sway_dance", "custom_clap", "idle" };
+        private static readonly string[] CandJump = { "custom_cheer", "jump", "extra6", "custom_clap", "idle" };
+        private static readonly string[] CandClap = { "custom_clap", "custom_cheer", "extra0", "action3", "idle" };
+        private static readonly string[] CandBow = { "custom_bow", "action4", "beg", "idle" };
+        private static readonly string[] CandSalute = { "action5", "extra1", "custom_wave", "idle" };
+        private static readonly string[] CandStretch = { "custom_stretch", "idle2", "action6", "idle" };
+        private static readonly string[] CandCurious = { "custom_curious", "extra2", "idle2", "idle" };
+        private static readonly string[] CandThink = { "chair", "gomoku", "custom_curious", "idle" };
+        private static readonly string[] CandHighFive = { "custom_clap", "custom_wave", "idle" };
+        private static readonly string[] CandChatting = { "custom_curious", "beg", "idle" };
+        private static readonly string[] CandCircleHold = { "custom_sway_dance", "idle" };
+        private static readonly string[] CandDefault = { "idle", "gui" };
+
         internal static string ResolveAnimationName(BedrockModelData model, McPetPose pose)
         {
             if (model == null || model.Animations.Count == 0) return null;
@@ -157,64 +180,64 @@ namespace DesktopPet.Wpf
             switch (pose)
             {
                 case McPetPose.Walk:
-                    candidates = new[] { "walk", "run", "idle" };
+                    candidates = CandWalk;
                     break;
                 case McPetPose.SitSwing:
                 case McPetPose.CircleSit:
-                    candidates = new[] { "sit", "chair", "idle" };
+                    candidates = CandSit;
                     break;
                 case McPetPose.Sleep:
                 case McPetPose.CircleNap:
-                    candidates = new[] { "sleep", "sit", "idle" };
+                    candidates = CandSleep;
                     break;
                 case McPetPose.Wave:
-                    candidates = new[] { "custom_wave", "swing_hand", "extra0", "idle" };
+                    candidates = CandWave;
                     break;
                 case McPetPose.Pat:
-                    candidates = new[] { "beg", "custom_tail_wag", "extra0", "idle" };
+                    candidates = CandPat;
                     break;
                 case McPetPose.Music:
-                    candidates = new[] { "dance3", "dance4", "dance1", "custom_sway_dance", "beg", "idle" };
+                    candidates = CandMusic;
                     break;
                 case McPetPose.SpinDance:
-                    candidates = new[] { "dance1", "dance2", "custom_spin_dance", "custom_sway_dance", "idle" };
+                    candidates = CandSpin;
                     break;
                 case McPetPose.DjBeat:
                 case McPetPose.StageSolo:
-                    candidates = new[] { "keyboard", "dance4", "custom_sway_dance", "custom_clap", "idle" };
+                    candidates = CandDj;
                     break;
                 case McPetPose.JumpCheer:
-                    candidates = new[] { "custom_cheer", "jump", "extra6", "custom_clap", "idle" };
+                    candidates = CandJump;
                     break;
                 case McPetPose.Clap:
-                    candidates = new[] { "custom_clap", "custom_cheer", "extra0", "action3", "idle" };
+                    candidates = CandClap;
                     break;
                 case McPetPose.Bow:
-                    candidates = new[] { "custom_bow", "action4", "beg", "idle" };
+                    candidates = CandBow;
                     break;
                 case McPetPose.Salute:
-                    candidates = new[] { "action5", "extra1", "custom_wave", "idle" };
+                    candidates = CandSalute;
                     break;
                 case McPetPose.Stretch:
-                    candidates = new[] { "custom_stretch", "idle2", "action6", "idle" };
+                    candidates = CandStretch;
                     break;
                 case McPetPose.Curious:
-                    candidates = new[] { "custom_curious", "extra2", "idle2", "idle" };
+                    candidates = CandCurious;
                     break;
                 case McPetPose.Think:
-                    candidates = new[] { "chair", "gomoku", "custom_curious", "idle" };
+                    candidates = CandThink;
                     break;
                 case McPetPose.HighFive:
-                    candidates = new[] { "custom_clap", "custom_wave", "idle" };
+                    candidates = CandHighFive;
                     break;
                 case McPetPose.Chatting:
-                    candidates = new[] { "custom_curious", "beg", "idle" };
+                    candidates = CandChatting;
                     break;
                 case McPetPose.CircleHold:
-                    candidates = new[] { "custom_sway_dance", "idle" };
+                    candidates = CandCircleHold;
                     break;
                 default:
-                    candidates = new[] { "idle", "gui" };
+                    candidates = CandDefault;
                     break;
             }
 
@@ -403,6 +426,17 @@ namespace DesktopPet.Wpf
             InjectIfMissing(model, BuildBreakthroughAnimation(boneByName));
             if (boneByName.ContainsKey("Tail"))
                 InjectIfMissing(model, BuildTailWagAnimation(boneByName));
+
+            model.AmbientParallels.Clear();
+            foreach (var kv in model.Animations)
+            {
+                string n = kv.Key;
+                if (!n.StartsWith("pre_parallel", StringComparison.OrdinalIgnoreCase) &&
+                    !n.StartsWith("parallel", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (IsSafeAmbientParallel(kv.Value))
+                    model.AmbientParallels.Add(kv.Value);
+            }
         }
 
         private static void CollectBones(BedrockBone bone, Dictionary<string, BedrockBone> map)
@@ -1013,41 +1047,16 @@ namespace DesktopPet.Wpf
         internal Dictionary<string, BedrockBonePose> SampleWithAmbientParallels(
             BedrockModelData model, BedrockAnimation mainAnim, float time)
         {
-            var result = Sample(mainAnim, time);
-            if (model == null || model.Animations.Count == 0) return result;
+            reusablePoseMap.Clear();
+            SampleInto(mainAnim, time, reusablePoseMap, additive: false);
+            if (model == null || model.AmbientParallels.Count == 0) return reusablePoseMap;
 
-            foreach (var kv in model.Animations)
+            var parallels = model.AmbientParallels;
+            for (int i = 0; i < parallels.Count; i++)
             {
-                string n = kv.Key;
-                if (!n.StartsWith("pre_parallel", StringComparison.OrdinalIgnoreCase) &&
-                    !n.StartsWith("parallel", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (!IsSafeAmbientParallel(kv.Value)) continue;
-
-                var extra = Sample(kv.Value, time);
-                foreach (var bk in extra)
-                {
-                    BedrockBonePose existing;
-                    if (result.TryGetValue(bk.Key, out existing))
-                    {
-                        existing.Rx += bk.Value.Rx;
-                        existing.Ry += bk.Value.Ry;
-                        existing.Rz += bk.Value.Rz;
-                        existing.Px += bk.Value.Px;
-                        existing.Py += bk.Value.Py;
-                        existing.Pz += bk.Value.Pz;
-                        existing.Sx *= bk.Value.Sx;
-                        existing.Sy *= bk.Value.Sy;
-                        existing.Sz *= bk.Value.Sz;
-                        result[bk.Key] = existing;
-                    }
-                    else
-                    {
-                        result[bk.Key] = bk.Value;
-                    }
-                }
+                SampleInto(parallels[i], time, reusablePoseMap, additive: true);
             }
-            return result;
+            return reusablePoseMap;
         }
 
         private static bool IsSafeAmbientParallel(BedrockAnimation anim)
@@ -1076,7 +1085,14 @@ namespace DesktopPet.Wpf
         internal Dictionary<string, BedrockBonePose> Sample(BedrockAnimation anim, float time)
         {
             var result = new Dictionary<string, BedrockBonePose>(StringComparer.OrdinalIgnoreCase);
-            if (anim == null || anim.TracksByUuid.Count == 0) return result;
+            SampleInto(anim, time, result, additive: false);
+            return result;
+        }
+
+        private static void SampleInto(BedrockAnimation anim, float time,
+            Dictionary<string, BedrockBonePose> target, bool additive)
+        {
+            if (anim == null || anim.TracksByUuid.Count == 0) return;
 
             if (float.IsNaN(time) || float.IsInfinity(time)) time = 0f;
             float t = Math.Max(0f, time);
@@ -1100,12 +1116,42 @@ namespace DesktopPet.Wpf
                 if (track.Scale.Count > 0)
                     SampleChannel(track.Scale, t, 1f, out bp.Sx, out bp.Sy, out bp.Sz);
 
-                result[track.BoneUuid] = bp;
-                if (!string.IsNullOrEmpty(track.BoneName) && !result.ContainsKey(track.BoneName))
-                    result[track.BoneName] = bp;
+                if (additive)
+                {
+                    AddPose(target, track.BoneUuid, bp);
+                    if (!string.IsNullOrEmpty(track.BoneName) &&
+                        !string.Equals(track.BoneName, track.BoneUuid, StringComparison.OrdinalIgnoreCase))
+                        AddPose(target, track.BoneName, bp);
+                }
+                else
+                {
+                    target[track.BoneUuid] = bp;
+                    if (!string.IsNullOrEmpty(track.BoneName) && !target.ContainsKey(track.BoneName))
+                        target[track.BoneName] = bp;
+                }
             }
+        }
 
-            return result;
+        private static void AddPose(Dictionary<string, BedrockBonePose> target, string key, BedrockBonePose delta)
+        {
+            BedrockBonePose existing;
+            if (target.TryGetValue(key, out existing))
+            {
+                existing.Rx += delta.Rx;
+                existing.Ry += delta.Ry;
+                existing.Rz += delta.Rz;
+                existing.Px += delta.Px;
+                existing.Py += delta.Py;
+                existing.Pz += delta.Pz;
+                existing.Sx *= delta.Sx;
+                existing.Sy *= delta.Sy;
+                existing.Sz *= delta.Sz;
+                target[key] = existing;
+            }
+            else
+            {
+                target[key] = delta;
+            }
         }
 
         private static void SampleChannel(List<BedrockKeyframe> list, float t, float defaultVal,

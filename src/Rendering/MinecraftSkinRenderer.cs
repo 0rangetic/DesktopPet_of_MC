@@ -149,12 +149,75 @@ namespace DesktopPet.Wpf
             public string BlockDir;
             public CachedSceneBlock[] OpaqueBlocks;
             public CachedSceneBlock[] TransparentBlocks;
+            public Dictionary<long, uint> BeaconStainedColorMap;
             public int LampCount;
             public int MinLampX, MaxLampX, MinLampY, MaxLampY, MinLampZ, MaxLampZ;
             public float BoundsCenterX, BoundsCenterY, BoundsCenterZ, BoundsRadius;
             public Tex2D LampOnTex, LampOffTex;
             public Tex2D BeaconObsidianTex, BeaconCoreTex, BeaconGlassTex;
             public Tex2D LanternCapTex;
+        }
+
+        private struct BeaconBeamEntry
+        {
+            public Vec3 Origin;
+            public byte R, G, B;
+        }
+
+        private sealed class LruCache<TKey, TValue>
+        {
+            private readonly int capacity;
+            private readonly Dictionary<TKey, LinkedListNode<KeyValuePair<TKey, TValue>>> map;
+            private readonly LinkedList<KeyValuePair<TKey, TValue>> list = new LinkedList<KeyValuePair<TKey, TValue>>();
+
+            public LruCache(int capacity, IEqualityComparer<TKey> comparer = null)
+            {
+                this.capacity = Math.Max(1, capacity);
+                map = new Dictionary<TKey, LinkedListNode<KeyValuePair<TKey, TValue>>>(this.capacity, comparer);
+            }
+
+            public int Count { get { return map.Count; } }
+
+            public bool TryGetValue(TKey key, out TValue value)
+            {
+                LinkedListNode<KeyValuePair<TKey, TValue>> node;
+                if (map.TryGetValue(key, out node))
+                {
+                    list.Remove(node);
+                    list.AddFirst(node);
+                    value = node.Value.Value;
+                    return true;
+                }
+                value = default(TValue);
+                return false;
+            }
+
+            public void Set(TKey key, TValue value)
+            {
+                LinkedListNode<KeyValuePair<TKey, TValue>> node;
+                if (map.TryGetValue(key, out node))
+                {
+                    node.Value = new KeyValuePair<TKey, TValue>(key, value);
+                    list.Remove(node);
+                    list.AddFirst(node);
+                    return;
+                }
+                if (map.Count >= capacity && list.Last != null)
+                {
+                    var tail = list.Last;
+                    list.RemoveLast();
+                    map.Remove(tail.Value.Key);
+                }
+                var newNode = new LinkedListNode<KeyValuePair<TKey, TValue>>(new KeyValuePair<TKey, TValue>(key, value));
+                list.AddFirst(newNode);
+                map[key] = newNode;
+            }
+
+            public void Clear()
+            {
+                map.Clear();
+                list.Clear();
+            }
         }
 
         private sealed class LoadedSkin
@@ -212,18 +275,20 @@ namespace DesktopPet.Wpf
 
         // 多角色同框配置与缓存
         private string multiPetSyncMode = "synced";
-        private readonly Dictionary<string, LoadedSkin> extraSkinCache = new Dictionary<string, LoadedSkin>(StringComparer.OrdinalIgnoreCase);
+        private readonly LruCache<string, LoadedSkin> extraSkinCache = new LruCache<string, LoadedSkin>(16, StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, MultiPetSlotConfig> slotConfigMap = new Dictionary<string, MultiPetSlotConfig>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, DesktopPetPreset> presetNameMap = new Dictionary<string, DesktopPetPreset>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, PoseState> slotPoseStates = new Dictionary<string, PoseState>(StringComparer.OrdinalIgnoreCase);
+        private readonly List<MultiPetSlotConfig> reusableGuestSlots = new List<MultiPetSlotConfig>();
 
         // 方块材质库与 Litematica 投影
         private string loadedBlockDir;
-        private static readonly Dictionary<string, Tex2D> sharedBlockTexCache = new Dictionary<string, Tex2D>(StringComparer.OrdinalIgnoreCase);
+        private static readonly LruCache<string, Tex2D> sharedBlockTexCache = new LruCache<string, Tex2D>(512, StringComparer.OrdinalIgnoreCase);
         private static string sharedBlockTexDir;
         private static byte[] sharedSsBgra;
         private static float[] sharedSsZBuf;
         private static int sharedSsDim;
+        private static int sharedLastSsW;
         private static int sharedDirtyMinY = 0;
         private static int sharedDirtyMaxY = -1;
         private int frameMinY;
@@ -236,7 +301,7 @@ namespace DesktopPet.Wpf
         private LitematicModel loadedLitematic;
         private string loadedLitematicPath;
         private CachedLitematicScene cachedScene;
-        private readonly List<Tuple<Vec3, byte, byte, byte>> reusableBeaconBeams = new List<Tuple<Vec3, byte, byte, byte>>();
+        private readonly List<BeaconBeamEntry> reusableBeaconBeams = new List<BeaconBeamEntry>();
         private readonly Tex2D reusableInnerBeamTex = new Tex2D { Bgra = new byte[4], W = 1, H = 1 };
         private readonly Tex2D reusableOuterBeamTex = new Tex2D { Bgra = new byte[4], W = 1, H = 1 };
 
@@ -598,11 +663,15 @@ namespace DesktopPet.Wpf
         private void EnsureScratchBuffers(int dim)
         {
             if (dim <= 0) dim = 768;
-            if (sharedSsBgra == null || sharedSsZBuf == null || sharedSsDim != dim)
+            int needPixels = dim * dim;
+            int needBytes = needPixels * 4;
+            if (sharedSsBgra == null || sharedSsZBuf == null ||
+                sharedSsBgra.Length < needBytes || sharedSsZBuf.Length < needPixels)
             {
-                sharedSsBgra = new byte[dim * dim * 4];
-                sharedSsZBuf = new float[dim * dim];
+                sharedSsBgra = new byte[needBytes];
+                sharedSsZBuf = new float[needPixels];
                 sharedSsDim = dim;
+                sharedLastSsW = dim;
                 sharedDirtyMinY = 0;
                 sharedDirtyMaxY = -1;
             }
@@ -688,8 +757,6 @@ namespace DesktopPet.Wpf
             LoadedSkin cached;
             if (extraSkinCache.TryGetValue(normalized, out cached)) return cached;
 
-            if (extraSkinCache.Count >= 16) extraSkinCache.Clear();
-
             if (BedrockModelLoader.IsBedrockModelFile(normalized))
             {
                 var model = BedrockModelLoader.LoadModel(normalized);
@@ -706,7 +773,7 @@ namespace DesktopPet.Wpf
                     BedrockModel = model,
                     BedrockTextures = texList
                 };
-                extraSkinCache[normalized] = bbLoaded;
+                extraSkinCache.Set(normalized, bbLoaded);
                 return bbLoaded;
             }
 
@@ -729,7 +796,7 @@ namespace DesktopPet.Wpf
                 IsSlimArm = slim,
                 Path = normalized
             };
-            extraSkinCache[normalized] = loaded;
+            extraSkinCache.Set(normalized, loaded);
             return loaded;
         }
 
@@ -831,7 +898,7 @@ namespace DesktopPet.Wpf
             }
 
             if (tex == null) tex = MakeSolidTex(fallbackR, fallbackG, fallbackB);
-            sharedBlockTexCache[cacheKey] = tex;
+            sharedBlockTexCache.Set(cacheKey, tex);
             return tex;
         }
 
@@ -850,7 +917,7 @@ namespace DesktopPet.Wpf
             }
 
             if (tex == null) tex = MakeSolidTex(fallbackR, fallbackG, fallbackB);
-            sharedBlockTexCache[cacheKey] = tex;
+            sharedBlockTexCache.Set(cacheKey, tex);
             return tex;
         }
 
@@ -941,15 +1008,24 @@ namespace DesktopPet.Wpf
             // 仅清零上一帧实际绘制过的脏行（invZ ZBuffer 以 0f 代表最远背景，可直接 Array.Clear）
             if (sharedDirtyMaxY >= sharedDirtyMinY)
             {
+                int prevW = sharedLastSsW > 0 ? sharedLastSsW : ssW;
+                int maxRows = prevW > 0 ? (ssZBuf.Length / prevW) : 0;
                 int clearStart = Math.Max(0, sharedDirtyMinY);
-                int clearEnd = Math.Min(ssH - 1, sharedDirtyMaxY);
+                int clearEnd = Math.Min(maxRows - 1, sharedDirtyMaxY);
                 if (clearEnd >= clearStart)
                 {
-                    int rowCount = clearEnd - clearStart + 1;
-                    Array.Clear(ssBgra, clearStart * ssW * 4, rowCount * ssW * 4);
-                    Array.Clear(ssZBuf, clearStart * ssW, rowCount * ssW);
+                    int zOffset = clearStart * prevW;
+                    int zCount = (clearEnd - clearStart + 1) * prevW;
+                    if (zOffset + zCount <= ssZBuf.Length) Array.Clear(ssZBuf, zOffset, zCount);
+                    else Array.Clear(ssZBuf, 0, ssZBuf.Length);
+
+                    int bOffset = zOffset * 4;
+                    int bCount = zCount * 4;
+                    if (bOffset + bCount <= ssBgra.Length) Array.Clear(ssBgra, bOffset, bCount);
+                    else Array.Clear(ssBgra, 0, ssBgra.Length);
                 }
             }
+            sharedLastSsW = ssW;
             frameMinY = ssH;
             frameMaxY = -1;
 
@@ -994,11 +1070,11 @@ namespace DesktopPet.Wpf
                 bool mainLegacy = isLegacy64x32;
                 bool mainSlim = isSlimArm;
 
-                var guestSlots = new List<MultiPetSlotConfig>();
+                reusableGuestSlots.Clear();
                 foreach (var kv in slotConfigMap)
                 {
                     if (kv.Key.StartsWith("guest:", StringComparison.OrdinalIgnoreCase) && kv.Value != null)
-                        guestSlots.Add(kv.Value);
+                        reusableGuestSlots.Add(kv.Value);
                 }
                 int guestIdx = 0;
 
@@ -1023,9 +1099,9 @@ namespace DesktopPet.Wpf
 
                         if (i > 0 && slotSkin == null)
                         {
-                            if (guestIdx < guestSlots.Count)
+                            if (guestIdx < reusableGuestSlots.Count)
                             {
-                                var guestCfg = guestSlots[guestIdx++];
+                                var guestCfg = reusableGuestSlots[guestIdx++];
                                 if (!string.IsNullOrWhiteSpace(guestCfg.SkinPath))
                                     slotSkin = GetOrLoadExtraSkin(guestCfg.SkinPath);
                             }
@@ -1893,12 +1969,40 @@ namespace DesktopPet.Wpf
                 bRad = 0.5f * (float)Math.Sqrt(spanX * spanX + spanY * spanY + spanZ * spanZ);
             }
 
+            var beaconColorMap = new Dictionary<long, uint>();
+            for (int i = 0; i < model.Blocks.Count; i++)
+            {
+                var blk = model.Blocks[i];
+                if (!blk.Name.EndsWith("beacon", StringComparison.OrdinalIgnoreCase)) continue;
+                for (int j = 0; j < model.Blocks.Count; j++)
+                {
+                    var glass = model.Blocks[j];
+                    if (glass.X == blk.X && glass.Z == blk.Z && glass.Y > blk.Y &&
+                        glass.Name.IndexOf("stained_glass", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        uint packed = 0;
+                        if (glass.Name.Contains("pink")) packed = (255u << 16) | (140u << 8) | 190u;
+                        else if (glass.Name.Contains("purple") || glass.Name.Contains("magenta")) packed = (195u << 16) | (110u << 8) | 255u;
+                        else if (glass.Name.Contains("red")) packed = (255u << 16) | (85u << 8) | 85u;
+                        else if (glass.Name.Contains("blue") || glass.Name.Contains("cyan")) packed = (90u << 16) | (205u << 8) | 255u;
+                        else if (glass.Name.Contains("yellow") || glass.Name.Contains("orange")) packed = (255u << 16) | (210u << 8) | 80u;
+                        else if (glass.Name.Contains("green") || glass.Name.Contains("lime")) packed = (100u << 16) | (240u << 8) | 135u;
+                        if (packed != 0)
+                        {
+                            beaconColorMap[LitematicModel.PackCoord(blk.X, blk.Y, blk.Z)] = packed;
+                            break;
+                        }
+                    }
+                }
+            }
+
             return new CachedLitematicScene
             {
                 Model = model,
                 BlockDir = loadedBlockDir ?? "",
                 OpaqueBlocks = opaqueList.ToArray(),
                 TransparentBlocks = transparentList.ToArray(),
+                BeaconStainedColorMap = beaconColorMap,
                 LampCount = lamps.Count,
                 MinLampX = minLampX,
                 MaxLampX = maxLampX,
@@ -1955,12 +2059,12 @@ namespace DesktopPet.Wpf
             for (int i = 0; i < reusableBeaconBeams.Count; i++)
             {
                 var beam = reusableBeaconBeams[i];
-                Vec3 origin = beam.Item1;
+                Vec3 origin = beam.Origin;
                 float beamH = B * 5.5f;
                 float pulse = 1f + beat * 0.25f;
                 Mat3 beamRot = Mat3.RotY(time * 1.6f);
-                UpdateSolidTexAlpha(reusableInnerBeamTex, beam.Item2, beam.Item3, beam.Item4, 155);
-                UpdateSolidTexAlpha(reusableOuterBeamTex, beam.Item2, beam.Item3, beam.Item4, 65);
+                UpdateSolidTexAlpha(reusableInnerBeamTex, beam.R, beam.G, beam.B, 155);
+                UpdateSolidTexAlpha(reusableOuterBeamTex, beam.R, beam.G, beam.B, 65);
                 DrawTexturedBlock(new SceneBlock { Center = new Vec3(origin.X, origin.Y + beamH * 0.5f, origin.Z), Size = new Vec3(3.4f * pulse, beamH, 3.4f * pulse), Top = reusableInnerBeamTex, Bottom = reusableInnerBeamTex, Side = reusableInnerBeamTex }, beamRot, camRot, camCenter, emissive: true);
                 DrawTexturedBlock(new SceneBlock { Center = new Vec3(origin.X, origin.Y + beamH * 0.5f, origin.Z), Size = new Vec3(6.2f * pulse, beamH, 6.2f * pulse), Top = reusableOuterBeamTex, Bottom = reusableOuterBeamTex, Side = reusableOuterBeamTex }, beamRot, camRot, camCenter, emissive: true);
             }
@@ -1997,8 +2101,8 @@ namespace DesktopPet.Wpf
                     DrawTexturedBlock(new SceneBlock { Center = new Vec3(cb.CenterX, cb.BaseY + B * 0.50f, cb.CenterZ), Size = new Vec3(B, B, B), Top = scene.BeaconGlassTex, Bottom = scene.BeaconGlassTex, Side = scene.BeaconGlassTex }, identity, camRot, camCenter);
 
                     byte br, bg, bb;
-                    ResolveBeaconBeamColor(model, b.X, b.Y, b.Z, time, out br, out bg, out bb);
-                    reusableBeaconBeams.Add(Tuple.Create(new Vec3(cb.CenterX, cb.BaseY + B * 0.50f, cb.CenterZ), br, bg, bb));
+                    ResolveBeaconBeamColor(scene, b.X, b.Y, b.Z, time, out br, out bg, out bb);
+                    reusableBeaconBeams.Add(new BeaconBeamEntry { Origin = new Vec3(cb.CenterX, cb.BaseY + B * 0.50f, cb.CenterZ), R = br, G = bg, B = bb });
                     continue;
                 }
 
@@ -2158,7 +2262,7 @@ namespace DesktopPet.Wpf
             return continuousHeight - rowIndex;
         }
 
-        private static readonly Dictionary<long, Tex2D> blendedLampCache = new Dictionary<long, Tex2D>();
+        private static readonly LruCache<long, Tex2D> blendedLampCache = new LruCache<long, Tex2D>(32);
 
         private static Tex2D MakeVerticalBlendedLampTex(Tex2D onTex, Tex2D offTex, float fill)
         {
@@ -2169,7 +2273,6 @@ namespace DesktopPet.Wpf
             long key = ((long)onTex.GetHashCode() << 24) ^ ((long)offTex.GetHashCode() << 8) ^ level;
             Tex2D cached;
             if (blendedLampCache.TryGetValue(key, out cached)) return cached;
-            if (blendedLampCache.Count >= 32) blendedLampCache.Clear();
             float qFill = level / 15f;
 
             int w = onTex.W, h = onTex.H;
@@ -2193,7 +2296,7 @@ namespace DesktopPet.Wpf
                 }
             }
             var res = new Tex2D { Bgra = dst, W = w, H = h };
-            blendedLampCache[key] = res;
+            blendedLampCache.Set(key, res);
             return res;
         }
 
@@ -2268,20 +2371,16 @@ namespace DesktopPet.Wpf
             return tintedLampOnTex;
         }
 
-        private void ResolveBeaconBeamColor(LitematicModel model, int bx, int by, int bz, float time, out byte r, out byte g, out byte b)
+        private void ResolveBeaconBeamColor(CachedLitematicScene scene, int bx, int by, int bz, float time, out byte r, out byte g, out byte b)
         {
-            // 优先检测信标正上方是否放了原版染色玻璃
-            foreach (var blk in model.Blocks)
+            uint packed;
+            if (scene != null && scene.BeaconStainedColorMap != null &&
+                scene.BeaconStainedColorMap.TryGetValue(LitematicModel.PackCoord(bx, by, bz), out packed))
             {
-                if (blk.X == bx && blk.Z == bz && blk.Y > by && blk.Name.IndexOf("stained_glass", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    if (blk.Name.Contains("pink")) { r = 255; g = 140; b = 190; return; }
-                    if (blk.Name.Contains("purple") || blk.Name.Contains("magenta")) { r = 195; g = 110; b = 255; return; }
-                    if (blk.Name.Contains("red")) { r = 255; g = 85; b = 85; return; }
-                    if (blk.Name.Contains("blue") || blk.Name.Contains("cyan")) { r = 90; g = 205; b = 255; return; }
-                    if (blk.Name.Contains("yellow") || blk.Name.Contains("orange")) { r = 255; g = 210; b = 80; return; }
-                    if (blk.Name.Contains("green") || blk.Name.Contains("lime")) { r = 100; g = 240; b = 135; return; }
-                }
+                r = (byte)((packed >> 16) & 0xFF);
+                g = (byte)((packed >> 8) & 0xFF);
+                b = (byte)(packed & 0xFF);
+                return;
             }
 
             string cfg = (BeaconColor ?? "cyan").ToLowerInvariant();
@@ -2618,7 +2717,7 @@ namespace DesktopPet.Wpf
                 {
                     var wTex = GetBlockTex("water_still", 62, 118, 225);
                     raw = CloneWithTintAndAlpha(wTex, 0.28f, 0.54f, 0.98f, 175);
-                    sharedBlockTexCache["water_tinted"] = raw;
+                    sharedBlockTexCache.Set("water_tinted", raw);
                 }
                 top = bottom = side = raw;
                 return;

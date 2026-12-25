@@ -116,6 +116,7 @@ namespace DesktopPet.Wpf
         private static bool enderPearlSearched;
         private static string cachedEnderSoundPath;
         private static bool enderSoundSearched;
+        private static readonly int[] StandardRenderResolutions = { 512, 768, 1024, 1536, 2048 };
         /// <summary>下一次「自己想做点什么」的时间。用真实时钟，不受帧率影响。</summary>
         private DateTime nextIdleActUtc = DateTime.MinValue;
         /// <summary>被摸时的姿态：陌生阶段用 Curious（拘谨地打量），熟悉之后才用 Pat（享受）。</summary>
@@ -377,6 +378,7 @@ namespace DesktopPet.Wpf
                 VisibleWindows.Add(this);
                 RefreshAllFrameIntervals();
                 lastTickUtc = DateTime.MinValue;
+                RefreshEffectiveResolution();
                 mcRenderer.EnsureBitmap();
                 if (mcRenderer.HasSkin && CustomPetImage != null)
                     CustomPetImage.Source = mcRenderer.Bitmap;
@@ -404,6 +406,60 @@ namespace DesktopPet.Wpf
                 int ms = (w.isDragging || w.isOrbiting) ? 33 : baseMs;
                 var target = TimeSpan.FromMilliseconds(ms);
                 if (w.animTimer.Interval != target) w.animTimer.Interval = target;
+                w.RefreshEffectiveResolution();
+            }
+        }
+
+        /// <summary>按当前窗口物理尺寸与可见桌宠数自动推导渲染分辨率（受限于用户配置上限，消除小窗超采样与多开LOH爆炸）。</summary>
+        private int ComputeEffectiveRenderResolution()
+        {
+            int userMax = config != null ? config.RenderResolution : 768;
+            if (userMax != 512 && userMax != 768 && userMax != 1024 && userMax != 1536 && userMax != 2048)
+                userMax = 768;
+
+            double dpiScale = 1.0;
+            try
+            {
+                DpiScale dpi = VisualTreeHelper.GetDpi(this);
+                if (dpi.DpiScaleX > 0) dpiScale = Math.Max(dpi.DpiScaleX, dpi.DpiScaleY);
+            }
+            catch { }
+
+            double sizePx = config != null ? Math.Max(110.0, config.SizePx) : 190.0;
+            double needed = sizePx * dpiScale * 2.0;
+            int target = 512;
+            for (int i = 0; i < StandardRenderResolutions.Length; i++)
+            {
+                if (StandardRenderResolutions[i] >= needed)
+                {
+                    target = StandardRenderResolutions[i];
+                    break;
+                }
+                target = StandardRenderResolutions[i];
+            }
+
+            if (target > userMax) target = userMax;
+
+            int visCount = VisibleWindows.Count;
+            if (visCount >= 4 && target > 512) target = 512;
+            else if (visCount >= 2 && target > 768) target = 768;
+
+            return target;
+        }
+
+        private void RefreshEffectiveResolution()
+        {
+            if (mcRenderer == null) return;
+            int eff = ComputeEffectiveRenderResolution();
+            if (mcRenderer.SetResolution(eff))
+            {
+                if (CustomPetImage != null)
+                    CustomPetImage.Source = IsVisible ? mcRenderer.Bitmap : null;
+            }
+            if (!IsVisible)
+            {
+                if (CustomPetImage != null) CustomPetImage.Source = null;
+                mcRenderer.ReleaseBitmap();
             }
         }
 
@@ -482,15 +538,7 @@ namespace DesktopPet.Wpf
             }
 
             ApplyWindowStyles();
-            if (mcRenderer.SetResolution(config.RenderResolution))
-            {
-                CustomPetImage.Source = IsVisible ? mcRenderer.Bitmap : null;
-            }
-            if (!IsVisible)
-            {
-                CustomPetImage.Source = null;
-                mcRenderer.ReleaseBitmap();
-            }
+            RefreshEffectiveResolution();
             mcRenderer.SceneEnabled = config.McSceneEnabled;
             mcRenderer.LightingMode = string.IsNullOrWhiteSpace(config.McLightingMode) ? "auto" : config.McLightingMode;
             mcRenderer.ScenePreset = config.McScenePreset;
@@ -750,6 +798,7 @@ namespace DesktopPet.Wpf
                 wheelSaveTimer.Tick += delegate
                 {
                     wheelSaveTimer.Stop();
+                    RefreshEffectiveResolution();
                     if (config != null) SizeCommitted?.Invoke(config.SizePx);
                 };
             }

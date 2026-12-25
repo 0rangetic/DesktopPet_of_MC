@@ -77,6 +77,7 @@ namespace DesktopPet.Wpf
         public readonly List<BedrockBone> RootBones = new List<BedrockBone>();
         public readonly Dictionary<string, BedrockAnimation> Animations =
             new Dictionary<string, BedrockAnimation>(StringComparer.OrdinalIgnoreCase);
+        public readonly List<BedrockAnimation> AmbientParallels = new List<BedrockAnimation>();
     }
 
     /// <summary>

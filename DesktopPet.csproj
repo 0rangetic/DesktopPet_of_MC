@@ -11,10 +11,10 @@
     <StartupObject>DesktopPet.Wpf.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>2.4.0.0</Version>
-    <AssemblyVersion>2.4.0.0</AssemblyVersion>
-    <FileVersion>2.4.0.0</FileVersion>
-    <ProductVersion>2.4.0.0</ProductVersion>
+    <Version>2.4.1.0</Version>
+    <AssemblyVersion>2.4.1.0</AssemblyVersion>
+    <FileVersion>2.4.1.0</FileVersion>
+    <ProductVersion>2.4.1.0</ProductVersion>
     <Product>DeskCraft</Product>
     <Authors>0rangetic</Authors>
     <Company>DeskCraft Open Source</Company>
