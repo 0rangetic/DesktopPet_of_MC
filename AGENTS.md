@@ -1,7 +1,7 @@
 # DeskCraft 项目规则（跨工具共享）
 
 > 本文件是 Antigravity / Qoder / WorkBuddy 三个工具共享的唯一规则源。
-> 三个工具都打开 `C:\Users\Zhang Kaiyu\Documents\ChatGPT\DesktopPet` 这个文件夹，
+> 三个工具都打开 `<项目根目录>` 这个文件夹，
 > 就会自动读到同一份规则。改规则只改这里，不要复制出第二份。
 
 ## 项目概况
