@@ -56,3 +56,4 @@ git 只作**回滚与留痕**，仍然靠以下规矩防两个工具互相覆盖
 
 - 不要在没有备份的情况下覆盖正在使用的正式 exe。
 - 不要同时运行两个构建（`build.ps1` 会强制关闭 DeskCraft 进程，两个一起跑会互相踩）。
+- WPF UI 文本禁止使用系统 Emoji（.NET Framework 4.8 WPF 会退化为黑白轮廓）；图标使用 `assets\ui\` 嵌入 PNG 或原生矢量/圆点，快捷菜单列表统一经 `StripEmoji` 过滤。

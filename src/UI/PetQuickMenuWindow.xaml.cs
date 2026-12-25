@@ -18,6 +18,8 @@ namespace DesktopPet.Wpf
         {
             public string Label { get; set; }
             public bool IsSelected { get; set; }
+            public string Group { get; set; }
+            public string TagKey { get; set; }
             public Action OnClick { get; set; }
         }
 
@@ -28,12 +30,16 @@ namespace DesktopPet.Wpf
         private readonly Func<List<QuickActionOption>> getPoseOptions;
         private readonly Func<List<QuickActionOption>> getMoreOptions;
         private readonly Func<string> getFocusLabel;
+        private readonly bool isPomodoroActive;
+        private readonly System.Windows.Threading.DispatcherTimer moreHoverTimer;
         private bool suppressDeactivateClose;
         private int snackListGeneration;
 
         internal Action ChatRequested;
         internal Action ToggleSceneRequested;
         internal Action PomodoroToggleRequested;
+        internal Action PomodoroExtendRequested;
+        internal Action PomodoroResetRequested;
         internal Action SettingsRequested;
         internal Action SpawnPetRequested;
         internal Action HidePetRequested;
@@ -48,7 +54,9 @@ namespace DesktopPet.Wpf
             Func<List<McSnackItem>> getSnacks,
             Func<string, Task<McFeedResult>> feedSnackAsync,
             Func<List<QuickActionOption>> getPoseOptions,
-            Func<List<QuickActionOption>> getMoreOptions)
+            Func<List<QuickActionOption>> getMoreOptions,
+            bool isPomodoroActive = false,
+            string closeActionMode = "ask")
         {
             this.mcSavePath = mcSavePath;
             this.getFocusLabel = getFocusLabel;
@@ -57,26 +65,59 @@ namespace DesktopPet.Wpf
             this.feedSnackAsync = feedSnackAsync;
             this.getPoseOptions = getPoseOptions;
             this.getMoreOptions = getMoreOptions;
+            this.isPomodoroActive = isPomodoroActive;
 
             InitializeComponent();
             ApplyTheme();
-            ThemeManager.Current.ActualApplicationThemeChanged += OnActualApplicationThemeChanged;
+            ThemeEngine.ThemeChanged += OnThemeEngineChanged;
+
+            moreHoverTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(220)
+            };
+            moreHoverTimer.Tick += (s, e) =>
+            {
+                moreHoverTimer.Stop();
+                if (IsVisible && MainMenuPanel.Visibility == Visibility.Visible && MoreFooterBtn != null && MoreFooterBtn.IsMouseOver)
+                {
+                    ShowPanel(MorePanel);
+                    RebuildOptionList(MoreListHost, this.getMoreOptions != null ? this.getMoreOptions() : null);
+                }
+            };
 
             SceneTileBtn.IsEnabled = canToggleScene;
             SceneTileLabel.Text = sceneEnabled ? "收起场景" : "展开场景";
-            FocusTileLabel.Text = getFocusLabel != null ? getFocusLabel() : "开始专注";
+            string focusText = getFocusLabel != null ? getFocusLabel() : "开始专注";
+            FocusTileLabel.Text = focusText;
+            if (FocusModeToggleLabel != null) FocusModeToggleLabel.Text = focusText;
+
+            string closeText = "✕ 关闭桌宠";
+            if (string.Equals(closeActionMode, "exit", StringComparison.OrdinalIgnoreCase)) closeText = "✕ 退出程序";
+            else if (string.Equals(closeActionMode, "hide", StringComparison.OrdinalIgnoreCase)) closeText = "✕ 隐藏桌宠";
+            if (ClosePetFooterBtn != null) ClosePetFooterBtn.Content = closeText;
+            if (FocusClosePetFooterBtn != null) FocusClosePetFooterBtn.Content = closeText;
 
             RefreshStatusCard(petDisplayName, getSnapshot != null ? getSnapshot() : null);
+            if (isPomodoroActive)
+            {
+                if (StatusBadgeText != null) StatusBadgeText.Text = "专注中";
+                ShowPanel(PomodoroFocusPanel);
+            }
+            else
+            {
+                ShowPanel(MainMenuPanel);
+            }
         }
 
-        private void OnActualApplicationThemeChanged(ThemeManager sender, object args)
+        private void OnThemeEngineChanged()
         {
             Dispatcher.BeginInvoke(new Action(ApplyTheme));
         }
 
         protected override void OnClosed(EventArgs e)
         {
-            ThemeManager.Current.ActualApplicationThemeChanged -= OnActualApplicationThemeChanged;
+            moreHoverTimer?.Stop();
+            ThemeEngine.ThemeChanged -= OnThemeEngineChanged;
             base.OnClosed(e);
         }
 
@@ -87,29 +128,32 @@ namespace DesktopPet.Wpf
 
         private void ApplyTheme()
         {
-            bool isDark = IsDarkTheme();
-            Resources["QmRootBg"] = new SolidColorBrush(isDark ? Color.FromArgb(0xF2, 0x21, 0x1F, 0x1B) : Color.FromArgb(0xF5, 0xF5, 0xF4, 0xF0));
-            Resources["QmRootBorder"] = new SolidColorBrush(isDark ? Color.FromArgb(0x38, 0xED, 0xE6, 0xD9) : Color.FromRgb(0xD0, 0xCF, 0xC8));
-            Resources["QmCardBg"] = new SolidColorBrush(isDark ? Color.FromRgb(0x2B, 0x28, 0x23) : Color.FromRgb(0xEE, 0xED, 0xE8));
-            Resources["QmBarTrackBg"] = new SolidColorBrush(isDark ? Color.FromArgb(0x24, 0xED, 0xE6, 0xD9) : Color.FromArgb(0x16, 0x1A, 0x19, 0x17));
-            Resources["QmTileBg"] = new SolidColorBrush(isDark ? Color.FromRgb(0x34, 0x30, 0x2A) : Color.FromRgb(0xE7, 0xE5, 0xDE));
-            Resources["QmTileBorder"] = new SolidColorBrush(isDark ? Color.FromArgb(0x28, 0xED, 0xE6, 0xD9) : Color.FromRgb(0xD0, 0xCF, 0xC8));
-            Resources["QmTileHoverBg"] = new SolidColorBrush(isDark ? Color.FromRgb(0x40, 0x3B, 0x34) : Color.FromRgb(0xFD, 0xFC, 0xFA));
-            Resources["QmTileHoverBorder"] = new SolidColorBrush(isDark ? Color.FromArgb(0x50, 0xED, 0xE6, 0xD9) : Color.FromArgb(0x48, 0x1A, 0x19, 0x17));
-            Resources["QmTilePressBg"] = new SolidColorBrush(isDark ? Color.FromRgb(0x26, 0x23, 0x1E) : Color.FromRgb(0xDE, 0xDC, 0xD4));
-            Resources["QmFooterBg"] = new SolidColorBrush(isDark ? Color.FromArgb(0x18, 0xED, 0xE6, 0xD9) : Color.FromArgb(0x12, 0x00, 0x00, 0x00));
-            Resources["QmFooterHoverBg"] = new SolidColorBrush(isDark ? Color.FromArgb(0x2C, 0xED, 0xE6, 0xD9) : Color.FromArgb(0x22, 0x00, 0x00, 0x00));
-            Resources["QmSubBtnBg"] = new SolidColorBrush(isDark ? Color.FromRgb(0x34, 0x30, 0x2A) : Color.FromRgb(0xE7, 0xE5, 0xDE));
-            Resources["QmSubBtnHoverBg"] = new SolidColorBrush(isDark ? Color.FromRgb(0x40, 0x3B, 0x34) : Color.FromRgb(0xFD, 0xFC, 0xFA));
-            Resources["QmTextPrimary"] = new SolidColorBrush(isDark ? Color.FromRgb(0xED, 0xE6, 0xD9) : Color.FromRgb(0x1A, 0x19, 0x17));
-            Resources["QmTextSecondary"] = new SolidColorBrush(isDark ? Color.FromRgb(0xC5, 0xBE, 0xB2) : Color.FromRgb(0x57, 0x54, 0x4F));
-            Resources["QmTextMuted"] = new SolidColorBrush(isDark ? Color.FromRgb(0x94, 0x8E, 0x84) : Color.FromRgb(0x7A, 0x77, 0x70));
-            Resources["QmFavLabel"] = new SolidColorBrush(isDark ? Color.FromRgb(0xF9, 0xA8, 0xD4) : Color.FromRgb(0xBE, 0x18, 0x5D));
+            var p = ThemeEngine.CurrentPreset ?? ThemeEngine.Presets[0];
+            Color accent = ThemeEngine.CurrentEffectiveAccent;
+            bool isDark = p.IsDark;
+
+            Resources["QmRootBg"] = new SolidColorBrush(p.QmRootBg);
+            Resources["QmRootBorder"] = new SolidColorBrush(p.QmRootBorder);
+            Resources["QmCardBg"] = new SolidColorBrush(p.SubCardBg);
+            Resources["QmBarTrackBg"] = new SolidColorBrush(isDark ? Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x18, p.TextPrimary.R, p.TextPrimary.G, p.TextPrimary.B));
+            Resources["QmTileBg"] = new SolidColorBrush(p.QmTileBg);
+            Resources["QmTileBorder"] = new SolidColorBrush(p.SubCardBorder);
+            Resources["QmTileHoverBg"] = new SolidColorBrush(isDark ? Color.FromArgb(0x38, accent.R, accent.G, accent.B) : ThemeEngine.MixColor(accent, Colors.White, 0.14));
+            Resources["QmTileHoverBorder"] = new SolidColorBrush(Color.FromArgb(isDark ? (byte)0x80 : (byte)0x68, accent.R, accent.G, accent.B));
+            Resources["QmTilePressBg"] = new SolidColorBrush(isDark ? Color.FromArgb(0x24, accent.R, accent.G, accent.B) : ThemeEngine.MixColor(accent, Colors.White, 0.22));
+            Resources["QmFooterBg"] = new SolidColorBrush(isDark ? Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x0E, p.TextPrimary.R, p.TextPrimary.G, p.TextPrimary.B));
+            Resources["QmFooterHoverBg"] = new SolidColorBrush(isDark ? Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x1A, p.TextPrimary.R, p.TextPrimary.G, p.TextPrimary.B));
+            Resources["QmSubBtnBg"] = new SolidColorBrush(p.QmTileBg);
+            Resources["QmSubBtnHoverBg"] = new SolidColorBrush(p.QmTileHoverBg);
+            Resources["QmTextPrimary"] = new SolidColorBrush(p.TextPrimary);
+            Resources["QmTextSecondary"] = new SolidColorBrush(p.TextSecondary);
+            Resources["QmTextMuted"] = new SolidColorBrush(p.TextMuted);
+            Resources["QmFavLabel"] = new SolidColorBrush(isDark ? Color.FromRgb(0xF9, 0xA8, 0xD4) : Color.FromRgb(0xC2, 0x29, 0x67));
             Resources["QmHungerLabel"] = new SolidColorBrush(isDark ? Color.FromRgb(0xFC, 0xD3, 0x4D) : Color.FromRgb(0xB4, 0x53, 0x09));
             Resources["QmHpLabel"] = new SolidColorBrush(isDark ? Color.FromRgb(0x86, 0xEF, 0xAC) : Color.FromRgb(0x15, 0x80, 0x3D));
             if (RootShadow != null)
             {
-                RootShadow.Opacity = isDark ? 0.48 : 0.20;
+                RootShadow.Opacity = p.FloatingShadowOpacity;
             }
         }
 
@@ -181,7 +225,7 @@ namespace DesktopPet.Wpf
             bool isDark = IsDarkTheme();
             if (snap == null)
             {
-                PetTitleText.Text = "🐾 " + (string.IsNullOrWhiteSpace(fallbackPetName) ? "桌宠" : fallbackPetName);
+                PetTitleText.Text = string.IsNullOrWhiteSpace(fallbackPetName) ? "桌宠" : fallbackPetName;
                 StatusBadge.Background = new SolidColorBrush(isDark ? Color.FromArgb(45, 148, 163, 184) : Color.FromArgb(36, 100, 116, 139));
                 StatusBadgeText.Text = "未绑定 MC";
                 StatusBadgeText.Foreground = new SolidColorBrush(isDark ? Color.FromRgb(203, 213, 225) : Color.FromRgb(71, 85, 105));
@@ -195,7 +239,7 @@ namespace DesktopPet.Wpf
 
             string title = !string.IsNullOrWhiteSpace(snap.Name) ? snap.Name
                 : (!string.IsNullOrWhiteSpace(snap.ModelId) ? snap.ModelId.Replace("geckolib:", "") : fallbackPetName);
-            PetTitleText.Text = "🦊 " + title;
+            PetTitleText.Text = title;
 
             if (snap.FromLiveBridge)
             {
@@ -402,31 +446,196 @@ namespace DesktopPet.Wpf
             }
         }
 
+        /// <summary>过滤所有 Unicode Emoji、变体选择符与零宽连接符，防止 WPF 渲染成黑白轮廓。</summary>
+        internal static string StripEmoji(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            var sb = new System.Text.StringBuilder(text.Length);
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (char.IsHighSurrogate(ch))
+                {
+                    if (i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) i++;
+                    continue;
+                }
+                if (char.IsLowSurrogate(ch)) continue;
+                int code = ch;
+                if (code == 0x200D || code == 0xFE0E || code == 0xFE0F || code == 0x20E3) continue;
+                if (code >= 0x2600 && code <= 0x27BF) continue; // 杂项符号与装饰符
+                if (code >= 0x2B00 && code <= 0x2BFF) continue; // 杂项符号箭头
+                if (code == 0x21BA || code == 0x21BB || code == 0x23F0 || code == 0x23F1 || code == 0x23F3 || code == 0x23F9 || code == 0x23FA || code == 0x231A || code == 0x231B) continue;
+                sb.Append(ch);
+            }
+            string cleaned = sb.ToString().Trim();
+            while (cleaned.Contains("  ")) cleaned = cleaned.Replace("  ", " ");
+            return cleaned;
+        }
+
+        private static Brush CreateLightOrbBrush(string key)
+        {
+            var brush = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1)
+            };
+            switch ((key ?? "").ToLowerInvariant())
+            {
+                case "day":
+                    brush.GradientStops.Add(new GradientStop(Color.FromRgb(0xFF, 0xF5, 0xCC), 0.0));
+                    brush.GradientStops.Add(new GradientStop(Color.FromRgb(0xF6, 0xB7, 0x3C), 1.0));
+                    break;
+                case "sunset":
+                    brush.GradientStops.Add(new GradientStop(Color.FromRgb(0xFF, 0xB4, 0x8A), 0.0));
+                    brush.GradientStops.Add(new GradientStop(Color.FromRgb(0xEC, 0x6A, 0x9C), 1.0));
+                    break;
+                case "night":
+                    brush.GradientStops.Add(new GradientStop(Color.FromRgb(0x52, 0x63, 0xC8), 0.0));
+                    brush.GradientStops.Add(new GradientStop(Color.FromRgb(0x2B, 0x22, 0x56), 1.0));
+                    break;
+                default: // auto
+                    brush.GradientStops.Add(new GradientStop(Color.FromRgb(0x88, 0xC9, 0xFF), 0.0));
+                    brush.GradientStops.Add(new GradientStop(Color.FromRgb(0x7C, 0x6C, 0xE6), 1.0));
+                    break;
+            }
+            brush.Freeze();
+            return brush;
+        }
+
         private void RebuildOptionList(StackPanel host, List<QuickActionOption> options)
         {
             host.Children.Clear();
-            if (options == null) return;
-            bool isDark = IsDarkTheme();
-            foreach (var opt in options)
+            if (options == null || options.Count == 0) return;
+
+            var p = ThemeEngine.CurrentPreset ?? ThemeEngine.Presets[0];
+            bool isDark = p.IsDark;
+            Color accent = ThemeEngine.CurrentEffectiveAccent;
+            var softBg = Application.Current.TryFindResource("PetAccentSoftBrush") as Brush
+                ?? new SolidColorBrush(isDark ? Color.FromArgb(65, accent.R, accent.G, accent.B) : Color.FromArgb(40, accent.R, accent.G, accent.B));
+            var softFg = Application.Current.TryFindResource("PetOnAccentSoftBrush") as Brush;
+            var softBorder = Application.Current.TryFindResource("PetAccentBorderBrush") as Brush;
+            var accentBrush = Application.Current.TryFindResource("PetAccentBrush") as Brush
+                ?? new SolidColorBrush(accent);
+            var mutedBrush = TryFindResource("QmTextMuted") as Brush
+                ?? new SolidColorBrush(p.TextMuted);
+
+            var lightOptions = options.Where(o => string.Equals(o.Group, "lighting", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (lightOptions.Count > 0)
+            {
+                host.Children.Add(new TextBlock
+                {
+                    Text = "光影氛围",
+                    FontSize = 11,
+                    Foreground = mutedBrush,
+                    Margin = new Thickness(2, 0, 0, 5)
+                });
+                var grid = new System.Windows.Controls.Primitives.UniformGrid
+                {
+                    Columns = 2,
+                    Margin = new Thickness(0, 0, 0, 8)
+                };
+                for (int i = 0; i < lightOptions.Count; i++)
+                {
+                    var opt = lightOptions[i];
+                    var captured = opt;
+                    var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                    row.Children.Add(new System.Windows.Shapes.Ellipse
+                    {
+                        Width = 10,
+                        Height = 10,
+                        Fill = CreateLightOrbBrush(opt.TagKey),
+                        Margin = new Thickness(0, 0, 7, 0),
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                    row.Children.Add(new TextBlock
+                    {
+                        Text = StripEmoji(opt.Label),
+                        FontSize = 12,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        FontWeight = opt.IsSelected ? FontWeights.SemiBold : FontWeights.Normal
+                    });
+
+                    var btn = new Button
+                    {
+                        Style = (Style)FindResource("SubListBtnStyle"),
+                        Content = row,
+                        Padding = new Thickness(10, 7, 8, 7),
+                        Margin = new Thickness((i % 2 == 0) ? 0 : 3, 0, (i % 2 == 0) ? 3 : 0, 6)
+                    };
+                    if (opt.IsSelected)
+                    {
+                        btn.Background = softBg;
+                        if (softFg != null) btn.Foreground = softFg;
+                        if (softBorder != null)
+                        {
+                            btn.BorderBrush = softBorder;
+                            btn.BorderThickness = new Thickness(1);
+                        }
+                    }
+                    btn.Click += delegate
+                    {
+                        Close();
+                        captured.OnClick?.Invoke();
+                    };
+                    grid.Children.Add(btn);
+                }
+                host.Children.Add(grid);
+            }
+
+            foreach (var opt in options.Where(o => !string.Equals(o.Group, "lighting", StringComparison.OrdinalIgnoreCase)))
             {
                 var captured = opt;
-                var btn = new Button
+                bool isDanger = string.Equals(opt.TagKey, "danger", StringComparison.OrdinalIgnoreCase);
+
+                var dot = new System.Windows.Shapes.Ellipse
                 {
-                    Style = (Style)FindResource("SubListBtnStyle"),
-                    Content = (opt.IsSelected ? "✓ " : "   ") + opt.Label
+                    Width = 6,
+                    Height = 6,
+                    Margin = new Thickness(0, 0, 9, 0),
+                    VerticalAlignment = VerticalAlignment.Center
                 };
                 if (opt.IsSelected)
                 {
-                    var softBg = Application.Current.TryFindResource("PetAccentSoftBrush") as Brush;
-                    var softFg = Application.Current.TryFindResource("PetOnAccentSoftBrush") as Brush;
-                    var softBorder = Application.Current.TryFindResource("PetAccentBorderBrush") as Brush;
-                    btn.Background = softBg ?? new SolidColorBrush(isDark ? Color.FromArgb(65, 56, 189, 248) : Color.FromArgb(48, 2, 132, 199));
+                    dot.Fill = accentBrush;
+                }
+                else if (isDanger)
+                {
+                    dot.Fill = new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44));
+                }
+                else
+                {
+                    dot.Fill = new SolidColorBrush(Color.FromArgb(0x88, p.TextMuted.R, p.TextMuted.G, p.TextMuted.B));
+                }
+
+                var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                content.Children.Add(dot);
+                content.Children.Add(new TextBlock
+                {
+                    Text = StripEmoji(opt.Label),
+                    FontSize = 12,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    FontWeight = opt.IsSelected ? FontWeights.SemiBold : FontWeights.Normal
+                });
+
+                var btn = new Button
+                {
+                    Style = (Style)FindResource("SubListBtnStyle"),
+                    Content = content
+                };
+                if (opt.IsSelected)
+                {
+                    btn.Background = softBg;
                     if (softFg != null) btn.Foreground = softFg;
                     if (softBorder != null)
                     {
                         btn.BorderBrush = softBorder;
                         btn.BorderThickness = new Thickness(1);
                     }
+                }
+                else if (isDanger)
+                {
+                    btn.Foreground = new SolidColorBrush(isDark ? Color.FromRgb(0xFC, 0xA5, 0xA5) : Color.FromRgb(0xC8, 0x28, 0x28));
                 }
                 btn.Click += delegate
                 {
@@ -440,9 +649,37 @@ namespace DesktopPet.Wpf
         private void ShowPanel(StackPanel target)
         {
             MainMenuPanel.Visibility = target == MainMenuPanel ? Visibility.Visible : Visibility.Collapsed;
+            if (PomodoroFocusPanel != null)
+                PomodoroFocusPanel.Visibility = target == PomodoroFocusPanel ? Visibility.Visible : Visibility.Collapsed;
             FeedPanel.Visibility = target == FeedPanel ? Visibility.Visible : Visibility.Collapsed;
             PosePanel.Visibility = target == PosePanel ? Visibility.Visible : Visibility.Collapsed;
             MorePanel.Visibility = target == MorePanel ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnMoreBtnMouseEnter(object sender, MouseEventArgs e)
+        {
+            if (moreHoverTimer != null && MainMenuPanel.Visibility == Visibility.Visible)
+            {
+                moreHoverTimer.Stop();
+                moreHoverTimer.Start();
+            }
+        }
+
+        private void OnMoreBtnMouseLeave(object sender, MouseEventArgs e)
+        {
+            moreHoverTimer?.Stop();
+        }
+
+        private void OnPomodoroExtendClick(object sender, RoutedEventArgs e)
+        {
+            Close();
+            PomodoroExtendRequested?.Invoke();
+        }
+
+        private void OnPomodoroResetClick(object sender, RoutedEventArgs e)
+        {
+            Close();
+            PomodoroResetRequested?.Invoke();
         }
 
         private void OnFeedTileClick(object sender, RoutedEventArgs e)

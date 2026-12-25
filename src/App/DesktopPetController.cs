@@ -25,6 +25,7 @@ namespace DesktopPet.Wpf
         private DateTime lastBondTickUtc = DateTime.UtcNow;
         private string lastPassportSignature;
         private int lastCompletedPomodoros;
+        private string lastAppliedThemeKey = "";
         private System.Windows.Media.Color? lastAppliedUiAccent;
         private bool hasAppliedUiAccent;
         private readonly Dispatcher uiDispatcher;
@@ -44,6 +45,7 @@ namespace DesktopPet.Wpf
         public event Action<PomodoroStateSnapshot> PomodoroChanged;
         public event Action OpenPageRequested;
         public event Action<System.Windows.Media.Color?> UiAccentChanged;
+        public event Action<string, string> UiThemeChanged;
 
         public DesktopPetConfig Config { get { return config.Clone(); } }
 
@@ -280,7 +282,18 @@ namespace DesktopPet.Wpf
         public void InitializeOnStartup()
         {
             DesktopPetLogger.Info("桌宠", "开始启动初始化。");
-            if (config.Enabled)
+            bool allPetsHidden = config.Pets != null && config.Pets.Count > 0 && config.Pets.All(p => p == null || !p.Visible);
+            if (!config.Enabled || allPetsHidden)
+            {
+                if (allPetsHidden)
+                {
+                    var firstPet = config.Pets.FirstOrDefault(p => p != null);
+                    if (firstPet != null) firstPet.Visible = true;
+                }
+                DesktopPetLogger.Info("桌宠", "检测到启动时所有桌宠均处于隐藏状态，已自动恢复显示第一个桌宠。");
+                SetPetEnabled(true, true);
+            }
+            else
             {
                 SetPetEnabled(true, false);
             }
@@ -341,22 +354,19 @@ namespace DesktopPet.Wpf
 
         public void RefreshUiAccent()
         {
-            string mode = (config.UiAccentMode ?? "system").Trim();
-            System.Windows.Media.Color? nextColor = null;
-            if (mode.StartsWith("#", StringComparison.Ordinal))
-            {
-                try
-                {
-                    var obj = System.Windows.Media.ColorConverter.ConvertFromString(mode);
-                    if (obj is System.Windows.Media.Color c) nextColor = c;
-                }
-                catch { nextColor = null; }
-            }
+            string presetId = ThemeEngine.NormalizePresetId(config.UiThemePreset);
+            string mode = (config.UiAccentMode ?? "theme").Trim();
+            string themeKey = presetId + "|" + mode + "|" + (config.UiDynamicBackground ? "1" : "0");
+            var preset = ThemeEngine.GetPreset(presetId);
+            System.Windows.Media.Color effective = ThemeEngine.ResolveEffectiveAccent(preset, mode);
+            System.Windows.Media.Color? nextColor = effective;
 
-            if (!hasAppliedUiAccent || !Nullable.Equals(lastAppliedUiAccent, nextColor))
+            if (!hasAppliedUiAccent || !string.Equals(lastAppliedThemeKey, themeKey, StringComparison.OrdinalIgnoreCase) || !Nullable.Equals(lastAppliedUiAccent, nextColor))
             {
                 hasAppliedUiAccent = true;
+                lastAppliedThemeKey = themeKey;
                 lastAppliedUiAccent = nextColor;
+                UiThemeChanged?.Invoke(presetId, mode);
                 UiAccentChanged?.Invoke(nextColor);
                 ForEachPetWindow(w => w.ApplyThemeAccent(nextColor));
             }

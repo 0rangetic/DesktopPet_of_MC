@@ -107,7 +107,10 @@ namespace DesktopPet
         public bool AudioReactive { get; set; } = true;
         public double AudioSensitivity { get; set; } = 1.25;
         public bool AlbumColorSync { get; set; } = false;
-        public string UiAccentMode { get; set; } = "system"; // "system" | "#RRGGBB"
+        public string UiThemePreset { get; set; } = "sakura_cream";
+        public string UiAccentMode { get; set; } = "theme"; // "theme" | "system" | "#RRGGBB"
+        public bool UiDynamicBackground { get; set; } = false;
+        public string CloseActionMode { get; set; } = "ask"; // "ask" | "hide" | "exit"
         public bool AutoChorusDance { get; set; } = true;
         public bool McSceneEnabled { get; set; } = true;
         public string McLightingMode { get; set; } = "auto";
@@ -290,9 +293,13 @@ namespace DesktopPet
             McLitematicLibrary = dedup;
             if (string.IsNullOrWhiteSpace(McBeaconColor)) McBeaconColor = "cyan";
             if (string.IsNullOrWhiteSpace(McRedstoneLampMode)) McRedstoneLampMode = "wave";
-            UiAccentMode = (UiAccentMode ?? "system").Trim();
+            UiThemePreset = ThemeEngine.NormalizePresetId(UiThemePreset);
+            UiAccentMode = (UiAccentMode ?? "theme").Trim();
             if (string.IsNullOrEmpty(UiAccentMode) || string.Equals(UiAccentMode, "album", StringComparison.OrdinalIgnoreCase))
-                UiAccentMode = "system";
+                UiAccentMode = "theme";
+            string closeMode = (CloseActionMode ?? "ask").Trim().ToLowerInvariant();
+            if (closeMode != "ask" && closeMode != "hide" && closeMode != "exit") closeMode = "ask";
+            CloseActionMode = closeMode;
             AiPersona = (AiPersona ?? "").Trim();
             if (!string.Equals(MultiPetSyncMode, "staggered", StringComparison.OrdinalIgnoreCase))
                 MultiPetSyncMode = "synced";
@@ -498,7 +505,10 @@ namespace DesktopPet
                 cfg.AudioReactive = ReadBool(dict, "AudioReactive", cfg.AudioReactive);
                 cfg.AudioSensitivity = ReadDouble(dict, "AudioSensitivity", cfg.AudioSensitivity);
                 cfg.AlbumColorSync = ReadBool(dict, "AlbumColorSync", cfg.AlbumColorSync);
+                cfg.UiThemePreset = ReadString(dict, "UiThemePreset", cfg.UiThemePreset);
                 cfg.UiAccentMode = ReadString(dict, "UiAccentMode", cfg.UiAccentMode);
+                cfg.UiDynamicBackground = ReadBool(dict, "UiDynamicBackground", cfg.UiDynamicBackground);
+                cfg.CloseActionMode = ReadString(dict, "CloseActionMode", cfg.CloseActionMode);
                 cfg.AutoChorusDance = ReadBool(dict, "AutoChorusDance", cfg.AutoChorusDance);
                 cfg.McSceneEnabled = ReadBool(dict, "McSceneEnabled", cfg.McSceneEnabled);
                 cfg.McLightingMode = ReadString(dict, "McLightingMode", cfg.McLightingMode);
@@ -565,7 +575,10 @@ namespace DesktopPet
                         { "AudioReactive", config.AudioReactive },
                         { "AudioSensitivity", Math.Round(config.AudioSensitivity, 2) },
                         { "AlbumColorSync", config.AlbumColorSync },
-                        { "UiAccentMode", config.UiAccentMode ?? "system" },
+                        { "UiThemePreset", config.UiThemePreset ?? "sakura_cream" },
+                        { "UiAccentMode", config.UiAccentMode ?? "theme" },
+                        { "UiDynamicBackground", config.UiDynamicBackground },
+                        { "CloseActionMode", config.CloseActionMode ?? "ask" },
                         { "AutoChorusDance", config.AutoChorusDance },
                         { "McSceneEnabled", config.McSceneEnabled },
                         { "McLightingMode", config.McLightingMode ?? "auto" },

@@ -251,6 +251,18 @@ namespace DesktopPet.Wpf
                 HideOnFullscreenCheck.IsChecked = cfg.HideOnFullscreen;
                 AutoStartCheck.IsChecked = cfg.AutoStart;
                 HotkeyBox.Text = DesktopPetController.FormatHotkey(cfg.HotkeyMods, cfg.HotkeyKey);
+                if (CloseActionModeCombo != null)
+                {
+                    string closeTag = string.IsNullOrWhiteSpace(cfg.CloseActionMode) ? "ask" : cfg.CloseActionMode.Trim().ToLowerInvariant();
+                    foreach (ComboBoxItem item in CloseActionModeCombo.Items)
+                    {
+                        if (string.Equals(item.Tag as string, closeTag, StringComparison.OrdinalIgnoreCase))
+                        {
+                            CloseActionModeCombo.SelectedItem = item;
+                            break;
+                        }
+                    }
+                }
                 if (StateEnabledCheck != null) StateEnabledCheck.IsChecked = cfg.StateEnabled;
                 ClickThroughCheck.IsChecked = cfg.ClickThrough;
                 var activePet = GetSelectedPet(cfg);
@@ -279,7 +291,7 @@ namespace DesktopPet.Wpf
                     bool isSingle = cfg.Pets == null || cfg.Pets.Count <= 1;
                     bool isShowing = isSingle ? (cfg.Enabled && (activePet == null || activePet.Visible)) : (activePet != null && activePet.Visible);
                     ToggleActivePetVisibleButton.IsEnabled = activePet != null;
-                    ToggleActivePetVisibleButton.Content = isShowing ? "👁 隐藏当前" : "👁 显示当前";
+                    ToggleActivePetVisibleButton.Content = isShowing ? "隐藏当前" : "显示当前";
                 }
                 if (RemoveActivePetButton != null)
                 {
@@ -394,7 +406,7 @@ namespace DesktopPet.Wpf
 
                 UpdateTargetSongHint(cfg.TargetSongInput);
                 UpdateSkinSummary(activePet != null ? activePet.SkinPath : cfg.SkinPath);
-                TodayStatsText.Text = "今日完成：" + cfg.TodayCompletedPomodoros + " 🍅（累计 " + cfg.TotalCompletedPomodoros + "）";
+                TodayStatsText.Text = "今日完成：" + cfg.TodayCompletedPomodoros + " 颗（累计 " + cfg.TotalCompletedPomodoros + "）";
                 RefreshLifeBlocksUi(cfg);
             }
             finally
@@ -453,7 +465,7 @@ namespace DesktopPet.Wpf
                     PauseResumeButton.Content = snap.IsPaused ? "▶ 继续" : "暂停";
                     PauseResumeButton.IsEnabled = true;
                 }
-                TodayStatsText.Text = "今日完成：" + snap.TodayCompleted + " 🍅（累计 " + snap.TotalCompleted + "）";
+                TodayStatsText.Text = "今日完成：" + snap.TodayCompleted + " 颗（累计 " + snap.TotalCompleted + "）";
             }));
         }
 
@@ -1037,7 +1049,7 @@ namespace DesktopPet.Wpf
             }
 
             MultiPetSlotsPanel.Visibility = Visibility.Visible;
-            MultiPetSlotsHeaderText.Text = "🎭 同框角色槽位（当前投影共 " + model.ArmorStands.Count + " 个盔甲架）";
+            MultiPetSlotsHeaderText.Text = "同框角色槽位（当前投影共 " + model.ArmorStands.Count + " 个盔甲架）";
             MultiPetSlotsHost.Children.Clear();
 
             for (int idx = 0; idx < model.ArmorStands.Count; idx++)
@@ -1526,6 +1538,17 @@ namespace DesktopPet.Wpf
             }
             sliderDebounceTimer.Stop();
             sliderDebounceTimer.Start();
+        }
+
+        private void OnCloseActionModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (syncingUi || !IsInitialized || controller == null || CloseActionModeCombo == null) return;
+            var item = CloseActionModeCombo.SelectedItem as ComboBoxItem;
+            string mode = item != null ? Convert.ToString(item.Tag) : "ask";
+            if (!string.IsNullOrWhiteSpace(mode))
+            {
+                CommitConfig(cfg => cfg.CloseActionMode = mode);
+            }
         }
 
         private void OnRenderResolutionChanged(object sender, SelectionChangedEventArgs e)

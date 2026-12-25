@@ -1,0 +1,46 @@
+<UserControl x:Class="DesktopPet.Wpf.LiquidBackdropControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsHitTestVisible="False"
+             ClipToBounds="True">
+    <Grid>
+        <!-- 底层流体光团画布：天然径向渐变羽化，无全屏 BlurEffect 开销 -->
+        <Canvas x:Name="BlobCanvas">
+            <Ellipse x:Name="Blob1" Width="560" Height="560">
+                <Ellipse.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="Blob1Scale" CenterX="280" CenterY="280" />
+                        <TranslateTransform x:Name="Blob1Move" />
+                    </TransformGroup>
+                </Ellipse.RenderTransform>
+            </Ellipse>
+            <Ellipse x:Name="Blob2" Width="500" Height="500">
+                <Ellipse.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="Blob2Scale" CenterX="250" CenterY="250" />
+                        <TranslateTransform x:Name="Blob2Move" />
+                    </TransformGroup>
+                </Ellipse.RenderTransform>
+            </Ellipse>
+            <Ellipse x:Name="Blob3" Width="460" Height="460">
+                <Ellipse.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="Blob3Scale" CenterX="230" CenterY="230" />
+                        <TranslateTransform x:Name="Blob3Move" />
+                    </TransformGroup>
+                </Ellipse.RenderTransform>
+            </Ellipse>
+            <Ellipse x:Name="Blob4" Width="420" Height="420">
+                <Ellipse.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="Blob4Scale" CenterX="210" CenterY="210" />
+                        <TranslateTransform x:Name="Blob4Move" />
+                    </TransformGroup>
+                </Ellipse.RenderTransform>
+            </Ellipse>
+        </Canvas>
+
+        <!-- 上层半透明柔雾蒙版：呈现“蒙版后液体缓缓流动”效果 -->
+        <Border x:Name="FrostMask" />
+    </Grid>
+</UserControl>

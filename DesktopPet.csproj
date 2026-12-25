@@ -60,6 +60,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="app.ico" LogicalName="DesktopPet.AppIcon.ico" />
+    <Resource Include="assets\ui\*.png" />
   </ItemGroup>
 </Project>
 

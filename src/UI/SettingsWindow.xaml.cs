@@ -13,9 +13,11 @@ namespace DesktopPet.Wpf
     {
         private readonly DesktopPetController controller;
         private readonly DesktopPetView settingsView;
+        private bool syncingThemeCombo;
         private bool syncingAccentCombo;
+        private bool syncingDynamicBg;
         private bool updatingAccentText;
-        private Color customAccentColor = Color.FromRgb(0x00, 0x78, 0xD4);
+        private Color customAccentColor = Color.FromRgb(0x3B, 0x8C, 0xE8);
 
         public bool AllowClose { get; set; }
 
@@ -26,11 +28,72 @@ namespace DesktopPet.Wpf
             settingsView = new DesktopPetView(controller);
             RootHost.Children.Add(settingsView);
             settingsView.CurrentCardChanged += OnCurrentCardChanged;
-            UpdateThemeButtonText();
+            UpdateNavHighlight("CardAppearance");
+            SyncThemePresetCombo(controller.Config.UiThemePreset);
             SyncAccentCombo(controller.Config.UiAccentMode);
-            ThemeManager.Current.ActualApplicationThemeChanged += (s, e) => UpdateThemeButtonText();
-            controller.ConfigChanged += cfg => Dispatcher.BeginInvoke(new Action(() => SyncAccentCombo(cfg.UiAccentMode)));
-            IsVisibleChanged += (s, e) => settingsView?.SetActive(IsVisible);
+            SyncDynamicBgCheck(controller.Config.UiDynamicBackground);
+            UpdateThemeButtonText();
+            UpdateLiquidBackdropState();
+            ThemeEngine.ThemeChanged += OnThemeEngineChanged;
+            controller.ConfigChanged += cfg => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                SyncThemePresetCombo(cfg.UiThemePreset);
+                SyncAccentCombo(cfg.UiAccentMode);
+                SyncDynamicBgCheck(cfg.UiDynamicBackground);
+                UpdateThemeButtonText();
+                UpdateLiquidBackdropState();
+            }));
+            IsVisibleChanged += (s, e) =>
+            {
+                settingsView?.SetActive(IsVisible);
+                UpdateLiquidBackdropState();
+            };
+            StateChanged += (s, e) => UpdateLiquidBackdropState();
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            ThemeEngine.ThemeChanged -= OnThemeEngineChanged;
+            base.OnClosed(e);
+        }
+
+        private void OnThemeEngineChanged()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                UpdateThemeButtonText();
+                UpdateLiquidBackdropState();
+            }));
+        }
+
+        private void SyncDynamicBgCheck(bool enabled)
+        {
+            if (DynamicBgCheck == null) return;
+            syncingDynamicBg = true;
+            try
+            {
+                DynamicBgCheck.IsChecked = enabled;
+            }
+            finally
+            {
+                syncingDynamicBg = false;
+            }
+        }
+
+        private void OnDynamicBgChanged(object sender, RoutedEventArgs e)
+        {
+            if (syncingDynamicBg || controller == null) return;
+            bool enabled = DynamicBgCheck.IsChecked == true;
+            (Application.Current as App)?.SetDynamicBackground(enabled);
+            UpdateLiquidBackdropState();
+        }
+
+        private void UpdateLiquidBackdropState()
+        {
+            if (LiquidBackdrop == null) return;
+            bool enabled = controller != null ? controller.Config.UiDynamicBackground : ThemeEngine.IsDynamicBackgroundEnabled;
+            LiquidBackdrop.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+            LiquidBackdrop.SetRunning(enabled && IsVisible && WindowState != WindowState.Minimized);
         }
 
         // ===== 设置页导航 =====
@@ -63,6 +126,40 @@ namespace DesktopPet.Wpf
             }
         }
 
+        private void SyncThemePresetCombo(string presetId)
+        {
+            if (ThemePresetCombo == null) return;
+            syncingThemeCombo = true;
+            try
+            {
+                string target = ThemeEngine.NormalizePresetId(presetId);
+                foreach (var obj in ThemePresetCombo.Items)
+                {
+                    if (obj is ComboBoxItem item &&
+                        string.Equals(Convert.ToString(item.Tag), target, StringComparison.OrdinalIgnoreCase))
+                    {
+                        ThemePresetCombo.SelectedItem = item;
+                        return;
+                    }
+                }
+                if (ThemePresetCombo.Items.Count > 0) ThemePresetCombo.SelectedIndex = 0;
+            }
+            finally
+            {
+                syncingThemeCombo = false;
+            }
+        }
+
+        private void OnThemePresetChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (syncingThemeCombo || controller == null) return;
+            if (ThemePresetCombo.SelectedItem is ComboBoxItem item)
+            {
+                string presetId = Convert.ToString(item.Tag);
+                (Application.Current as App)?.ApplyThemePreset(presetId);
+            }
+        }
+
         private void SyncAccentCombo(string mode)
         {
             if (AccentModeCombo == null) return;
@@ -70,7 +167,7 @@ namespace DesktopPet.Wpf
             try
             {
                 string target = string.IsNullOrWhiteSpace(mode) || string.Equals(mode, "album", StringComparison.OrdinalIgnoreCase)
-                    ? "system"
+                    ? "theme"
                     : mode.Trim();
                 ComboBoxItem matched = null;
                 ComboBoxItem customItem = null;
@@ -276,8 +373,10 @@ namespace DesktopPet.Wpf
         private void UpdateThemeButtonText()
         {
             if (ThemeToggleButton == null) return;
-            bool isDark = ThemeManager.Current.ActualApplicationTheme == ApplicationTheme.Dark;
-            ThemeToggleButton.Content = isDark ? "浅色模式" : "深色模式";
+            bool isDark = ThemeEngine.CurrentPreset != null
+                ? ThemeEngine.CurrentPreset.IsDark
+                : ThemeManager.Current.ActualApplicationTheme == ApplicationTheme.Dark;
+            ThemeToggleButton.Content = isDark ? "切浅色" : "切深色";
         }
 
         protected override void OnClosing(CancelEventArgs e)

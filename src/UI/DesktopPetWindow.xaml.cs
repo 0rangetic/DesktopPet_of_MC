@@ -123,14 +123,18 @@ namespace DesktopPet.Wpf
         public event Action<double, double> DragFinished;
         public event Action<double> SizeCommitted;
         public event Action OpenSettingsRequested;
+#pragma warning disable 67
         public event Action ToggleClickThroughRequested;
+#pragma warning restore 67
         public event Action ToggleSceneRequested;
         public event Action<string> LightingModeChanged;
         public event Action<string> MultiPetSyncModeChanged;
         public event Action<string> VisitPetRequested;
         public event Action<string> SplitGuestRequested;
         public event Action HidePetRequested;
+#pragma warning disable 67
         public event Action RemovePetRequested;
+#pragma warning restore 67
         public event Action SpawnCompanionRequested;
         public event Action<string> AiChatSubmitted;
 #pragma warning disable 67
@@ -567,8 +571,7 @@ namespace DesktopPet.Wpf
         internal void ApplyThemeAccent(Color? color)
         {
             currentThemeAccent = color;
-            Color effective = color ?? ModernWpf.ThemeManager.Current.ActualAccentColor;
-            ApplyUiAccentBrush(effective.R, effective.G, effective.B);
+            Color effective = color ?? ThemeEngine.CurrentEffectiveAccent;
 
             bool beaconFollowsTheme = config != null &&
                 string.Equals(config.McBeaconColor, "theme", StringComparison.OrdinalIgnoreCase);
@@ -581,15 +584,6 @@ namespace DesktopPet.Wpf
             {
                 mcRenderer.ClearAlbumAccent();
             }
-        }
-
-        private void ApplyUiAccentBrush(byte r, byte g, byte b)
-        {
-            var brush = new SolidColorBrush(Color.FromArgb(200, r, g, b));
-            brush.Freeze();
-            BubbleBorder.BorderBrush = brush;
-            PomodoroCapsule.BorderBrush = brush;
-            ChatInputBar.BorderBrush = brush;
         }
 
         private void OnPetMouseWheel(object sender, MouseWheelEventArgs e)
@@ -1145,7 +1139,9 @@ namespace DesktopPet.Wpf
                 GetMcPantrySnacks,
                 FeedMcSnackAsync,
                 BuildPoseQuickOptions,
-                BuildMoreQuickOptions);
+                BuildMoreQuickOptions,
+                currentPomodoroPhase != PomodoroPhase.Idle,
+                config != null ? config.CloseActionMode : "ask");
 
             quick.ChatRequested += OpenChatInputBar;
             quick.ToggleSceneRequested += () => ToggleSceneRequested?.Invoke();
@@ -1154,9 +1150,11 @@ namespace DesktopPet.Wpf
                 if (currentPomodoroPhase == PomodoroPhase.Idle) pomodoro?.StartFocus();
                 else pomodoro?.TogglePause();
             };
+            quick.PomodoroExtendRequested += () => pomodoro?.ExtendFocus(5);
+            quick.PomodoroResetRequested += () => pomodoro?.Reset();
             quick.SettingsRequested += () => OpenSettingsRequested?.Invoke();
             quick.SpawnPetRequested += () => SpawnCompanionRequested?.Invoke();
-            quick.HidePetRequested += () => HidePetRequested?.Invoke();
+            quick.HidePetRequested += () => (Application.Current as App)?.HandleClosePetAction(() => HidePetRequested?.Invoke());
 
             activeQuickMenu = quick;
             quick.PositionNear(GetCursorDipPoint());
@@ -1205,28 +1203,28 @@ namespace DesktopPet.Wpf
                 };
                 if (hasGuests)
                 {
-                    poses.Add(Tuple.Create("🤝 多人：击掌互动", (McPetPose?)McPetPose.HighFive));
-                    poses.Add(Tuple.Create("💬 多人：面对面聊天", (McPetPose?)McPetPose.Chatting));
-                    poses.Add(Tuple.Create("🎤 多人：C 位主唱与伴舞", (McPetPose?)McPetPose.StageSolo));
-                    poses.Add(Tuple.Create("🪑 多人：围坐聊天", (McPetPose?)McPetPose.CircleSit));
-                    poses.Add(Tuple.Create("🫶 多人：围圈牵手", (McPetPose?)McPetPose.CircleHold));
-                    poses.Add(Tuple.Create("😴 多人：一起打盹", (McPetPose?)McPetPose.CircleNap));
+                    poses.Add(Tuple.Create("多人：击掌互动", (McPetPose?)McPetPose.HighFive));
+                    poses.Add(Tuple.Create("多人：面对面聊天", (McPetPose?)McPetPose.Chatting));
+                    poses.Add(Tuple.Create("多人：C 位主唱与伴舞", (McPetPose?)McPetPose.StageSolo));
+                    poses.Add(Tuple.Create("多人：围坐聊天", (McPetPose?)McPetPose.CircleSit));
+                    poses.Add(Tuple.Create("多人：围圈牵手", (McPetPose?)McPetPose.CircleHold));
+                    poses.Add(Tuple.Create("多人：一起打盹", (McPetPose?)McPetPose.CircleNap));
                 }
                 poses.AddRange(new[]
                 {
-                    Tuple.Create("🪑 坐下晃腿", (McPetPose?)McPetPose.SitSwing),
-                    Tuple.Create("🎉 欢呼跳跃", (McPetPose?)McPetPose.JumpCheer),
-                    Tuple.Create("💃 原地转圈舞", (McPetPose?)McPetPose.SpinDance),
-                    Tuple.Create("🙆 伸懒腰", (McPetPose?)McPetPose.Stretch),
-                    Tuple.Create("🚶 踏步走", (McPetPose?)McPetPose.Walk),
-                    Tuple.Create("🧐 歪头好奇", (McPetPose?)McPetPose.Curious),
-                    Tuple.Create("🎧 节奏打碟摇摆", (McPetPose?)McPetPose.DjBeat),
-                    Tuple.Create("🫡 敬礼", (McPetPose?)McPetPose.Salute),
-                    Tuple.Create("👏 鼓掌", (McPetPose?)McPetPose.Clap),
-                    Tuple.Create("🙇 鞠躬致意", (McPetPose?)McPetPose.Bow),
-                    Tuple.Create("👋 挥手打招呼", (McPetPose?)McPetPose.Wave),
-                    Tuple.Create("🤔 托腮思考", (McPetPose?)McPetPose.Think),
-                    Tuple.Create("😴 贴地打瞌睡", (McPetPose?)McPetPose.Sleep)
+                    Tuple.Create("坐下晃腿", (McPetPose?)McPetPose.SitSwing),
+                    Tuple.Create("欢呼跳跃", (McPetPose?)McPetPose.JumpCheer),
+                    Tuple.Create("原地转圈舞", (McPetPose?)McPetPose.SpinDance),
+                    Tuple.Create("伸懒腰", (McPetPose?)McPetPose.Stretch),
+                    Tuple.Create("踏步走", (McPetPose?)McPetPose.Walk),
+                    Tuple.Create("歪头好奇", (McPetPose?)McPetPose.Curious),
+                    Tuple.Create("节奏打碟摇摆", (McPetPose?)McPetPose.DjBeat),
+                    Tuple.Create("敬礼", (McPetPose?)McPetPose.Salute),
+                    Tuple.Create("鼓掌", (McPetPose?)McPetPose.Clap),
+                    Tuple.Create("鞠躬致意", (McPetPose?)McPetPose.Bow),
+                    Tuple.Create("挥手打招呼", (McPetPose?)McPetPose.Wave),
+                    Tuple.Create("托腮思考", (McPetPose?)McPetPose.Think),
+                    Tuple.Create("贴地打瞌睡", (McPetPose?)McPetPose.Sleep)
                 });
                 foreach (var p in poses)
                 {
@@ -1286,14 +1284,14 @@ namespace DesktopPet.Wpf
             {
                 list.Add(new PetQuickMenuWindow.QuickActionOption
                 {
-                    Label = "⏹ 停止 / 重置番茄钟",
+                    Label = "停止 / 重置番茄钟",
                     OnClick = () => pomodoro?.Reset()
                 });
                 if (currentPomodoroPhase == PomodoroPhase.Focus || currentPomodoroPhase == PomodoroPhase.ShortBreak || currentPomodoroPhase == PomodoroPhase.LongBreak)
                 {
                     list.Add(new PetQuickMenuWindow.QuickActionOption
                     {
-                        Label = "⏳ 心流顺延 +5 分钟",
+                        Label = "心流顺延 +5 分钟",
                         OnClick = () => pomodoro?.ExtendFocus(5)
                     });
                 }
@@ -1302,16 +1300,18 @@ namespace DesktopPet.Wpf
             string curLight = string.IsNullOrWhiteSpace(config.McLightingMode) ? "auto" : config.McLightingMode.Trim().ToLowerInvariant();
             var lightModes = new[]
             {
-                Tuple.Create("auto", "🌤 光影：跟随时间"),
-                Tuple.Create("day", "☀ 光影：白天"),
-                Tuple.Create("sunset", "🌅 光影：黄昏"),
-                Tuple.Create("night", "🌙 光影：夜晚")
+                Tuple.Create("auto", "跟随时间"),
+                Tuple.Create("day", "白天"),
+                Tuple.Create("sunset", "黄昏"),
+                Tuple.Create("night", "夜晚")
             };
             foreach (var lm in lightModes)
             {
                 string modeKey = lm.Item1;
                 list.Add(new PetQuickMenuWindow.QuickActionOption
                 {
+                    Group = "lighting",
+                    TagKey = modeKey,
                     Label = lm.Item2,
                     IsSelected = string.Equals(curLight, modeKey, StringComparison.OrdinalIgnoreCase),
                     OnClick = () => LightingModeChanged?.Invoke(modeKey)
@@ -1327,7 +1327,7 @@ namespace DesktopPet.Wpf
                     string targetId = target.Item1;
                     list.Add(new PetQuickMenuWindow.QuickActionOption
                     {
-                        Label = "🚶 去找 " + target.Item2 + " 玩",
+                        Label = "去找 " + target.Item2 + " 玩",
                         OnClick = () => VisitPetRequested?.Invoke(targetId)
                     });
                 }
@@ -1341,7 +1341,7 @@ namespace DesktopPet.Wpf
                     string guestId = guest.Item1;
                     list.Add(new PetQuickMenuWindow.QuickActionOption
                     {
-                        Label = "👋 放回伙伴：" + guest.Item2,
+                        Label = "放回伙伴：" + guest.Item2,
                         OnClick = () => SplitGuestRequested?.Invoke(guestId)
                     });
                 }
@@ -1349,41 +1349,16 @@ namespace DesktopPet.Wpf
 
             list.Add(new PetQuickMenuWindow.QuickActionOption
             {
-                Label = "↺ 重置 3D 视角与缩放",
+                Label = "重置 3D 视角与缩放",
                 OnClick = () => mcRenderer.ResetCameraOrbit()
             });
-            list.Add(new PetQuickMenuWindow.QuickActionOption
-            {
-                Label = "👻 开启鼠标穿透（设置页可关）",
-                OnClick = () => ToggleClickThroughRequested?.Invoke()
-            });
-            if (config != null && config.Pets != null && config.Pets.Count > 1)
-            {
-                list.Add(new PetQuickMenuWindow.QuickActionOption
-                {
-                    Label = "🗑 移除这只桌宠",
-                    OnClick = () => RemovePetRequested?.Invoke()
-                });
-            }
             return list;
         }
 
 
         private static string FormatBedrockAnimLabel(string animName)
         {
-            string n = (animName ?? "").Trim().ToLowerInvariant();
-            if (n.StartsWith("dance", StringComparison.Ordinal)) return "💃 " + animName;
-            if (n == "keyboard") return "🎹 " + animName;
-            if (n == "sit" || n == "chair") return "🪑 " + animName;
-            if (n == "sleep") return "😴 " + animName;
-            if (n == "beg") return "🥺 " + animName;
-            if (n == "picnic") return "🧺 " + animName;
-            if (n == "gomoku") return "⚫ " + animName;
-            if (n == "walk" || n == "run") return "🚶 " + animName;
-            if (n == "idle" || n == "idle2") return "🌸 " + animName;
-            if (n.StartsWith("extra", StringComparison.Ordinal) || n.StartsWith("action", StringComparison.Ordinal))
-                return "✨ " + animName;
-            return "🎭 " + animName;
+            return PetQuickMenuWindow.StripEmoji((animName ?? "").Trim());
         }
 
         /// <summary>

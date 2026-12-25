@@ -21,8 +21,9 @@
         <!-- 顶部标题与操作 -->
         <Border Grid.Row="0"
                 Padding="18,12,18,10"
+                Background="{DynamicResource PetSidebarBackgroundBrush}"
                 BorderThickness="0,0,0,1"
-                BorderBrush="{DynamicResource PetGlassCardBorderBrush}">
+                BorderBrush="{DynamicResource PetSidebarBorderBrush}">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -32,12 +33,12 @@
                     <TextBlock Text="运行日志"
                                FontSize="15"
                                FontWeight="SemiBold"
-                               Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+                               Foreground="{DynamicResource PetTextPrimaryBrush}" />
                     <TextBlock x:Name="EnvironmentText"
                                Margin="0,3,0,0"
                                FontSize="11.5"
                                TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                               Foreground="{DynamicResource PetTextSecondaryBrush}" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="RefreshButton" Content="刷新" Padding="12,5" Margin="0,0,8,0" Click="OnRefreshClick" />
@@ -49,30 +50,39 @@
         </Border>
 
         <!-- 提示 -->
-        <Border Grid.Row="1" Padding="18,8" Background="{DynamicResource PetGlassCardBrush}">
+        <Border Grid.Row="1"
+                Padding="18,8"
+                Background="{DynamicResource PetSubCardBrush}"
+                BorderThickness="0,0,0,1"
+                BorderBrush="{DynamicResource PetSubCardBorderBrush}">
             <TextBlock FontSize="11.5"
                        TextWrapping="Wrap"
-                       Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"
+                       Foreground="{DynamicResource PetTextSecondaryBrush}"
                        Text="把遇到的问题复现一次，然后点「复制全部」把这里的日志发给开发者即可定位。日志同时保存在本机，「打开文件夹」可取到原始文件。" />
         </Border>
 
         <!-- 日志正文 -->
-        <TextBox x:Name="LogBox"
-                 Grid.Row="2"
-                 Margin="14,10,14,0"
-                 IsReadOnly="True"
-                 IsReadOnlyCaretVisible="False"
-                 AcceptsReturn="True"
-                 TextWrapping="NoWrap"
-                 VerticalScrollBarVisibility="Auto"
-                 HorizontalScrollBarVisibility="Auto"
-                 FontFamily="Consolas, Microsoft YaHei UI"
-                 FontSize="12"
-                 Padding="8,6"
-                 BorderThickness="1"
-                 BorderBrush="{DynamicResource PetGlassCardBorderBrush}"
-                 Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
-                 Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+        <Border Grid.Row="2"
+                Margin="14,12,14,0"
+                CornerRadius="12"
+                Background="{DynamicResource PetGlassCardBrush}"
+                BorderThickness="1"
+                BorderBrush="{DynamicResource PetGlassCardBorderBrush}"
+                Padding="2">
+            <TextBox x:Name="LogBox"
+                     IsReadOnly="True"
+                     IsReadOnlyCaretVisible="False"
+                     AcceptsReturn="True"
+                     TextWrapping="NoWrap"
+                     VerticalScrollBarVisibility="Auto"
+                     HorizontalScrollBarVisibility="Auto"
+                     FontFamily="Consolas, Microsoft YaHei UI"
+                     FontSize="12"
+                     Padding="10,8"
+                     BorderThickness="0"
+                     Background="Transparent"
+                     Foreground="{DynamicResource PetTextPrimaryBrush}" />
+        </Border>
 
         <!-- 底部状态 -->
         <Grid Grid.Row="3" Margin="18,8,18,12">
@@ -84,7 +94,7 @@
                        FontSize="11"
                        VerticalAlignment="Center"
                        TextTrimming="CharacterEllipsis"
-                       Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
+                       Foreground="{DynamicResource PetTextMutedBrush}" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                 <CheckBox x:Name="AutoFollowCheck"
                           Content="自动跟随最新"

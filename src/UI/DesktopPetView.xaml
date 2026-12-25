@@ -11,12 +11,37 @@
             <Setter Property="Background" Value="{DynamicResource PetGlassCardBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource PetGlassCardBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Effect">
+                <Setter.Value>
+                    <DropShadowEffect BlurRadius="20" ShadowDepth="4"
+                                      Color="{DynamicResource PetCardShadowColor}"
+                                      Opacity="{DynamicResource PetCardShadowOpacity}" />
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SubCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource PetSubCardBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PetSubCardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="10" />
+        </Style>
+
+        <Style x:Key="SectionBadgeStyle" TargetType="Border">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Background" Value="{DynamicResource PetAccentSoftBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PetAccentBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+            <Setter Property="VerticalAlignment" Value="Top" />
         </Style>
 
         <Style x:Key="GlassCardGlowStyle" TargetType="Border">
             <Setter Property="IsHitTestVisible" Value="False" />
-            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="CornerRadius" Value="13" />
             <Setter Property="Margin" Value="1" />
             <Setter Property="Background" Value="{DynamicResource PetGlassCardGlowBrush}" />
         </Style>
@@ -64,68 +89,98 @@
 
     <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                   ScrollChanged="OnPageScrollChanged">
-        <StackPanel Margin="28,20,28,32">
+        <StackPanel Margin="26,22,26,32">
 
-            <!-- 标题卡 -->
-            <Border Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
-                <Grid>
+            <!-- Hero 欢迎卡（融合柔彩氛围光晕与状态胶囊） -->
+            <Border Style="{StaticResource GlassCardStyle}"
+                    Background="{DynamicResource PetHeroBackgroundBrush}"
+                    Margin="0,0,0,18">
+                <Grid ClipToBounds="True">
+                    <Ellipse Width="180" Height="180"
+                             HorizontalAlignment="Right" VerticalAlignment="Top"
+                             Margin="0,-60,-40,0"
+                             IsHitTestVisible="False"
+                             Fill="{DynamicResource PetHeroOrbBrush}" />
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
-                    <Grid Margin="20,16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="DeskCraft · MC 3D 桌宠与微缩生态箱" FontSize="24" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource PetTextPrimaryBrush}" />
-                            <TextBlock Margin="0,6,0,0" FontSize="13" LineHeight="20" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource PetTextSecondaryBrush}"
-                                       Text="把 Minecraft 角色和建筑搬上桌面：它会跟随系统声音律动、陪你专注工作，也能和存档里的女仆双向互动。" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0">
-                            <Button x:Name="TogglePetButton" Content="开启桌宠"
-                                    Style="{DynamicResource AccentButtonStyle}"
-                                    Padding="18,8" FontSize="13" Click="OnTogglePetClick" />
-                        </StackPanel>
-                    </Grid>
-                </Grid>
-            </Border>
+                    <StackPanel Margin="22,18">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="DeskCraft · MC 3D 桌宠与微缩生态箱" FontSize="22" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource PetTextPrimaryBrush}" />
+                                <TextBlock Margin="0,6,0,0" FontSize="12.5" LineHeight="19" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource PetTextSecondaryBrush}"
+                                           Text="把 Minecraft 角色和建筑搬上桌面：它会跟随系统声音律动、陪你专注工作，也能和存档里的女仆双向互动。" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="18,0,0,0">
+                                <Button x:Name="TogglePetButton" Content="开启桌宠"
+                                        Style="{DynamicResource AccentButtonStyle}"
+                                        Padding="20,9" FontSize="13" Click="OnTogglePetClick" />
+                            </StackPanel>
+                        </Grid>
 
-            <!-- 状态反馈栏 -->
-            <Border Background="{DynamicResource PetGlassCardBrush}"
-                    BorderBrush="{DynamicResource PetGlassCardBorderBrush}"
-                    BorderThickness="1" CornerRadius="8" Padding="14,9" Margin="0,0,0,16">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Ellipse x:Name="AudioStatusDot" Width="8" Height="8" VerticalAlignment="Center" Fill="#2A9D8F" />
-                    <TextBlock x:Name="AudioStatusText" Grid.Column="1" Margin="10,0,0,0" FontSize="12.5"
-                               Text="音频监听未开启" VerticalAlignment="Center"
-                               Foreground="{DynamicResource PetTextSecondaryBrush}" />
-                    <TextBlock x:Name="TodayStatsText" Grid.Column="2" FontSize="12.5" FontWeight="SemiBold"
-                               Text="今日完成：0 🍅" VerticalAlignment="Center"
-                               Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+                        <!-- 融合状态胶囊条 -->
+                        <WrapPanel Margin="0,14,0,0" VerticalAlignment="Center">
+                            <Border Background="{DynamicResource PetGlassCardBrush}"
+                                    BorderBrush="{DynamicResource PetGlassCardBorderBrush}"
+                                    BorderThickness="1" CornerRadius="99" Padding="12,5" Margin="0,0,10,4">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Ellipse x:Name="AudioStatusDot" Width="8" Height="8" VerticalAlignment="Center" Fill="#2AA89B" />
+                                    <TextBlock x:Name="AudioStatusText" Margin="8,0,0,0" FontSize="12"
+                                               Text="音频监听未开启" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource PetTextSecondaryBrush}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Background="{DynamicResource PetAccentSoftBrush}"
+                                    BorderBrush="{DynamicResource PetAccentBorderBrush}"
+                                    BorderThickness="1" CornerRadius="99" Padding="11,4" Margin="0,0,0,4">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Image Source="pack://application:,,,/assets/ui/icon_pomodoro.png"
+                                           Width="16" Height="16" Margin="0,0,6,0"
+                                           RenderOptions.BitmapScalingMode="Fant"
+                                           VerticalAlignment="Center" />
+                                    <TextBlock x:Name="TodayStatsText" FontSize="12" FontWeight="SemiBold"
+                                               Text="今日完成：0 颗" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource PetOnAccentSoftBrush}" />
+                                </StackPanel>
+                            </Border>
+                        </WrapPanel>
+                    </StackPanel>
                 </Grid>
             </Border>
 
             <!-- 卡片 1：桌宠外观与投影 -->
-            <Border x:Name="CardAppearance" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
+            <Border x:Name="CardAppearance" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,18">
                 <Grid>
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
-                                <Border x:Name="CardAppearanceFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource SystemControlHighlightAccentBrush}" />
+                    <Border x:Name="CardAppearanceFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="14" BorderThickness="2" BorderBrush="{DynamicResource PetAccentBrush}" />
                     <StackPanel Margin="20,18">
-                        <TextBlock Text="桌宠外观与投影" Style="{StaticResource SectionTitleStyle}" />
-                        <TextBlock Style="{StaticResource SectionHintStyle}"
-                                   Text="先决定它长什么样：导入皮肤或 .bbmodel 模型，把你的建筑投影搬上桌面。投影里的盔甲架会自动成为角色站位，命名牌写 1 / 2 / 3 可让多只桌宠同框。" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Style="{StaticResource SectionBadgeStyle}">
+                                <Image Source="pack://application:,,,/assets/ui/icon_appearance.png"
+                                       Width="30" Height="30"
+                                       RenderOptions.BitmapScalingMode="Fant"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="桌宠外观与投影" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Style="{StaticResource SectionHintStyle}"
+                                           Text="先决定它长什么样：导入皮肤或 .bbmodel 模型，把你的建筑投影搬上桌面。投影里的盔甲架会自动成为角色站位，命名牌写 1 / 2 / 3 可让多只桌宠同框。" />
+                            </StackPanel>
+                        </Grid>
 
                         <WrapPanel Margin="0,10,0,0" VerticalAlignment="Center">
                             <TextBlock Text="当前编辑桌宠：" VerticalAlignment="Center" Margin="0,0,8,6" />
                             <ComboBox x:Name="ActivePetCombo" Width="160" Margin="0,0,8,6" SelectionChanged="OnActivePetChanged" />
                             <Button Content="＋ 召唤新桌宠" Padding="10,5" Margin="0,0,8,6" Click="OnSpawnNewPetClicked" />
-                            <Button x:Name="ToggleActivePetVisibleButton" Content="👁 隐藏当前" Padding="10,5" Margin="0,0,8,6" Click="OnToggleActivePetVisibleClicked" />
+                            <Button x:Name="ToggleActivePetVisibleButton" Content="隐藏当前" Padding="10,5" Margin="0,0,8,6" Click="OnToggleActivePetVisibleClicked" />
                             <Button x:Name="RemoveActivePetButton" Content="✕ 送走当前" Padding="10,5" Margin="0,0,12,6" Click="OnRemoveActivePetClicked" />
                             <TextBlock Text="动作：" VerticalAlignment="Center" Margin="0,0,6,6" />
                             <ComboBox x:Name="PetPoseOverrideCombo" Width="140" Margin="0,0,0,6" SelectionChanged="OnPetPoseOverrideChanged">
@@ -138,8 +193,8 @@
                             </ComboBox>
                         </WrapPanel>
 
-                        <Border Background="{DynamicResource SystemControlBackgroundBaseLowBrush}"
-                                CornerRadius="6" Padding="12,8" Margin="0,12,0,0">
+                        <Border Style="{StaticResource SubCardStyle}"
+                                Padding="12,8" Margin="0,12,0,0">
                             <TextBlock x:Name="SkinPathText" FontSize="12.5" TextWrapping="Wrap"
                                        Text="尚未导入 Minecraft 皮肤，点击下方按钮导入 .png" />
                         </Border>
@@ -183,15 +238,15 @@
 
                         <!-- 多盔甲架同框动态槽位配置（仅当投影检测到 >=2 个盔甲架时自动显示） -->
                         <Border x:Name="MultiPetSlotsPanel" Visibility="Collapsed"
-                                Background="{DynamicResource SystemControlBackgroundBaseLowBrush}"
-                                CornerRadius="8" Padding="12,10" Margin="0,12,0,0">
+                                Style="{StaticResource SubCardStyle}"
+                                Padding="12,10" Margin="0,12,0,0">
                             <StackPanel>
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="MultiPetSlotsHeaderText" Text="🎭 同框角色槽位" FontSize="13" FontWeight="SemiBold"
+                                    <TextBlock x:Name="MultiPetSlotsHeaderText" Text="同框角色槽位" FontSize="13" FontWeight="SemiBold"
                                                VerticalAlignment="Center"
                                                Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -213,7 +268,7 @@
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,6">
                                         <TextBlock Text="信标光柱：" VerticalAlignment="Center" Margin="0,0,6,0" />
                                         <ComboBox x:Name="McBeaconColorCombo" Width="135" SelectionChanged="OnMcEffectComboChanged">
-                                            <ComboBoxItem Tag="theme" Content="🎨 跟随主题色" />
+                                            <ComboBoxItem Tag="theme" Content="跟随主题色" />
                                             <ComboBoxItem Tag="cyan" Content="冰蓝光柱" />
                                             <ComboBoxItem Tag="white" Content="纯白光柱" />
                                             <ComboBoxItem Tag="pink" Content="樱花粉光柱" />
@@ -235,8 +290,8 @@
                                 </WrapPanel>
 
                                 <!-- 角色组合预设（支持盔甲架命名牌编号自动匹配） -->
-                                <Border Background="{DynamicResource SystemControlBackgroundBaseLowBrush}"
-                                        CornerRadius="6" Padding="12,10" Margin="0,6,0,0">
+                                <Border Style="{StaticResource SubCardStyle}"
+                                        Padding="12,10" Margin="0,6,0,0">
                                     <StackPanel>
                                         <TextBlock Text="角色组合预设（皮肤 + 投影 + 灯光 + 人设；切换投影时若盔甲架命名牌匹配编号将自动套用）"
                                                    FontSize="12" FontWeight="SemiBold" Margin="0,0,0,8" TextWrapping="Wrap" />
@@ -257,14 +312,28 @@
             </Border>
 
             <!-- 卡片 2：声音律动与桌面行为 -->
-            <Border x:Name="CardRhythm" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
+            <Border x:Name="CardRhythm" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,18">
                 <Grid>
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
-                                <Border x:Name="CardRhythmFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource SystemControlHighlightAccentBrush}" />
+                    <Border x:Name="CardRhythmFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="14" BorderThickness="2" BorderBrush="{DynamicResource PetAccentBrush}" />
                     <StackPanel Margin="20,18">
-                        <TextBlock Text="声音律动与桌面行为" Style="{StaticResource SectionTitleStyle}" />
-                        <TextBlock Style="{StaticResource SectionHintStyle}"
-                                   Text="决定它在桌面上怎么存在：多大、多透、跟不跟系统声音律动，以及什么时候该自动躲开你。" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Style="{StaticResource SectionBadgeStyle}">
+                                <Image Source="pack://application:,,,/assets/ui/icon_rhythm.png"
+                                       Width="30" Height="30"
+                                       RenderOptions.BitmapScalingMode="Fant"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="声音律动与桌面行为" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Style="{StaticResource SectionHintStyle}"
+                                           Text="决定它在桌面上怎么存在：多大、多透、跟不跟系统声音律动，以及什么时候该自动躲开你。" />
+                            </StackPanel>
+                        </Grid>
 
                         <Grid Margin="0,14,0,0">
                             <Grid.ColumnDefinitions>
@@ -312,7 +381,7 @@
                         <WrapPanel Margin="0,10,0,0">
                             <CheckBox x:Name="AudioReactiveCheck" Content="跟随系统音频律动" Margin="0,0,20,8"
                                       Checked="OnBehaviorCheckChanged" Unchecked="OnBehaviorCheckChanged" />
-                            <CheckBox x:Name="AutoChorusDanceCheck" Content="🎬 主歌/副歌高潮自动演出编排" Margin="0,0,20,8"
+                            <CheckBox x:Name="AutoChorusDanceCheck" Content="主歌/副歌高潮自动演出编排" Margin="0,0,20,8"
                                       Checked="OnBehaviorCheckChanged" Unchecked="OnBehaviorCheckChanged" />
                             <CheckBox x:Name="HideOnFullscreenCheck" Content="全屏应用/游戏时自动隐藏" Margin="0,0,20,8"
                                       Checked="OnBehaviorCheckChanged" Unchecked="OnBehaviorCheckChanged" />
@@ -334,6 +403,15 @@
                             <TextBlock x:Name="HotkeyStatusText" VerticalAlignment="Center" Margin="10,0,0,0" Opacity="0.8" />
                         </WrapPanel>
 
+                        <WrapPanel Margin="0,8,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="关闭桌宠行为：" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <ComboBox x:Name="CloseActionModeCombo" Width="220" SelectionChanged="OnCloseActionModeChanged">
+                                <ComboBoxItem Tag="ask" Content="每次询问（弹窗选择）" />
+                                <ComboBoxItem Tag="hide" Content="隐藏桌宠（保留系统托盘）" />
+                                <ComboBoxItem Tag="exit" Content="彻底退出 DeskCraft" />
+                            </ComboBox>
+                        </WrapPanel>
+
                         <WrapPanel Margin="0,8,0,0">
                             <TextBlock x:Name="BondStatusText" Text="相处 1 天 · 陌生" VerticalAlignment="Center"
                                        Margin="0,0,14,0" Opacity="0.75" />
@@ -346,24 +424,36 @@
             </Border>
 
             <!-- 卡片 3：专注番茄钟 -->
-            <Border x:Name="CardPomodoro" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
+            <Border x:Name="CardPomodoro" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,18">
                 <Grid>
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
-                                <Border x:Name="CardPomodoroFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource SystemControlHighlightAccentBrush}" />
+                    <Border x:Name="CardPomodoroFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="14" BorderThickness="2" BorderBrush="{DynamicResource PetAccentBrush}" />
                     <StackPanel Margin="20,18">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="专注番茄钟" Style="{StaticResource SectionTitleStyle}" />
-                                <TextBlock x:Name="PomodoroPhaseHintText" Style="{StaticResource SectionHintStyle}"
-                                           Text="随时启动专注，倒计时胶囊将同步显示在桌宠下方。" />
-                            </StackPanel>
+                            <Grid Grid.Column="0" Margin="0,0,16,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Style="{StaticResource SectionBadgeStyle}">
+                                    <Image Source="pack://application:,,,/assets/ui/icon_pomodoro.png"
+                                           Width="30" Height="30"
+                                           RenderOptions.BitmapScalingMode="Fant"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="专注番茄钟" Style="{StaticResource SectionTitleStyle}" />
+                                    <TextBlock x:Name="PomodoroPhaseHintText" Style="{StaticResource SectionHintStyle}"
+                                               Text="随时启动专注，倒计时胶囊将同步显示在桌宠下方。" />
+                                </StackPanel>
+                            </Grid>
                             <TextBlock x:Name="PomodoroClockText" Grid.Column="1" Text="25:00"
                                        FontSize="34" FontWeight="Bold" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource SystemControlHighlightAccentBrush}" />
+                                       Foreground="{DynamicResource PetAccentBrush}" />
                         </Grid>
 
                         <WrapPanel Margin="0,14,0,0">
@@ -376,7 +466,7 @@
                                     Click="OnStartShortBreakClick" />
                             <Button x:Name="ExtendFocusButton" Content="+5min 心流顺延" Padding="14,6" Margin="0,0,8,8"
                                     Click="OnExtendFocusClick" />
-                            <Button x:Name="ResetPomodoroButton" Content="↺ 重置" Padding="14,6" Margin="0,0,8,8"
+                            <Button x:Name="ResetPomodoroButton" Content="重置" Padding="14,6" Margin="0,0,8,8"
                                     Click="OnResetPomodoroClick" />
                         </WrapPanel>
 
@@ -467,14 +557,28 @@
             </Border>
 
             <!-- 卡片 4：AI 陪伴与人设 -->
-            <Border x:Name="CardAi" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,16">
+            <Border x:Name="CardAi" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,18">
                 <Grid>
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
-                                <Border x:Name="CardAiFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource SystemControlHighlightAccentBrush}" />
+                    <Border x:Name="CardAiFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="14" BorderThickness="2" BorderBrush="{DynamicResource PetAccentBrush}" />
                     <StackPanel Margin="20,18">
-                        <TextBlock Text="AI 陪听对话与人设" Style="{StaticResource SectionTitleStyle}" />
-                        <TextBlock Style="{StaticResource SectionHintStyle}"
-                                   Text="支持任意 OpenAI 兼容接口（本地加密保存于 %LOCALAPPDATA%\DesktopPet\ai-config.json）。右键桌宠可随时发起聊天或锐评当前正在听的歌曲。" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Style="{StaticResource SectionBadgeStyle}">
+                                <Image Source="pack://application:,,,/assets/ui/icon_ai.png"
+                                       Width="30" Height="30"
+                                       RenderOptions.BitmapScalingMode="Fant"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="AI 陪听对话与人设" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Style="{StaticResource SectionHintStyle}"
+                                           Text="支持任意 OpenAI 兼容接口（本地加密保存于 %LOCALAPPDATA%\DesktopPet\ai-config.json）。右键桌宠可随时发起聊天或锐评当前正在听的歌曲。" />
+                            </StackPanel>
+                        </Grid>
 
                         <!-- 接口配置：首次配置后很少再动，默认收起 -->
                         <Expander Style="{StaticResource SectionExpanderStyle}" Header="接口配置（地址 / 模型 / API Key）">
@@ -534,14 +638,28 @@
             </Border>
 
             <!-- 卡片 5：生活作息与随机事件 -->
-            <Border x:Name="CardLife" Style="{StaticResource GlassCardStyle}" Margin="0,16,0,0">
+            <Border x:Name="CardLife" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,18">
                 <Grid>
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
-                                <Border x:Name="CardLifeFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource SystemControlHighlightAccentBrush}" />
+                    <Border x:Name="CardLifeFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="14" BorderThickness="2" BorderBrush="{DynamicResource PetAccentBrush}" />
                     <StackPanel Margin="20,18">
-                        <TextBlock Text="生活作息与随机事件" Style="{StaticResource SectionTitleStyle}" />
-                        <TextBlock Style="{StaticResource SectionHintStyle}"
-                                   Text="按时间段决定桌宠在干什么：没音乐、没专注时它会照表作息，并在低频配额内伸懒腰、自言自语。专注中只做无声小动作，睡觉时段完全静默。" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Style="{StaticResource SectionBadgeStyle}">
+                                <Image Source="pack://application:,,,/assets/ui/icon_life.png"
+                                       Width="30" Height="30"
+                                       RenderOptions.BitmapScalingMode="Fant"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="生活作息与随机事件" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Style="{StaticResource SectionHintStyle}"
+                                           Text="按时间段决定桌宠在干什么：没音乐、没专注时它会照表作息，并在低频配额内伸懒腰、自言自语。专注中只做无声小动作，睡觉时段完全静默。" />
+                            </StackPanel>
+                        </Grid>
 
                         <WrapPanel Margin="0,12,0,0">
                             <CheckBox x:Name="LifeEnabledCheck" Content="启用作息表" Margin="0,0,20,8"
@@ -561,9 +679,8 @@
                         <!-- 作息表编辑：低频操作，默认收起 -->
                         <Expander Style="{StaticResource SectionExpanderStyle}" Header="作息表时段编辑">
                             <StackPanel Margin="0,8,0,0">
-                                <Border Background="{DynamicResource SystemControlBackgroundBaseLowBrush}"
-                                        BorderBrush="{DynamicResource PetGlassCardBorderBrush}" BorderThickness="1"
-                                        CornerRadius="8" Padding="12,8">
+                                <Border Style="{StaticResource SubCardStyle}"
+                                        Padding="12,8">
                                     <StackPanel>
                                         <Grid Margin="0,0,0,2">
                                             <Grid.ColumnDefinitions>
@@ -602,14 +719,28 @@
             </Border>
 
             <!-- 卡片 6：MC 女仆联动 -->
-            <Border x:Name="CardMc" Style="{StaticResource GlassCardStyle}" Margin="0,16,0,0">
+            <Border x:Name="CardMc" Style="{StaticResource GlassCardStyle}" Margin="0,0,0,8">
                 <Grid>
                     <Border Style="{StaticResource GlassCardGlowStyle}" />
-                                <Border x:Name="CardMcFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource SystemControlHighlightAccentBrush}" />
+                    <Border x:Name="CardMcFlash" Opacity="0" IsHitTestVisible="False" CornerRadius="14" BorderThickness="2" BorderBrush="{DynamicResource PetAccentBrush}" />
                     <StackPanel Margin="20,18">
-                        <TextBlock Text="Minecraft 车万女仆双向联动" Style="{StaticResource SectionTitleStyle}" />
-                        <TextBlock Style="{StaticResource SectionHintStyle}"
-                                   Text="MC 运行时通过桥接 Mod 实时同步好感、饱食度与血量；关掉 MC 后自动降级读取存档备份，桌面摸头/投喂/专注会在下次进存档时自动补发。次元零食箱可接收红石脉冲并把食物传送到桌面投喂。" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Style="{StaticResource SectionBadgeStyle}">
+                                <Image Source="pack://application:,,,/assets/ui/icon_mc.png"
+                                       Width="30" Height="30"
+                                       RenderOptions.BitmapScalingMode="Fant"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="Minecraft 车万女仆双向联动" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Style="{StaticResource SectionHintStyle}"
+                                           Text="MC 运行时通过桥接 Mod 实时同步好感、饱食度与血量；关掉 MC 后自动降级读取存档备份，桌面摸头/投喂/专注会在下次进存档时自动补发。次元零食箱可接收红石脉冲并把食物传送到桌面投喂。" />
+                            </StackPanel>
+                        </Grid>
 
                         <!-- 存档绑定：首次配置后很少再动，默认收起 -->
                         <Expander Style="{StaticResource SectionExpanderStyle}" Header="存档绑定与女仆扫描">
