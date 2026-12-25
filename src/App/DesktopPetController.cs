@@ -676,7 +676,7 @@ namespace DesktopPet.Wpf
         {
             if (!config.Enabled)
             {
-                CloseAllPetWindows();
+                CloseAllPetWindows(true);
                 return;
             }
 
@@ -700,8 +700,19 @@ namespace DesktopPet.Wpf
                     mergedGuests.Remove(pet.Id);
                     if (win != null)
                     {
-                        try { win.Close(); } catch { }
                         petWindows.Remove(pet.Id);
+                        if (win.IsVisible)
+                        {
+                            var closing = win;
+                            closing.PlayExitAnimation(() =>
+                            {
+                                try { closing.Close(); } catch { }
+                            }, PetExitStyle.EnderPearl);
+                        }
+                        else
+                        {
+                            try { win.Close(); } catch { }
+                        }
                     }
                     continue;
                 }
@@ -819,8 +830,19 @@ namespace DesktopPet.Wpf
             {
                 SplitAllGuestsOfHost(id);
                 mergedGuests.Remove(id);
-                try { petWindows[id].Close(); } catch { }
+                var closingWin = petWindows[id];
                 petWindows.Remove(id);
+                if (closingWin != null && closingWin.IsVisible)
+                {
+                    closingWin.PlayExitAnimation(() =>
+                    {
+                        try { closingWin.Close(); } catch { }
+                    }, PetExitStyle.EnderPearl);
+                }
+                else
+                {
+                    try { closingWin?.Close(); } catch { }
+                }
             }
         }
 
@@ -1166,16 +1188,78 @@ namespace DesktopPet.Wpf
             }
         }
 
-        private void CloseAllPetWindows()
+        internal void PlayExitAllAndThen(Action onDone, PetExitStyle style = PetExitStyle.EnderPearl)
+        {
+            CloseAllPetWindows(true, onDone, style);
+        }
+
+        private void CloseAllPetWindows(bool animate = false, Action onAllClosed = null, PetExitStyle style = PetExitStyle.EnderPearl)
         {
             mergedGuests.Clear();
             hostPreMergeSceneState.Clear();
             mergingPets.Clear();
-            foreach (var w in petWindows.Values)
-            {
-                try { if (w != null) w.Close(); } catch { }
-            }
+            var snapshot = petWindows.Values.Where(w => w != null).ToList();
             petWindows.Clear();
+
+            if (!animate)
+            {
+                foreach (var w in snapshot)
+                {
+                    try { w.Close(); } catch { }
+                }
+                onAllClosed?.Invoke();
+                return;
+            }
+
+            var visible = snapshot.Where(w => w.IsVisible).ToList();
+            foreach (var w in snapshot)
+            {
+                if (!w.IsVisible)
+                {
+                    try { w.Close(); } catch { }
+                }
+            }
+
+            if (visible.Count == 0)
+            {
+                onAllClosed?.Invoke();
+                return;
+            }
+
+            bool finished = false;
+            int remaining = visible.Count;
+            DispatcherTimer fallbackTimer = null;
+
+            Action completeOnce = () =>
+            {
+                if (finished) return;
+                finished = true;
+                if (fallbackTimer != null)
+                {
+                    fallbackTimer.Stop();
+                    fallbackTimer = null;
+                }
+                foreach (var w in visible)
+                {
+                    try { w.Close(); } catch { }
+                }
+                onAllClosed?.Invoke();
+            };
+
+            fallbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1400) };
+            fallbackTimer.Tick += delegate { completeOnce(); };
+            fallbackTimer.Start();
+
+            foreach (var w in visible)
+            {
+                var closing = w;
+                closing.PlayExitAnimation(() =>
+                {
+                    try { closing.Close(); } catch { }
+                    remaining--;
+                    if (remaining <= 0) completeOnce();
+                }, style);
+            }
         }
 
         private string GetBoundMaidUuid(string petId)
@@ -1416,7 +1500,7 @@ namespace DesktopPet.Wpf
             bondTimer.Stop();
             if (mcSyncTimer != null) mcSyncTimer.Stop();
             StopGlobalHotkey();
-            CloseAllPetWindows();
+            CloseAllPetWindows(false);
             life.Dispose();
             audioMeter.Dispose();
             pomodoro.Dispose();

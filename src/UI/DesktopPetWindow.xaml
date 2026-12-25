@@ -99,6 +99,13 @@
                        IsHitTestVisible="False" />
         </Grid>
 
+        <!-- 入场/离场 MC 裂纹与像素碎片特效层（平时 Collapsed，零开销） -->
+        <Canvas x:Name="FxCanvas" Grid.Row="1"
+                IsHitTestVisible="False"
+                Visibility="Collapsed"
+                Panel.ZIndex="20"
+                ClipToBounds="False" />
+
         <!-- 底部番茄钟状态胶囊 -->
         <Border x:Name="PomodoroCapsule" Grid.Row="2"
                 Visibility="Collapsed"

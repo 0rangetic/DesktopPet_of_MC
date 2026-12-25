@@ -4,6 +4,12 @@ using System.Globalization;
 
 namespace DesktopPet.Wpf
 {
+    internal enum BedrockActionKind
+    {
+        Persistent,
+        OneShot
+    }
+
     internal struct BedrockBonePose
     {
         public float Rx, Ry, Rz;
@@ -21,6 +27,128 @@ namespace DesktopPet.Wpf
     /// </summary>
     internal sealed class BedrockAnimationPlayer
     {
+        private static readonly Dictionary<string, string> DisplayLabels =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                // 内置动作（自然语言）
+                { "idle", "🌸 自然待机" },
+                { "idle2", "🌸 悠闲站立" },
+                { "walk", "🚶 悠闲散步" },
+                { "run", "🏃 欢快小跑" },
+                { "jump", "🎉 开心蹦跳" },
+                { "sit", "🪑 乖巧坐下" },
+                { "chair", "🛋 坐椅休息" },
+                { "sleep", "😴 趴着打盹" },
+                { "beg", "🦊 摇尾撒娇" },
+                { "swing_hand", "👋 挥手互动" },
+                { "game_win", "🙌 举手欢呼" },
+                { "game_lost", "🥺 垂耳委屈" },
+                { "picnic", "🧺 野餐坐姿" },
+                { "gomoku", "⚫ 下棋坐姿" },
+                { "computer", "💻 桌前小憩" },
+                { "keyboard", "🎹 敲键盘" },
+                // 酒狐原创扩展动作
+                { "custom_wave", "👋 热情招手" },
+                { "custom_sway_dance", "💃 音乐摇摆舞" },
+                { "custom_spin_dance", "🌀 原地转圈舞" },
+                { "custom_stretch", "🙆 伸个大懒腰" },
+                { "custom_curious", "🧐 歪头好奇" },
+                { "custom_clap", "👏 拍手鼓掌" },
+                { "custom_bow", "🙇 优雅鞠躬" },
+                { "custom_tail_wag", "✨ 得意摇大尾" },
+                { "custom_cheer", "🙌 举手欢呼" },
+                { "custom_pout", "🥺 垂耳委屈" }
+            };
+
+        private static readonly HashSet<string> OneShotActionNames =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "custom_wave", "custom_stretch", "custom_bow", "custom_clap",
+                "custom_cheer", "custom_curious", "custom_breakthrough", "jump", "swing_hand"
+            };
+
+        private static readonly HashSet<string> PersistentActionNames =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "idle", "idle2", "walk", "run", "sit", "chair", "sleep", "beg",
+                "custom_tail_wag", "custom_pout", "custom_sway_dance", "custom_spin_dance",
+                "picnic", "gomoku", "computer", "keyboard"
+            };
+
+        internal static BedrockActionKind GetActionKind(BedrockModelData model, string animName)
+        {
+            string raw = (animName ?? "").Trim();
+            if (raw.Length == 0) return BedrockActionKind.Persistent;
+            if (OneShotActionNames.Contains(raw)) return BedrockActionKind.OneShot;
+            if (PersistentActionNames.Contains(raw)) return BedrockActionKind.Persistent;
+
+            if (model != null && model.Animations.TryGetValue(raw, out var anim) && anim != null)
+            {
+                if (string.Equals(anim.Loop, "loop", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(anim.Loop, "true", StringComparison.OrdinalIgnoreCase))
+                    return BedrockActionKind.Persistent;
+            }
+            return BedrockActionKind.OneShot;
+        }
+
+        internal static float GetOneShotDuration(BedrockModelData model, string animName)
+        {
+            string raw = (animName ?? "").Trim();
+            if (string.Equals(raw, "jump", StringComparison.OrdinalIgnoreCase))
+                return 1.5f; // 连跳 2 下后落回
+
+            if (model != null && model.Animations.TryGetValue(raw, out var anim) && anim != null && anim.Length > 0.1f)
+                return anim.Length;
+            return 2.0f;
+        }
+
+        internal static string GetDisplayLabel(string animName)
+        {
+            string raw = (animName ?? "").Trim();
+            if (raw.Length == 0) return "🎭 未命名动作";
+
+            string mapped;
+            if (DisplayLabels.TryGetValue(raw, out mapped)) return mapped;
+
+            string lower = raw.ToLowerInvariant();
+            if (lower.StartsWith("dance", StringComparison.Ordinal))
+            {
+                string suffix = raw.Substring(5).Trim('_', '-', ' ');
+                if (suffix.Length == 0) return "💃 舞蹈";
+                int num;
+                if (int.TryParse(suffix, NumberStyles.Integer, CultureInfo.InvariantCulture, out num))
+                    return "💃 舞蹈 " + num;
+                return "💃 舞蹈 (" + suffix + ")";
+            }
+            if (lower.StartsWith("extra", StringComparison.Ordinal))
+            {
+                string suffix = raw.Substring(5).Trim('_', '-', ' ');
+                return string.IsNullOrEmpty(suffix) ? "✨ 专属动作" : "✨ 专属动作 " + suffix;
+            }
+            if (lower.StartsWith("action", StringComparison.Ordinal))
+            {
+                string suffix = raw.Substring(6).Trim('_', '-', ' ');
+                return string.IsNullOrEmpty(suffix) ? "🎭 动作" : "🎭 动作 " + suffix;
+            }
+
+            if (ContainsCjk(raw)) return "✨ " + raw;
+
+            string pretty = raw.Replace('_', ' ').Replace('-', ' ').Trim();
+            if (pretty.StartsWith("custom ", StringComparison.OrdinalIgnoreCase))
+                pretty = pretty.Substring(7).Trim();
+            return "🎭 " + pretty;
+        }
+
+        private static bool ContainsCjk(string s)
+        {
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c >= '\u4e00' && c <= '\u9fff') return true;
+            }
+            return false;
+        }
+
         internal static string ResolveAnimationName(BedrockModelData model, McPetPose pose)
         {
             if (model == null || model.Animations.Count == 0) return null;
@@ -40,46 +168,50 @@ namespace DesktopPet.Wpf
                     candidates = new[] { "sleep", "sit", "idle" };
                     break;
                 case McPetPose.Wave:
-                    candidates = new[] { "swing_hand", "extra0", "idle" };
+                    candidates = new[] { "custom_wave", "swing_hand", "extra0", "idle" };
                     break;
                 case McPetPose.Pat:
-                    candidates = new[] { "beg", "extra0", "idle" };
+                    candidates = new[] { "beg", "custom_tail_wag", "extra0", "idle" };
                     break;
                 case McPetPose.Music:
-                    candidates = new[] { "dance3", "dance4", "dance1", "idle" };
+                    candidates = new[] { "dance3", "dance4", "dance1", "custom_sway_dance", "beg", "idle" };
                     break;
                 case McPetPose.SpinDance:
-                    candidates = new[] { "dance1", "dance2", "dance3", "idle" };
+                    candidates = new[] { "dance1", "dance2", "custom_spin_dance", "custom_sway_dance", "idle" };
                     break;
                 case McPetPose.DjBeat:
                 case McPetPose.StageSolo:
-                    candidates = new[] { "keyboard", "dance4", "dance3", "idle" };
+                    candidates = new[] { "keyboard", "dance4", "custom_sway_dance", "custom_clap", "idle" };
                     break;
                 case McPetPose.JumpCheer:
-                    candidates = new[] { "jump", "extra6", "extra0", "idle" };
+                    candidates = new[] { "custom_cheer", "jump", "extra6", "custom_clap", "idle" };
                     break;
                 case McPetPose.Clap:
-                    candidates = new[] { "extra0", "action3", "swing_hand", "idle" };
+                    candidates = new[] { "custom_clap", "custom_cheer", "extra0", "action3", "idle" };
                     break;
                 case McPetPose.Bow:
-                    candidates = new[] { "action4", "beg", "idle" };
+                    candidates = new[] { "custom_bow", "action4", "beg", "idle" };
                     break;
                 case McPetPose.Salute:
-                    candidates = new[] { "action5", "extra1", "idle" };
+                    candidates = new[] { "action5", "extra1", "custom_wave", "idle" };
                     break;
                 case McPetPose.Stretch:
-                    candidates = new[] { "idle2", "action6", "idle" };
+                    candidates = new[] { "custom_stretch", "idle2", "action6", "idle" };
                     break;
                 case McPetPose.Curious:
-                    candidates = new[] { "extra2", "idle2", "idle" };
+                    candidates = new[] { "custom_curious", "extra2", "idle2", "idle" };
                     break;
                 case McPetPose.Think:
-                    candidates = new[] { "gomoku", "chair", "idle2", "idle" };
+                    candidates = new[] { "chair", "gomoku", "custom_curious", "idle" };
                     break;
                 case McPetPose.HighFive:
+                    candidates = new[] { "custom_clap", "custom_wave", "idle" };
+                    break;
                 case McPetPose.Chatting:
+                    candidates = new[] { "custom_curious", "beg", "idle" };
+                    break;
                 case McPetPose.CircleHold:
-                    candidates = new[] { "idle" };
+                    candidates = new[] { "custom_sway_dance", "idle" };
                     break;
                 default:
                     candidates = new[] { "idle", "gui" };
@@ -100,9 +232,31 @@ namespace DesktopPet.Wpf
             var result = new List<string>();
             if (model == null || model.Animations.Count == 0) return result;
 
+            bool hasCustomWave = model.Animations.ContainsKey("custom_wave");
+            BedrockAnimation sitAnim, chairAnim;
+            model.Animations.TryGetValue("sit", out sitAnim);
+            model.Animations.TryGetValue("chair", out chairAnim);
+
             foreach (var name in model.Animations.Keys)
             {
                 if (IsInternalOrModAnimation(name)) continue;
+
+                // 已有循环招手时隐藏原版 0.375s 单次挥手，避免菜单重复且播完定格
+                if (hasCustomWave && string.Equals(name, "swing_hand", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                // 酒狐内置 gomoku/picnic 与 sit 完全一致、computer 与 chair 完全一致时去重
+                if (sitAnim != null &&
+                    (string.Equals(name, "gomoku", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(name, "picnic", StringComparison.OrdinalIgnoreCase)) &&
+                    AreAnimationsEquivalent(sitAnim, model.Animations[name]))
+                    continue;
+
+                if (chairAnim != null &&
+                    string.Equals(name, "computer", StringComparison.OrdinalIgnoreCase) &&
+                    AreAnimationsEquivalent(chairAnim, model.Animations[name]))
+                    continue;
+
                 result.Add(name);
             }
 
@@ -111,7 +265,7 @@ namespace DesktopPet.Wpf
                 int ra = AnimationPriority(a);
                 int rb = AnimationPriority(b);
                 if (ra != rb) return ra.CompareTo(rb);
-                return string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+                return string.Compare(GetDisplayLabel(a), GetDisplayLabel(b), StringComparison.CurrentCultureIgnoreCase);
             });
             return result;
         }
@@ -120,6 +274,7 @@ namespace DesktopPet.Wpf
         {
             if (string.IsNullOrWhiteSpace(name)) return true;
             string n = name.Trim().ToLowerInvariant();
+
             string[] prefixes =
             {
                 "tac:", "carryon:", "vehicle$", "pre_parallel", "parallel",
@@ -129,7 +284,7 @@ namespace DesktopPet.Wpf
             {
                 if (n.StartsWith(p, StringComparison.Ordinal)) return true;
             }
-            string[] exacts = { "gui", "death", "attacked", "fly", "elytra_fly", "boat" };
+            string[] exacts = { "gui", "death", "attacked", "fly", "elytra_fly", "boat", "custom_breakthrough" };
             foreach (string e in exacts)
             {
                 if (n == e) return true;
@@ -137,22 +292,722 @@ namespace DesktopPet.Wpf
             return false;
         }
 
+        private static bool AreAnimationsEquivalent(BedrockAnimation a, BedrockAnimation b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a == null || b == null) return false;
+            if (Math.Abs(a.Length - b.Length) > 1e-4f) return false;
+            if (!string.Equals(a.Loop ?? "", b.Loop ?? "", StringComparison.OrdinalIgnoreCase)) return false;
+            if (a.TracksByName.Count != b.TracksByName.Count) return false;
+
+            foreach (var kv in a.TracksByName)
+            {
+                BedrockBoneTrack tb;
+                if (!b.TracksByName.TryGetValue(kv.Key, out tb)) return false;
+                if (!AreChannelsEquivalent(kv.Value.Rotation, tb.Rotation)) return false;
+                if (!AreChannelsEquivalent(kv.Value.Position, tb.Position)) return false;
+                if (!AreChannelsEquivalent(kv.Value.Scale, tb.Scale)) return false;
+            }
+            return true;
+        }
+
+        private static bool AreChannelsEquivalent(List<BedrockKeyframe> a, List<BedrockKeyframe> b)
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+            {
+                var ka = a[i];
+                var kb = b[i];
+                if (Math.Abs(ka.Time - kb.Time) > 1e-4f) return false;
+                if (ka.HasConst != kb.HasConst) return false;
+                if (ka.HasConst)
+                {
+                    if (Math.Abs(ka.X - kb.X) > 1e-3f ||
+                        Math.Abs(ka.Y - kb.Y) > 1e-3f ||
+                        Math.Abs(ka.Z - kb.Z) > 1e-3f)
+                        return false;
+                }
+                else
+                {
+                    if (!string.Equals(ka.XExpr ?? "", kb.XExpr ?? "", StringComparison.Ordinal) ||
+                        !string.Equals(ka.YExpr ?? "", kb.YExpr ?? "", StringComparison.Ordinal) ||
+                        !string.Equals(ka.ZExpr ?? "", kb.ZExpr ?? "", StringComparison.Ordinal))
+                        return false;
+                }
+            }
+            return true;
+        }
+
         private static int AnimationPriority(string name)
         {
             string n = (name ?? "").ToLowerInvariant();
             string[] order =
             {
-                "idle", "idle2", "walk", "run", "sit", "chair", "sleep",
-                "swing_hand", "beg", "picnic", "gomoku", "keyboard"
+                // 互动与日常
+                "idle", "idle2", "custom_wave", "swing_hand", "beg", "custom_tail_wag",
+                "custom_curious", "custom_stretch", "custom_bow", "custom_clap",
+                // 舞蹈与情绪
+                "custom_sway_dance", "custom_spin_dance", "jump", "custom_cheer", "custom_pout",
+                "walk", "run",
+                // 休息姿态
+                "sit", "chair", "sleep",
+                "picnic", "gomoku", "computer", "keyboard"
             };
             for (int i = 0; i < order.Length; i++)
             {
                 if (n == order[i]) return i;
             }
-            if (n.StartsWith("dance", StringComparison.Ordinal)) return 20;
-            if (n.StartsWith("extra", StringComparison.Ordinal)) return 30;
-            if (n.StartsWith("action", StringComparison.Ordinal)) return 40;
-            return 50;
+            if (n.StartsWith("custom_", StringComparison.Ordinal)) return 30;
+            if (n.StartsWith("dance", StringComparison.Ordinal)) return 40;
+            if (n.StartsWith("extra", StringComparison.Ordinal)) return 50;
+            if (n.StartsWith("action", StringComparison.Ordinal)) return 60;
+            return 70;
+        }
+
+        internal static void NormalizeAndInjectCustomAnimations(BedrockModelData model)
+        {
+            if (model == null) return;
+
+            // 修复部分模型 idle 未标记 loop 导致 24s 后定格的问题
+            BedrockAnimation idleAnim;
+            if (model.Animations.TryGetValue("idle", out idleAnim) && idleAnim != null)
+            {
+                if (!string.Equals(idleAnim.Loop, "loop", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(idleAnim.Loop, "true", StringComparison.OrdinalIgnoreCase))
+                {
+                    idleAnim.Loop = "loop";
+                }
+            }
+
+            var boneByName = new Dictionary<string, BedrockBone>(StringComparer.OrdinalIgnoreCase);
+            foreach (var root in model.RootBones)
+                CollectBones(root, boneByName);
+
+            bool hasStandardHumanoidRig =
+                boneByName.ContainsKey("Head") &&
+                (boneByName.ContainsKey("UpBody") || boneByName.ContainsKey("UpperBody")) &&
+                boneByName.ContainsKey("LeftArm") &&
+                boneByName.ContainsKey("RightArm");
+
+            if (!hasStandardHumanoidRig) return;
+
+            InjectIfMissing(model, BuildWaveAnimation(boneByName));
+            InjectIfMissing(model, BuildSwayDanceAnimation(boneByName));
+            InjectIfMissing(model, BuildSpinDanceAnimation(boneByName));
+            InjectIfMissing(model, BuildStretchAnimation(boneByName));
+            InjectIfMissing(model, BuildCuriousAnimation(boneByName));
+            InjectIfMissing(model, BuildClapAnimation(boneByName));
+            InjectIfMissing(model, BuildBowAnimation(boneByName));
+            InjectIfMissing(model, BuildCheerAnimation(boneByName));
+            InjectIfMissing(model, BuildPoutAnimation(boneByName));
+            InjectIfMissing(model, BuildBreakthroughAnimation(boneByName));
+            if (boneByName.ContainsKey("Tail"))
+                InjectIfMissing(model, BuildTailWagAnimation(boneByName));
+        }
+
+        private static void CollectBones(BedrockBone bone, Dictionary<string, BedrockBone> map)
+        {
+            if (bone == null) return;
+            if (!string.IsNullOrEmpty(bone.Name) && !map.ContainsKey(bone.Name))
+                map[bone.Name] = bone;
+            foreach (var child in bone.Children)
+                CollectBones(child, map);
+        }
+
+        private static void InjectIfMissing(BedrockModelData model, BedrockAnimation anim)
+        {
+            if (model == null || anim == null || string.IsNullOrEmpty(anim.Name)) return;
+            if (!model.Animations.ContainsKey(anim.Name) && anim.TracksByUuid.Count > 0)
+                model.Animations[anim.Name] = anim;
+        }
+
+        private static BedrockBoneTrack GetOrCreateTrack(BedrockAnimation anim, Dictionary<string, BedrockBone> bones, string boneName)
+        {
+            BedrockBone bone;
+            if (!bones.TryGetValue(boneName, out bone)) return null;
+            BedrockBoneTrack track;
+            if (anim.TracksByName.TryGetValue(boneName, out track)) return track;
+            track = new BedrockBoneTrack
+            {
+                BoneUuid = bone.Uuid ?? boneName,
+                BoneName = bone.Name ?? boneName
+            };
+            anim.TracksByUuid[track.BoneUuid] = track;
+            anim.TracksByName[track.BoneName] = track;
+            return track;
+        }
+
+        private static void AddRotKey(BedrockAnimation anim, Dictionary<string, BedrockBone> bones, string boneName, float time, float x, float y, float z)
+        {
+            var track = GetOrCreateTrack(anim, bones, boneName);
+            if (track == null) return;
+            track.Rotation.Add(new BedrockKeyframe { Time = time, HasConst = true, X = x, Y = y, Z = z });
+        }
+
+        private static void AddPosKey(BedrockAnimation anim, Dictionary<string, BedrockBone> bones, string boneName, float time, float x, float y, float z)
+        {
+            var track = GetOrCreateTrack(anim, bones, boneName);
+            if (track == null) return;
+            track.Position.Add(new BedrockKeyframe { Time = time, HasConst = true, X = x, Y = y, Z = z });
+        }
+
+        private static void AddSmileExpression(BedrockAnimation anim, Dictionary<string, BedrockBone> bones)
+        {
+            AddPosKey(anim, bones, "weixiao", 0f, 0f, 0f, -1f);
+            AddPosKey(anim, bones, "weixiao", anim.Length, 0f, 0f, -1f);
+        }
+
+        private static void AddTailWave(BedrockAnimation anim, Dictionary<string, BedrockBone> bones, float length, int cycles, float baseAmp)
+        {
+            string[] tailBones = { "Tail", "Tail2", "Tail3", "Tail4", "Tail5", "Tail6", "Tail7" };
+            float[] weights = { 1.0f, 0.45f, 0.25f, 0.15f, 0.08f, 0.05f, 0.03f };
+            int steps = Math.Max(8, cycles * 8);
+            for (int i = 0; i < tailBones.Length; i++)
+            {
+                string tb = tailBones[i];
+                if (!bones.ContainsKey(tb)) continue;
+                float amp = baseAmp * weights[i];
+                float phase = i * 0.45f;
+                for (int s = 0; s <= steps; s++)
+                {
+                    float frac = s / (float)steps;
+                    float t = frac * length;
+                    float angle = (float)Math.Sin(frac * Math.PI * 2.0 * cycles - phase) * amp;
+                    AddRotKey(anim, bones, tb, t, 0f, angle, 0f);
+                }
+            }
+        }
+
+        private static BedrockAnimation BuildWaveAnimation(Dictionary<string, BedrockBone> bones)
+        {
+            var anim = new BedrockAnimation { Name = "custom_wave", Loop = "once", Length = 2.2f };
+            string torso = bones.ContainsKey("UpBody") ? "UpBody" : "UpperBody";
+
+            // 三段式：自然垂手起势 -> 高举右手向外侧（+X）挥动 2 下 -> 平滑放下回正；肘部仅绕 X 轴自然屈伸
+            AddRotKey(anim, bones, "RightArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "RightArm", 0.35f, -138f, 0f, -28f);
+            AddRotKey(anim, bones, "RightArm", 0.75f, -144f, 0f, -46f);
+            AddRotKey(anim, bones, "RightArm", 1.15f, -138f, 0f, -26f);
+            AddRotKey(anim, bones, "RightArm", 1.55f, -144f, 0f, -46f);
+            AddRotKey(anim, bones, "RightArm", 1.85f, -138f, 0f, -28f);
+            AddRotKey(anim, bones, "RightArm", 2.2f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "RightForeArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 0.35f, -18f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 0.75f, -42f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.15f, -18f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.55f, -42f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.85f, -18f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 2.2f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "LeftArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftArm", 0.35f, 0f, 0f, -8f);
+            AddRotKey(anim, bones, "LeftArm", 1.15f, 4f, 0f, -12f);
+            AddRotKey(anim, bones, "LeftArm", 1.85f, 0f, 0f, -8f);
+            AddRotKey(anim, bones, "LeftArm", 2.2f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, torso, 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, torso, 0.35f, 0f, 0f, -2f);
+            AddRotKey(anim, bones, torso, 1.15f, -2f, 4f, 3f);
+            AddRotKey(anim, bones, torso, 1.85f, 0f, 0f, -2f);
+            AddRotKey(anim, bones, torso, 2.2f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "Head", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "Head", 0.35f, -3f, -6f, -6f);
+            AddRotKey(anim, bones, "Head", 1.15f, -5f, 4f, -10f);
+            AddRotKey(anim, bones, "Head", 1.85f, -3f, -6f, -6f);
+            AddRotKey(anim, bones, "Head", 2.2f, 0f, 0f, 0f);
+
+            AddSmileExpression(anim, bones);
+            AddTailWave(anim, bones, anim.Length, 1, 10f);
+            return anim;
+        }
+
+        private static BedrockAnimation BuildSwayDanceAnimation(Dictionary<string, BedrockBone> bones)
+        {
+            var anim = new BedrockAnimation { Name = "custom_sway_dance", Loop = "loop", Length = 1.6f };
+            string torso = bones.ContainsKey("UpBody") ? "UpBody" : "UpperBody";
+
+            // 身体随拍上下轻弹
+            AddPosKey(anim, bones, "AllBody", 0.0f, 0f, 0f, 0f);
+            AddPosKey(anim, bones, "AllBody", 0.4f, 0f, 0.9f, 0f);
+            AddPosKey(anim, bones, "AllBody", 0.8f, 0f, 0f, 0f);
+            AddPosKey(anim, bones, "AllBody", 1.2f, 0f, 0.9f, 0f);
+            AddPosKey(anim, bones, "AllBody", 1.6f, 0f, 0f, 0f);
+
+            // 上身左右摇摆
+            AddRotKey(anim, bones, torso, 0.0f, 0f, 0f, -9f);
+            AddRotKey(anim, bones, torso, 0.4f, -3f, -6f, 0f);
+            AddRotKey(anim, bones, torso, 0.8f, 0f, 0f, 9f);
+            AddRotKey(anim, bones, torso, 1.2f, -3f, 6f, 0f);
+            AddRotKey(anim, bones, torso, 1.6f, 0f, 0f, -9f);
+
+            // 头部反向轻晃
+            AddRotKey(anim, bones, "Head", 0.0f, 2f, 5f, 6f);
+            AddRotKey(anim, bones, "Head", 0.4f, -4f, 0f, 0f);
+            AddRotKey(anim, bones, "Head", 0.8f, 2f, -5f, -6f);
+            AddRotKey(anim, bones, "Head", 1.2f, -4f, 0f, 0f);
+            AddRotKey(anim, bones, "Head", 1.6f, 2f, 5f, 6f);
+
+            // 双臂交替节奏摆动
+            AddRotKey(anim, bones, "LeftArm", 0.0f, -35f, 0f, -22f);
+            AddRotKey(anim, bones, "LeftArm", 0.8f, -72f, 10f, -34f);
+            AddRotKey(anim, bones, "LeftArm", 1.6f, -35f, 0f, -22f);
+            AddRotKey(anim, bones, "LeftForeArm", 0.0f, -28f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 0.8f, -62f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 1.6f, -28f, 0f, 0f);
+
+            AddRotKey(anim, bones, "RightArm", 0.0f, -72f, -10f, 34f);
+            AddRotKey(anim, bones, "RightArm", 0.8f, -35f, 0f, 22f);
+            AddRotKey(anim, bones, "RightArm", 1.6f, -72f, -10f, 34f);
+            AddRotKey(anim, bones, "RightForeArm", 0.0f, -62f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 0.8f, -28f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.6f, -62f, 0f, 0f);
+
+            // 狐耳轻晃（收敛幅值避免与 parallel2 叠加擦发）
+            AddRotKey(anim, bones, "Left_ear", 0.0f, 0f, 0f, -5f);
+            AddRotKey(anim, bones, "Left_ear", 0.8f, 0f, 0f, 6f);
+            AddRotKey(anim, bones, "Left_ear", 1.6f, 0f, 0f, -5f);
+            AddRotKey(anim, bones, "Right_ear", 0.0f, 0f, 0f, -6f);
+            AddRotKey(anim, bones, "Right_ear", 0.8f, 0f, 0f, 5f);
+            AddRotKey(anim, bones, "Right_ear", 1.6f, 0f, 0f, -6f);
+
+            AddSmileExpression(anim, bones);
+            AddTailWave(anim, bones, anim.Length, 1, 14f);
+            return anim;
+        }
+
+        private static BedrockAnimation BuildSpinDanceAnimation(Dictionary<string, BedrockBone> bones)
+        {
+            var anim = new BedrockAnimation { Name = "custom_spin_dance", Loop = "loop", Length = 2.4f };
+
+            // 360° 顺滑旋转 + 轻盈起伏
+            AddRotKey(anim, bones, "AllBody", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "AllBody", 0.6f, 0f, 90f, 0f);
+            AddRotKey(anim, bones, "AllBody", 1.2f, 0f, 180f, 0f);
+            AddRotKey(anim, bones, "AllBody", 1.8f, 0f, 270f, 0f);
+            AddRotKey(anim, bones, "AllBody", 2.4f, 0f, 360f, 0f);
+
+            AddPosKey(anim, bones, "AllBody", 0.0f, 0f, 0f, 0f);
+            AddPosKey(anim, bones, "AllBody", 0.6f, 0f, 0.8f, 0f);
+            AddPosKey(anim, bones, "AllBody", 1.2f, 0f, 0f, 0f);
+            AddPosKey(anim, bones, "AllBody", 1.8f, 0f, 0.8f, 0f);
+            AddPosKey(anim, bones, "AllBody", 2.4f, 0f, 0f, 0f);
+
+            // 双臂舒展侧抬
+            AddRotKey(anim, bones, "LeftArm", 0.0f, -15f, 0f, -52f);
+            AddRotKey(anim, bones, "LeftArm", 1.2f, -22f, 0f, -64f);
+            AddRotKey(anim, bones, "LeftArm", 2.4f, -15f, 0f, -52f);
+            AddRotKey(anim, bones, "RightArm", 0.0f, -15f, 0f, 52f);
+            AddRotKey(anim, bones, "RightArm", 1.2f, -22f, 0f, 64f);
+            AddRotKey(anim, bones, "RightArm", 2.4f, -15f, 0f, 52f);
+
+            AddRotKey(anim, bones, "Head", 0.0f, -6f, 0f, -4f);
+            AddRotKey(anim, bones, "Head", 1.2f, -8f, 0f, 4f);
+            AddRotKey(anim, bones, "Head", 2.4f, -6f, 0f, -4f);
+
+            AddSmileExpression(anim, bones);
+            AddTailWave(anim, bones, anim.Length, 2, 12f);
+            return anim;
+        }
+
+        private static BedrockAnimation BuildStretchAnimation(Dictionary<string, BedrockBone> bones)
+        {
+            var anim = new BedrockAnimation { Name = "custom_stretch", Loop = "once", Length = 3.2f };
+            string torso = bones.ContainsKey("UpBody") ? "UpBody" : "UpperBody";
+
+            AddRotKey(anim, bones, torso, 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, torso, 1.0f, -12f, 0f, 0f);
+            AddRotKey(anim, bones, torso, 1.8f, -14f, 0f, 0f);
+            AddRotKey(anim, bones, torso, 2.6f, -3f, 0f, 0f);
+            AddRotKey(anim, bones, torso, 3.2f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "Head", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "Head", 1.0f, -14f, 0f, 0f);
+            AddRotKey(anim, bones, "Head", 1.8f, -16f, 0f, 3f);
+            AddRotKey(anim, bones, "Head", 2.6f, 2f, 0f, 0f);
+            AddRotKey(anim, bones, "Head", 3.2f, 0f, 0f, 0f);
+
+            // 高举过头时反转 Rz，双臂向外舒展远离头部不交叉
+            AddRotKey(anim, bones, "LeftArm", 0.0f, 0f, 0f, -8f);
+            AddRotKey(anim, bones, "LeftArm", 1.0f, -148f, 0f, 32f);
+            AddRotKey(anim, bones, "LeftArm", 1.8f, -155f, 0f, 38f);
+            AddRotKey(anim, bones, "LeftArm", 2.6f, -20f, 0f, -12f);
+            AddRotKey(anim, bones, "LeftArm", 3.2f, 0f, 0f, -8f);
+
+            AddRotKey(anim, bones, "RightArm", 0.0f, 0f, 0f, 8f);
+            AddRotKey(anim, bones, "RightArm", 1.0f, -148f, 0f, -32f);
+            AddRotKey(anim, bones, "RightArm", 1.8f, -155f, 0f, -38f);
+            AddRotKey(anim, bones, "RightArm", 2.6f, -20f, 0f, 12f);
+            AddRotKey(anim, bones, "RightArm", 3.2f, 0f, 0f, 8f);
+
+            AddRotKey(anim, bones, "LeftForeArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 1.0f, -14f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 1.8f, -16f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 2.6f, -6f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 3.2f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "RightForeArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.0f, -14f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.8f, -16f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 2.6f, -6f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 3.2f, 0f, 0f, 0f);
+
+            AddPosKey(anim, bones, "AllBody", 0.0f, 0f, 0f, 0f);
+            AddPosKey(anim, bones, "AllBody", 1.4f, 0f, 0.7f, 0f);
+            AddPosKey(anim, bones, "AllBody", 2.6f, 0f, 0f, 0f);
+            AddPosKey(anim, bones, "AllBody", 3.2f, 0f, 0f, 0f);
+
+            AddSmileExpression(anim, bones);
+            AddTailWave(anim, bones, anim.Length, 1, 8f);
+            return anim;
+        }
+
+        private static BedrockAnimation BuildCuriousAnimation(Dictionary<string, BedrockBone> bones)
+        {
+            var anim = new BedrockAnimation { Name = "custom_curious", Loop = "once", Length = 2.6f };
+            string torso = bones.ContainsKey("UpBody") ? "UpBody" : "UpperBody";
+
+            AddRotKey(anim, bones, "Head", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "Head", 0.45f, -3f, -8f, 16f);
+            AddRotKey(anim, bones, "Head", 1.05f, -3f, -8f, 16f);
+            AddRotKey(anim, bones, "Head", 1.55f, -2f, 8f, -14f);
+            AddRotKey(anim, bones, "Head", 2.15f, -2f, 8f, -14f);
+            AddRotKey(anim, bones, "Head", 2.6f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, torso, 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, torso, 0.75f, 3f, -4f, 4f);
+            AddRotKey(anim, bones, torso, 1.85f, 3f, 4f, -4f);
+            AddRotKey(anim, bones, torso, 2.6f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "LeftArm", 0.0f, -10f, 0f, -6f);
+            AddRotKey(anim, bones, "LeftArm", 1.3f, -18f, 6f, -10f);
+            AddRotKey(anim, bones, "LeftArm", 2.6f, -10f, 0f, -6f);
+            AddRotKey(anim, bones, "RightArm", 0.0f, -10f, 0f, 6f);
+            AddRotKey(anim, bones, "RightArm", 1.3f, -18f, -6f, 10f);
+            AddRotKey(anim, bones, "RightArm", 2.6f, -10f, 0f, 6f);
+
+            // 单侧狐耳轮流轻抖（收敛至 ±6°）
+            AddRotKey(anim, bones, "Left_ear", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "Left_ear", 0.55f, 0f, 0f, 6f);
+            AddRotKey(anim, bones, "Left_ear", 0.85f, 0f, 0f, -2f);
+            AddRotKey(anim, bones, "Left_ear", 2.6f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "Right_ear", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "Right_ear", 1.65f, 0f, 0f, -6f);
+            AddRotKey(anim, bones, "Right_ear", 1.95f, 0f, 0f, 2f);
+            AddRotKey(anim, bones, "Right_ear", 2.6f, 0f, 0f, 0f);
+
+            AddTailWave(anim, bones, anim.Length, 1, 8f);
+            return anim;
+        }
+
+        private static BedrockAnimation BuildClapAnimation(Dictionary<string, BedrockBone> bones)
+        {
+            var anim = new BedrockAnimation { Name = "custom_clap", Loop = "once", Length = 1.9f };
+
+            // 三段式：自然垂手起势 -> 胸前轻快拍手 3 下 -> 平滑放下回正；肘部仅做纯 X 轴屈伸
+            AddRotKey(anim, bones, "LeftArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftArm", 0.25f, -52f, 6f, -10f);
+            AddRotKey(anim, bones, "LeftArm", 0.50f, -58f, 16f, -2f);
+            AddRotKey(anim, bones, "LeftArm", 0.75f, -52f, 6f, -10f);
+            AddRotKey(anim, bones, "LeftArm", 1.00f, -58f, 16f, -2f);
+            AddRotKey(anim, bones, "LeftArm", 1.25f, -52f, 6f, -10f);
+            AddRotKey(anim, bones, "LeftArm", 1.50f, -58f, 16f, -2f);
+            AddRotKey(anim, bones, "LeftArm", 1.9f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "RightArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "RightArm", 0.25f, -52f, -6f, 10f);
+            AddRotKey(anim, bones, "RightArm", 0.50f, -58f, -16f, 2f);
+            AddRotKey(anim, bones, "RightArm", 0.75f, -52f, -6f, 10f);
+            AddRotKey(anim, bones, "RightArm", 1.00f, -58f, -16f, 2f);
+            AddRotKey(anim, bones, "RightArm", 1.25f, -52f, -6f, 10f);
+            AddRotKey(anim, bones, "RightArm", 1.50f, -58f, -16f, 2f);
+            AddRotKey(anim, bones, "RightArm", 1.9f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "LeftForeArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 0.25f, -52f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 0.50f, -64f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 0.75f, -52f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 1.00f, -64f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 1.25f, -52f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 1.50f, -64f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 1.9f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "RightForeArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 0.25f, -52f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 0.50f, -64f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 0.75f, -52f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.00f, -64f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.25f, -52f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.50f, -64f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.9f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "Head", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "Head", 0.50f, 5f, 0f, -3f);
+            AddRotKey(anim, bones, "Head", 1.00f, 5f, 0f, 3f);
+            AddRotKey(anim, bones, "Head", 1.50f, 4f, 0f, -2f);
+            AddRotKey(anim, bones, "Head", 1.9f, 0f, 0f, 0f);
+
+            AddPosKey(anim, bones, "AllBody", 0.0f, 0f, 0f, 0f);
+            AddPosKey(anim, bones, "AllBody", 0.50f, 0f, 0.55f, 0f);
+            AddPosKey(anim, bones, "AllBody", 0.75f, 0f, 0f, 0f);
+            AddPosKey(anim, bones, "AllBody", 1.00f, 0f, 0.55f, 0f);
+            AddPosKey(anim, bones, "AllBody", 1.25f, 0f, 0f, 0f);
+            AddPosKey(anim, bones, "AllBody", 1.50f, 0f, 0.55f, 0f);
+            AddPosKey(anim, bones, "AllBody", 1.9f, 0f, 0f, 0f);
+
+            AddSmileExpression(anim, bones);
+            AddTailWave(anim, bones, anim.Length, 1, 12f);
+            return anim;
+        }
+
+        private static BedrockAnimation BuildBowAnimation(Dictionary<string, BedrockBone> bones)
+        {
+            var anim = new BedrockAnimation { Name = "custom_bow", Loop = "once", Length = 2.8f };
+            string torso = bones.ContainsKey("UpBody") ? "UpBody" : "UpperBody";
+
+            AddRotKey(anim, bones, torso, 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, torso, 0.8f, 20f, 0f, 0f);
+            AddRotKey(anim, bones, torso, 1.8f, 20f, 0f, 0f);
+            AddRotKey(anim, bones, torso, 2.8f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "Head", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "Head", 0.8f, 10f, 0f, 0f);
+            AddRotKey(anim, bones, "Head", 1.8f, 10f, 0f, 0f);
+            AddRotKey(anim, bones, "Head", 2.8f, 0f, 0f, 0f);
+
+            // 双臂自然垂落微前收
+            AddRotKey(anim, bones, "LeftArm", 0.0f, 0f, 0f, -6f);
+            AddRotKey(anim, bones, "LeftArm", 0.8f, -14f, 0f, -12f);
+            AddRotKey(anim, bones, "LeftArm", 1.8f, -14f, 0f, -12f);
+            AddRotKey(anim, bones, "LeftArm", 2.8f, 0f, 0f, -6f);
+
+            AddRotKey(anim, bones, "RightArm", 0.0f, 0f, 0f, 6f);
+            AddRotKey(anim, bones, "RightArm", 0.8f, -14f, 0f, 12f);
+            AddRotKey(anim, bones, "RightArm", 1.8f, -14f, 0f, 12f);
+            AddRotKey(anim, bones, "RightArm", 2.8f, 0f, 0f, 6f);
+
+            AddRotKey(anim, bones, "LeftForeArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 0.8f, -20f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 1.8f, -20f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 2.8f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "RightForeArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 0.8f, -20f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.8f, -20f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 2.8f, 0f, 0f, 0f);
+
+            // 裙摆与尾巴防穿模补偿
+            AddRotKey(anim, bones, "FrontClothe", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "FrontClothe", 0.8f, -20f, 0f, 0f);
+            AddRotKey(anim, bones, "FrontClothe", 1.8f, -20f, 0f, 0f);
+            AddRotKey(anim, bones, "FrontClothe", 2.8f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "BackClothe", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "BackClothe", 0.8f, -10f, 0f, 0f);
+            AddRotKey(anim, bones, "BackClothe", 1.8f, -10f, 0f, 0f);
+            AddRotKey(anim, bones, "BackClothe", 2.8f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "LeftClothe", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftClothe", 0.8f, -10f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftClothe", 1.8f, -10f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftClothe", 2.8f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "RightClothe", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "RightClothe", 0.8f, -10f, 0f, 0f);
+            AddRotKey(anim, bones, "RightClothe", 1.8f, -10f, 0f, 0f);
+            AddRotKey(anim, bones, "RightClothe", 2.8f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "Tail", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "Tail", 0.8f, -16f, 0f, 0f);
+            AddRotKey(anim, bones, "Tail", 1.8f, -16f, 0f, 0f);
+            AddRotKey(anim, bones, "Tail", 2.8f, 0f, 0f, 0f);
+
+            AddSmileExpression(anim, bones);
+            return anim;
+        }
+
+        private static BedrockAnimation BuildCheerAnimation(Dictionary<string, BedrockBone> bones)
+        {
+            var anim = new BedrockAnimation { Name = "custom_cheer", Loop = "once", Length = 2.0f };
+
+            // 三段式：自然站姿起势 -> 起跳 V 字高举欢呼 2 下 -> 落稳放手回正
+            AddPosKey(anim, bones, "AllBody", 0.0f, 0f, 0f, 0f);
+            AddPosKey(anim, bones, "AllBody", 0.30f, 0f, 1.0f, 0f);
+            AddPosKey(anim, bones, "AllBody", 0.70f, 0f, 0f, 0f);
+            AddPosKey(anim, bones, "AllBody", 1.10f, 0f, 1.0f, 0f);
+            AddPosKey(anim, bones, "AllBody", 1.55f, 0f, 0f, 0f);
+            AddPosKey(anim, bones, "AllBody", 2.0f, 0f, 0f, 0f);
+
+            // 双臂 V 字向外高举，肘部仅纯 X 轴微屈
+            AddRotKey(anim, bones, "LeftArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftArm", 0.30f, -138f, 0f, 38f);
+            AddRotKey(anim, bones, "LeftArm", 0.70f, -132f, 0f, 32f);
+            AddRotKey(anim, bones, "LeftArm", 1.10f, -142f, 0f, 44f);
+            AddRotKey(anim, bones, "LeftArm", 1.55f, -136f, 0f, 36f);
+            AddRotKey(anim, bones, "LeftArm", 2.0f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "RightArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "RightArm", 0.30f, -138f, 0f, -38f);
+            AddRotKey(anim, bones, "RightArm", 0.70f, -132f, 0f, -32f);
+            AddRotKey(anim, bones, "RightArm", 1.10f, -142f, 0f, -44f);
+            AddRotKey(anim, bones, "RightArm", 1.55f, -136f, 0f, -36f);
+            AddRotKey(anim, bones, "RightArm", 2.0f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "LeftForeArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 0.30f, -20f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 0.70f, -12f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 1.10f, -25f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 1.55f, -15f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 2.0f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "RightForeArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 0.30f, -20f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 0.70f, -12f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.10f, -25f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.55f, -15f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 2.0f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "Head", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "Head", 0.30f, -6f, 0f, -3f);
+            AddRotKey(anim, bones, "Head", 1.10f, -8f, 0f, 3f);
+            AddRotKey(anim, bones, "Head", 2.0f, 0f, 0f, 0f);
+
+            AddSmileExpression(anim, bones);
+            AddTailWave(anim, bones, anim.Length, 1, 16f);
+            return anim;
+        }
+
+        private static BedrockAnimation BuildPoutAnimation(Dictionary<string, BedrockBone> bones)
+        {
+            var anim = new BedrockAnimation { Name = "custom_pout", Loop = "loop", Length = 2.4f };
+
+            AddRotKey(anim, bones, "Head", 0.0f, 8f, 0f, -4f);
+            AddRotKey(anim, bones, "Head", 1.2f, 10f, 0f, 5f);
+            AddRotKey(anim, bones, "Head", 2.4f, 8f, 0f, -4f);
+
+            // 垂耳委屈
+            AddRotKey(anim, bones, "Left_ear", 0.0f, 8f, 0f, -8f);
+            AddRotKey(anim, bones, "Left_ear", 1.2f, 10f, 0f, -6f);
+            AddRotKey(anim, bones, "Left_ear", 2.4f, 8f, 0f, -8f);
+            AddRotKey(anim, bones, "Right_ear", 0.0f, 8f, 0f, 8f);
+            AddRotKey(anim, bones, "Right_ear", 1.2f, 10f, 0f, 6f);
+            AddRotKey(anim, bones, "Right_ear", 2.4f, 8f, 0f, 8f);
+
+            // 双臂轻收身前，肘部纯 X 轴屈伸
+            AddRotKey(anim, bones, "LeftArm", 0.0f, -26f, 10f, -6f);
+            AddRotKey(anim, bones, "LeftArm", 1.2f, -28f, 10f, -8f);
+            AddRotKey(anim, bones, "LeftArm", 2.4f, -26f, 10f, -6f);
+            AddRotKey(anim, bones, "RightArm", 0.0f, -26f, -10f, 6f);
+            AddRotKey(anim, bones, "RightArm", 1.2f, -28f, -10f, 8f);
+            AddRotKey(anim, bones, "RightArm", 2.4f, -26f, -10f, 6f);
+
+            AddRotKey(anim, bones, "LeftForeArm", 0.0f, -72f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 1.2f, -76f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 2.4f, -72f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 0.0f, -72f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.2f, -76f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 2.4f, -72f, 0f, 0f);
+
+            AddPosKey(anim, bones, "kongju", 0.0f, 0f, 0f, -1f);
+            AddPosKey(anim, bones, "kongju", anim.Length, 0f, 0f, -1f);
+            return anim;
+        }
+
+        private static BedrockAnimation BuildBreakthroughAnimation(Dictionary<string, BedrockBone> bones)
+        {
+            // 方案3 · 破屏调皮得意：落地微蹲蓄势 -> 得意挺胸微展双臂 + 微笑 + 7节狐尾欢快摇摆 -> 平滑回正
+            var anim = new BedrockAnimation { Name = "custom_breakthrough", Loop = "once", Length = 1.8f };
+            string torso = bones.ContainsKey("UpBody") ? "UpBody" : "UpperBody";
+
+            AddPosKey(anim, bones, "AllBody", 0.0f, 0f, -0.6f, 0f);
+            AddPosKey(anim, bones, "AllBody", 0.25f, 0f, 0.35f, 0f);
+            AddPosKey(anim, bones, "AllBody", 1.45f, 0f, 0.2f, 0f);
+            AddPosKey(anim, bones, "AllBody", 1.8f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, torso, 0.0f, 6f, 0f, 0f);
+            AddRotKey(anim, bones, torso, 0.28f, -6f, -5f, -3f);
+            AddRotKey(anim, bones, torso, 0.85f, -7f, 5f, 3f);
+            AddRotKey(anim, bones, torso, 1.42f, -5f, -4f, -2f);
+            AddRotKey(anim, bones, torso, 1.8f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "Head", 0.0f, 4f, 0f, 0f);
+            AddRotKey(anim, bones, "Head", 0.28f, -5f, 6f, 5f);
+            AddRotKey(anim, bones, "Head", 0.85f, -6f, -6f, -5f);
+            AddRotKey(anim, bones, "Head", 1.42f, -4f, 5f, 4f);
+            AddRotKey(anim, bones, "Head", 1.8f, 0f, 0f, 0f);
+
+            // 双臂得意轻展，肘部仅做纯 X 轴微屈
+            AddRotKey(anim, bones, "LeftArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftArm", 0.28f, 8f, 0f, -22f);
+            AddRotKey(anim, bones, "LeftArm", 0.85f, 14f, 0f, -28f);
+            AddRotKey(anim, bones, "LeftArm", 1.42f, 10f, 0f, -24f);
+            AddRotKey(anim, bones, "LeftArm", 1.8f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "RightArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "RightArm", 0.28f, 8f, 0f, 22f);
+            AddRotKey(anim, bones, "RightArm", 0.85f, 14f, 0f, 28f);
+            AddRotKey(anim, bones, "RightArm", 1.42f, 10f, 0f, 24f);
+            AddRotKey(anim, bones, "RightArm", 1.8f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "LeftForeArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 0.28f, -12f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 1.42f, -12f, 0f, 0f);
+            AddRotKey(anim, bones, "LeftForeArm", 1.8f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "RightForeArm", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 0.28f, -12f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.42f, -12f, 0f, 0f);
+            AddRotKey(anim, bones, "RightForeArm", 1.8f, 0f, 0f, 0f);
+
+            // 狐耳轻颤
+            AddRotKey(anim, bones, "Left_ear", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "Left_ear", 0.35f, 0f, 0f, 6f);
+            AddRotKey(anim, bones, "Left_ear", 0.90f, 0f, 0f, -4f);
+            AddRotKey(anim, bones, "Left_ear", 1.8f, 0f, 0f, 0f);
+
+            AddRotKey(anim, bones, "Right_ear", 0.0f, 0f, 0f, 0f);
+            AddRotKey(anim, bones, "Right_ear", 0.35f, 0f, 0f, -6f);
+            AddRotKey(anim, bones, "Right_ear", 0.90f, 0f, 0f, 4f);
+            AddRotKey(anim, bones, "Right_ear", 1.8f, 0f, 0f, 0f);
+
+            AddSmileExpression(anim, bones);
+            AddTailWave(anim, bones, anim.Length, 2, 22f);
+            return anim;
+        }
+
+        private static BedrockAnimation BuildTailWagAnimation(Dictionary<string, BedrockBone> bones)
+        {
+            var anim = new BedrockAnimation { Name = "custom_tail_wag", Loop = "loop", Length = 1.2f };
+            string torso = bones.ContainsKey("UpBody") ? "UpBody" : "UpperBody";
+
+            AddRotKey(anim, bones, torso, 0.0f, -5f, -4f, -3f);
+            AddRotKey(anim, bones, torso, 0.6f, -5f, 4f, 3f);
+            AddRotKey(anim, bones, torso, 1.2f, -5f, -4f, -3f);
+
+            AddRotKey(anim, bones, "Head", 0.0f, -4f, 5f, 4f);
+            AddRotKey(anim, bones, "Head", 0.6f, -4f, -5f, -4f);
+            AddRotKey(anim, bones, "Head", 1.2f, -4f, 5f, 4f);
+
+            AddRotKey(anim, bones, "LeftArm", 0.0f, 10f, 0f, -18f);
+            AddRotKey(anim, bones, "LeftArm", 0.6f, 16f, 0f, -24f);
+            AddRotKey(anim, bones, "LeftArm", 1.2f, 10f, 0f, -18f);
+
+            AddRotKey(anim, bones, "RightArm", 0.0f, 16f, 0f, 24f);
+            AddRotKey(anim, bones, "RightArm", 0.6f, 10f, 0f, 18f);
+            AddRotKey(anim, bones, "RightArm", 1.2f, 16f, 0f, 24f);
+
+            AddRotKey(anim, bones, "Left_ear", 0.0f, 0f, 0f, -5f);
+            AddRotKey(anim, bones, "Left_ear", 0.6f, 0f, 0f, 6f);
+            AddRotKey(anim, bones, "Left_ear", 1.2f, 0f, 0f, -5f);
+            AddRotKey(anim, bones, "Right_ear", 0.0f, 0f, 0f, -6f);
+            AddRotKey(anim, bones, "Right_ear", 0.6f, 0f, 0f, 5f);
+            AddRotKey(anim, bones, "Right_ear", 1.2f, 0f, 0f, -6f);
+
+            AddSmileExpression(anim, bones);
+            AddTailWave(anim, bones, anim.Length, 1, 24f);
+            return anim;
         }
 
         internal Dictionary<string, BedrockBonePose> SampleWithAmbientParallels(

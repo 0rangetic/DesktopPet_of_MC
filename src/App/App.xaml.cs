@@ -89,6 +89,7 @@ namespace DesktopPet.Wpf
         private bool currentDynamicBg;
         private string lastLightPresetId = ThemeEngine.DefaultLightPresetId;
         private string lastDarkPresetId = ThemeEngine.DefaultDarkPresetId;
+        private bool isExiting;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -448,6 +449,8 @@ namespace DesktopPet.Wpf
 
         internal void ExitApp()
         {
+            if (isExiting) return;
+            isExiting = true;
             DesktopPetLogger.Info("退出", "用户从托盘退出程序。");
             // 「退出」= 本次开机不再自动拉起：移除 Run 项，但保留用户偏好 AutoStart=true，
             // 下次手动启动时启动流程会自动写回，避免变成「退出后再也起不来」。
@@ -469,8 +472,17 @@ namespace DesktopPet.Wpf
             }
             if (controller != null)
             {
-                controller.Dispose();
-                controller = null;
+                var ctrl = controller;
+                ctrl.PlayExitAllAndThen(() =>
+                {
+                    if (controller == ctrl)
+                    {
+                        controller.Dispose();
+                        controller = null;
+                    }
+                    Shutdown();
+                }, PetExitStyle.EnderPearl);
+                return;
             }
             Shutdown();
         }

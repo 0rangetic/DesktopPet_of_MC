@@ -94,9 +94,15 @@ namespace DesktopPet.Wpf
         internal static BedrockModelData LoadModel(string path)
         {
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
-            if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                return LoadBedrockJson(path);
-            return LoadBbmodel(path);
+            BedrockModelData model = path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                ? LoadBedrockJson(path)
+                : LoadBbmodel(path);
+            if (model != null)
+            {
+                LoadExternalCustomAnimations(path, model);
+                BedrockAnimationPlayer.NormalizeAndInjectCustomAnimations(model);
+            }
+            return model;
         }
 
         internal static BedrockModelData LoadBbmodel(string path)
@@ -650,11 +656,58 @@ namespace DesktopPet.Wpf
             return false;
         }
 
+        private static void CollectBoneMap(BedrockBone bone, Dictionary<string, BedrockBone> map)
+        {
+            if (bone == null) return;
+            if (!string.IsNullOrEmpty(bone.Name) && !map.ContainsKey(bone.Name))
+                map[bone.Name] = bone;
+            foreach (var child in bone.Children)
+                CollectBoneMap(child, map);
+        }
+
+        private static void LoadExternalCustomAnimations(string modelPath, BedrockModelData model)
+        {
+            if (model == null) return;
+            try
+            {
+                string dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "DeskCraft", "animations");
+                if (!Directory.Exists(dir)) return;
+
+                string modelStem = Path.GetFileNameWithoutExtension(modelPath ?? "").Trim().ToLowerInvariant();
+                var boneByName = new Dictionary<string, BedrockBone>(StringComparer.OrdinalIgnoreCase);
+                foreach (var root in model.RootBones)
+                    CollectBoneMap(root, boneByName);
+
+                var files = Directory.GetFiles(dir, "*.animation.json");
+                Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                foreach (string file in files)
+                {
+                    string fileName = Path.GetFileName(file).ToLowerInvariant();
+                    bool matchesCommon = fileName.StartsWith("common", StringComparison.Ordinal);
+                    bool matchesModel = !string.IsNullOrEmpty(modelStem) &&
+                        fileName.StartsWith(modelStem, StringComparison.Ordinal);
+                    if (matchesCommon || matchesModel)
+                    {
+                        LoadBedrockAnimationFile(file, model, boneByName);
+                    }
+                }
+            }
+            catch { }
+        }
+
         private static void LoadPairedBedrockAnimations(string jsonPath, BedrockModelData model, Dictionary<string, BedrockBone> boneByName)
         {
             if (model == null) return;
             string animPath = ResolvePairedAnimationPath(jsonPath);
             if (string.IsNullOrEmpty(animPath) || !File.Exists(animPath)) return;
+            LoadBedrockAnimationFile(animPath, model, boneByName);
+        }
+
+        private static void LoadBedrockAnimationFile(string animPath, BedrockModelData model, Dictionary<string, BedrockBone> boneByName)
+        {
+            if (model == null || string.IsNullOrEmpty(animPath) || !File.Exists(animPath)) return;
 
             try
             {
