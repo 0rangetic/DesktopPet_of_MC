@@ -255,6 +255,11 @@ namespace DesktopPet.Wpf
         private int activeBedrockTextureIndex;
         private string[] bedrockPlayableAnimations = new string[0];
         private readonly BedrockAnimationPlayer bedrockAnimPlayer = new BedrockAnimationPlayer();
+        private string bedrockOneShotAnim;
+        private float bedrockOneShotStartTime = -1f;
+        private float bedrockOneShotDuration;
+        private string lastAutoBedrockAnim;
+        private float lastAutoBedrockAnimStartTime = -1f;
 
         // 骨骼平滑插值当前状态 (Pose Blending)
         private readonly PoseState mainPoseState = new PoseState();
@@ -274,6 +279,27 @@ namespace DesktopPet.Wpf
         public bool IsBedrockModel { get { return bedrockModel != null; } }
         public string BedrockAnimationOverride { get; set; }
         public IReadOnlyList<string> BedrockPlayableAnimations { get { return bedrockPlayableAnimations; } }
+
+        internal BedrockActionKind GetBedrockActionKind(string animName)
+        {
+            return BedrockAnimationPlayer.GetActionKind(bedrockModel, animName);
+        }
+
+        public void PlayBedrockOneShot(string animName, float? durationOverride = null)
+        {
+            if (bedrockModel == null || string.IsNullOrWhiteSpace(animName)) return;
+            if (!bedrockModel.Animations.ContainsKey(animName)) return;
+            bedrockOneShotAnim = animName;
+            bedrockOneShotStartTime = -1f;
+            bedrockOneShotDuration = durationOverride ?? BedrockAnimationPlayer.GetOneShotDuration(bedrockModel, animName);
+        }
+
+        public void ClearBedrockOneShot()
+        {
+            bedrockOneShotAnim = null;
+            bedrockOneShotStartTime = -1f;
+            bedrockOneShotDuration = 0f;
+        }
         public int ActiveBedrockTextureIndex
         {
             get { return activeBedrockTextureIndex; }
@@ -722,6 +748,9 @@ namespace DesktopPet.Wpf
             bedrockTextures.Clear();
             activeBedrockTextureIndex = 0;
             BedrockAnimationOverride = null;
+            ClearBedrockOneShot();
+            lastAutoBedrockAnim = null;
+            lastAutoBedrockAnimStartTime = -1f;
             bedrockPlayableAnimations = new string[0];
 
             if (string.IsNullOrEmpty(normalized) || !File.Exists(normalized)) return false;
@@ -2804,16 +2833,55 @@ namespace DesktopPet.Wpf
             {
                 if (bedrockModel == null || bedrockTextures.Count == 0) return;
 
-                string animName = allowAnimOverride && !string.IsNullOrEmpty(BedrockAnimationOverride) &&
-                    bedrockModel.Animations.ContainsKey(BedrockAnimationOverride)
-                    ? BedrockAnimationOverride
-                    : BedrockAnimationPlayer.ResolveAnimationName(bedrockModel, pose);
+                string animName = null;
+                float sampleTime = t;
+
+                if (allowAnimOverride && !string.IsNullOrEmpty(bedrockOneShotAnim) &&
+                    bedrockModel.Animations.ContainsKey(bedrockOneShotAnim))
+                {
+                    if (bedrockOneShotStartTime < 0f) bedrockOneShotStartTime = t;
+                    float elapsed = Math.Max(0f, t - bedrockOneShotStartTime);
+                    if (elapsed < bedrockOneShotDuration)
+                    {
+                        animName = bedrockOneShotAnim;
+                        sampleTime = elapsed;
+                    }
+                    else
+                    {
+                        ClearBedrockOneShot();
+                    }
+                }
+
+                if (string.IsNullOrEmpty(animName))
+                {
+                    animName = allowAnimOverride && !string.IsNullOrEmpty(BedrockAnimationOverride) &&
+                        bedrockModel.Animations.ContainsKey(BedrockAnimationOverride)
+                        ? BedrockAnimationOverride
+                        : BedrockAnimationPlayer.ResolveAnimationName(bedrockModel, pose);
+
+                    if (allowAnimOverride && !string.IsNullOrEmpty(animName))
+                    {
+                        if (!string.Equals(lastAutoBedrockAnim, animName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            lastAutoBedrockAnim = animName;
+                            lastAutoBedrockAnimStartTime = t;
+                        }
+                        BedrockAnimation trackAnim;
+                        if (bedrockModel.Animations.TryGetValue(animName, out trackAnim) &&
+                            !string.Equals(trackAnim.Loop, "loop", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(trackAnim.Loop, "true", StringComparison.OrdinalIgnoreCase))
+                        {
+                            sampleTime = Math.Max(0f, t - lastAutoBedrockAnimStartTime);
+                        }
+                    }
+                }
+
                 Dictionary<string, BedrockBonePose> bonePoses = null;
                 if (!string.IsNullOrEmpty(animName))
                 {
                     BedrockAnimation anim;
                     if (bedrockModel.Animations.TryGetValue(animName, out anim))
-                        bonePoses = bedrockAnimPlayer.SampleWithAmbientParallels(bedrockModel, anim, t);
+                        bonePoses = bedrockAnimPlayer.SampleWithAmbientParallels(bedrockModel, anim, sampleTime);
                 }
 
                 const float modelScale = 0.80f;

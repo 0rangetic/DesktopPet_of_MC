@@ -18,6 +18,7 @@ namespace DesktopPet.Wpf
         {
             public string Label { get; set; }
             public bool IsSelected { get; set; }
+            public bool IsHeader { get; set; }
             public Action OnClick { get; set; }
         }
 
@@ -409,6 +410,18 @@ namespace DesktopPet.Wpf
             bool isDark = IsDarkTheme();
             foreach (var opt in options)
             {
+                if (opt.IsHeader)
+                {
+                    host.Children.Add(new TextBlock
+                    {
+                        Text = opt.Label,
+                        FontSize = 10.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = (Brush)FindResource("QmTextMuted"),
+                        Margin = new Thickness(6, host.Children.Count > 0 ? 8 : 2, 6, 3)
+                    });
+                    continue;
+                }
                 var captured = opt;
                 var btn = new Button
                 {
