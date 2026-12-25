@@ -1729,7 +1729,7 @@ namespace DesktopPet.Wpf
 
         private static string CrossDiaryDir
         {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeskCraft"); }
+            get { return DesktopPetStore.ConfigFolder; }
         }
 
         private static string CrossDiaryPath
@@ -2023,8 +2023,166 @@ namespace DesktopPet.Wpf
                 return new McPassportActionResult
                 {
                     Ok = false,
-                    Message = "MC 未运行或桥接 Mod 未加载（请确认已安装 desktoppet-bridge-1.1.0.jar 并进入存档）。"
+                    Message = "MC 未运行或桥接 Mod 未加载（请确认已安装 desktoppet-bridge-1.2.0.jar 并进入存档）。"
                 };
+            }
+        }
+
+        public sealed class McHomeSnapshotResult
+        {
+            public bool Ok { get; set; }
+            public string Message { get; set; } = "";
+            public string FilePath { get; set; } = "";
+            public int BlockCount { get; set; }
+            public string SizeLabel { get; set; } = "";
+            public string MaidName { get; set; } = "";
+        }
+
+        public static string HomeSnapshotPath
+        {
+            get { return Path.Combine(DesktopPetStore.ConfigFolder, "home-snapshot.json"); }
+        }
+
+        public async Task<string> ProbeStatusAsync()
+        {
+            try
+            {
+                string raw = await HttpRequestAsync("GET", BridgeBaseUrl + "/status", null).ConfigureAwait(false);
+                return string.IsNullOrWhiteSpace(raw) ? "空响应" : raw;
+            }
+            catch (Exception ex)
+            {
+                return "未连接: " + ex.Message;
+            }
+        }
+
+        public async Task<McHomeSnapshotResult> CaptureHomeSnapshotAsync(string maidUuid, int radius = 4)
+        {
+            try
+            {
+                var body = new Dictionary<string, object>
+                {
+                    { "maidUuid", maidUuid ?? "" },
+                    { "radius", Math.Max(2, Math.Min(5, radius)) }
+                };
+                string raw = await HttpRequestAsync("POST", BridgeBaseUrl + "/home/snapshot", serializer.Serialize(body)).ConfigureAwait(false);
+                var dict = serializer.Deserialize<Dictionary<string, object>>(raw);
+                if (dict == null)
+                {
+                    return new McHomeSnapshotResult { Ok = false, Message = "桥接返回空响应。" };
+                }
+                bool ok = ReadBool(dict, "ok", false);
+                string msg = ok ? ReadStr(dict, "message", "") : ReadStr(dict, "error", "");
+                if (string.IsNullOrWhiteSpace(msg)) msg = ReadStr(dict, "message", "");
+                string path = ReadStr(dict, "path", HomeSnapshotPath);
+                if (string.IsNullOrWhiteSpace(path)) path = HomeSnapshotPath;
+                return new McHomeSnapshotResult
+                {
+                    Ok = ok,
+                    Message = msg ?? "",
+                    FilePath = path,
+                    BlockCount = ReadInt(dict, "blockCount", 0),
+                    SizeLabel = ReadStr(dict, "size", ""),
+                    MaidName = ReadStr(dict, "maidName", "")
+                };
+            }
+            catch
+            {
+                if (File.Exists(HomeSnapshotPath))
+                {
+                    return new McHomeSnapshotResult
+                    {
+                        Ok = false,
+                        Message = "MC 未在线，无法实时扫描（本地保留有上次拓印快照）。",
+                        FilePath = HomeSnapshotPath
+                    };
+                }
+                return new McHomeSnapshotResult
+                {
+                    Ok = false,
+                    Message = "MC 未运行或桥接 Mod 未加载（需要 desktoppet-bridge-1.2.0.jar）。"
+                };
+            }
+        }
+
+        public void DebugResetPatCooldown()
+        {
+            lock (syncLock)
+            {
+                lastPatFavUtc.Clear();
+                dailyPatFavSent.Clear();
+                dailyFavSent.Clear();
+                SaveQuota();
+            }
+        }
+
+        public void DebugInjectFootprint(string track, string summary)
+        {
+            if (string.IsNullOrWhiteSpace(summary)) return;
+            lock (diaryLock)
+            {
+                try
+                {
+                    var root = LoadCrossDiaryRawUnlocked();
+                    var fps = GetOrCreateList(root, "mcFootprints");
+                    fps.Add(new Dictionary<string, object>
+                    {
+                        { "time", DateTime.UtcNow.ToString("O") },
+                        { "track", string.IsNullOrWhiteSpace(track) ? "home" : track },
+                        { "summary", summary.Trim() }
+                    });
+                    while (fps.Count > 12) fps.RemoveAt(0);
+                    SaveCrossDiaryRawUnlocked(root);
+                }
+                catch (Exception ex)
+                {
+                    DesktopPetLogger.Warn("MC同步", "注入调试足迹失败", ex);
+                }
+            }
+        }
+
+        public List<string> GetRecentFootprintSummaries()
+        {
+            var res = new List<string>();
+            lock (diaryLock)
+            {
+                try
+                {
+                    var root = LoadCrossDiaryRawUnlocked();
+                    var fps = GetOrCreateList(root, "mcFootprints");
+                    foreach (var item in fps)
+                    {
+                        if (item is Dictionary<string, object> d)
+                        {
+                            string s = ReadStr(d, "summary", "");
+                            if (!string.IsNullOrWhiteSpace(s)) res.Add(s);
+                        }
+                    }
+                }
+                catch { }
+            }
+            return res;
+        }
+
+        public async Task<bool> SendLetterToMcAsync(string id, string title, string author, List<string> pages, string reason)
+        {
+            try
+            {
+                var body = new Dictionary<string, object>
+                {
+                    { "id", id ?? Guid.NewGuid().ToString("N") },
+                    { "title", title ?? "跨次元来信" },
+                    { "author", author ?? "桌面伴侣" },
+                    { "pages", pages ?? new List<string>() },
+                    { "reason", reason ?? "" }
+                };
+                string raw = await HttpRequestAsync("POST", BridgeBaseUrl + "/letters/send", serializer.Serialize(body)).ConfigureAwait(false);
+                var dict = serializer.Deserialize<Dictionary<string, object>>(raw);
+                return dict != null && ReadBool(dict, "ok", false);
+            }
+            catch
+            {
+                return false;
             }
         }
     }

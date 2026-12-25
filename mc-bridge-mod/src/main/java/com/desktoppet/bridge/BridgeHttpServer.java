@@ -55,6 +55,9 @@ public class BridgeHttpServer {
             httpServer.createContext("/passport", this::handlePassport);
             httpServer.createContext("/passport/export", this::handlePassportExport);
             httpServer.createContext("/passport/import", this::handlePassportImport);
+            httpServer.createContext("/home/snapshot", this::handleHomeSnapshot);
+            httpServer.createContext("/letters", this::handleLetters);
+            httpServer.createContext("/letters/send", this::handleLettersSend);
             httpServer.start();
             DesktopPetBridgeMod.LOGGER.info("DesktopPet Bridge HTTP listening on 127.0.0.1:{}", PORT);
         } catch (IOException e) {
@@ -78,7 +81,7 @@ public class BridgeHttpServer {
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("online", true);
         resp.put("world", mcServer.getWorldData().getLevelName());
-        resp.put("version", "1.1.0");
+        resp.put("version", "1.2.0");
         sendJson(ex, 200, resp);
     }
 
@@ -314,6 +317,84 @@ public class BridgeHttpServer {
             sendJson(ex, 200, res.toApiMap());
         } catch (Exception e) {
             sendJson(ex, 200, Map.of("ok", false, "error", e.getMessage() == null ? "internal error" : e.getMessage()));
+        }
+    }
+
+    private void handleHomeSnapshot(HttpExchange ex) throws IOException {
+        if ("GET".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 200, HomeSnapshotStorage.getStatusMap());
+            return;
+        }
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, Map.of("error", "Method not allowed"));
+            return;
+        }
+        JsonObject body = readJsonBody(ex);
+        String maidUuid = body != null && body.has("maidUuid") ? body.get("maidUuid").getAsString() : "";
+        int radius = body != null && body.has("radius") ? body.get("radius").getAsInt() : 4;
+        try {
+            CompletableFuture<HomeSnapshotStorage.CaptureResult> fut = new CompletableFuture<>();
+            mcServer.execute(() -> {
+                try {
+                    fut.complete(HomeSnapshotStorage.capture(mcServer, maidUuid, radius));
+                } catch (Throwable t) {
+                    fut.completeExceptionally(t);
+                }
+            });
+            HomeSnapshotStorage.CaptureResult res = fut.get(5, TimeUnit.SECONDS);
+            sendJson(ex, 200, res.toMap());
+        } catch (Exception e) {
+            sendJson(ex, 200, Map.of("ok", false, "error", e.getMessage() == null ? "internal error" : e.getMessage()));
+        }
+    }
+
+    private void handleLetters(HttpExchange ex) throws IOException {
+        if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, Map.of("error", "Method not allowed"));
+            return;
+        }
+        sendJson(ex, 200, CrossDimLetterStorage.getSummaryMap());
+    }
+
+    private void handleLettersSend(HttpExchange ex) throws IOException {
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, Map.of("error", "Method not allowed"));
+            return;
+        }
+        JsonObject body = readJsonBody(ex);
+        if (body == null) {
+            sendJson(ex, 400, Map.of("ok", false, "error", "Invalid JSON"));
+            return;
+        }
+        String id = body.has("id") ? body.get("id").getAsString() : "";
+        String title = body.has("title") ? body.get("title").getAsString() : "跨次元手信";
+        String author = body.has("author") ? body.get("author").getAsString() : "桌面伴侣";
+        String reason = body.has("reason") ? body.get("reason").getAsString() : "";
+        List<String> pages = new ArrayList<>();
+        if (body.has("pages") && body.get("pages").isJsonArray()) {
+            for (var el : body.getAsJsonArray("pages")) {
+                if (el.isJsonPrimitive()) pages.add(el.getAsString());
+            }
+        }
+        boolean queued = CrossDimLetterStorage.queueLetterToMc(id, title, author, pages, reason);
+        if (!queued) {
+            sendJson(ex, 200, Map.of("ok", true, "delivered", false, "duplicate", true));
+            return;
+        }
+        try {
+            CompletableFuture<Integer> fut = new CompletableFuture<>();
+            mcServer.execute(() -> {
+                int delivered = 0;
+                List<ServerPlayer> players = mcServer.getPlayerList().getPlayers();
+                if (!players.isEmpty()) {
+                    delivered = CrossDimLetterStorage.deliverPendingToPlayer(players.get(0));
+                }
+                fut.complete(delivered);
+            });
+            int count = fut.get(3, TimeUnit.SECONDS);
+            sendJson(ex, 200, Map.of("ok", true, "delivered", count > 0, "count", count));
+        } catch (Exception e) {
+            sendJson(ex, 200, Map.of("ok", true, "delivered", false));
         }
     }
 

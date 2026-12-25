@@ -87,6 +87,7 @@ public final class CrossDimEvents {
     public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             CrossDimDiaryStorage.consumePendingForPlayer(player);
+            CrossDimLetterStorage.deliverPendingToPlayer(player);
         }
     }
 

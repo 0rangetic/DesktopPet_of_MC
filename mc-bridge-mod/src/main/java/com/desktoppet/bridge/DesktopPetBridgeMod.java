@@ -150,6 +150,49 @@ public class DesktopPetBridgeMod {
                                     }
                                     return 1;
                                 })))
+                        .then(Commands.literal("snapshot").executes(ctx -> {
+                            HomeSnapshotStorage.CaptureResult res = HomeSnapshotStorage.capture(ctx.getSource().getServer(), "", 4);
+                            if (res.ok) {
+                                ctx.getSource().sendSuccess(() -> Component.literal("§a[DeskCraft] " + res.message), false);
+                                return 1;
+                            } else {
+                                ctx.getSource().sendFailure(Component.literal("§c[DeskCraft] " + res.message));
+                                return 0;
+                            }
+                        }))
+                        .then(Commands.literal("letter")
+                                .then(Commands.literal("send").executes(ctx -> {
+                                    if (!(ctx.getSource().getEntity() instanceof ServerPlayer player)) {
+                                        ctx.getSource().sendFailure(Component.literal("该指令只能由在线玩家执行。"));
+                                        return 0;
+                                    }
+                                    boolean ok = CrossDimLetterStorage.exportBookFromMcToDesktop(player.getMainHandItem(), player.getName().getString());
+                                    if (ok) {
+                                        player.sendSystemMessage(Component.literal("§d[DeskCraft] §f已将主手的书信内容抄送寄往桌面~"));
+                                        return 1;
+                                    }
+                                    player.sendSystemMessage(Component.literal("§c[DeskCraft] 主手请拿着写有文字的《书与笔》或《成书》。"));
+                                    return 0;
+                                })))
+                        .then(Commands.literal("debug")
+                                .then(Commands.literal("snapshot").executes(ctx -> {
+                                    HomeSnapshotStorage.CaptureResult res = HomeSnapshotStorage.capture(ctx.getSource().getServer(), "", 4);
+                                    ctx.getSource().sendSuccess(() -> Component.literal("§b[DeskCraft Debug] ok=" + res.ok + " | blocks=" + res.blockCount + " | " + res.elapsedMs + "ms | " + res.message), false);
+                                    return res.ok ? 1 : 0;
+                                }))
+                                .then(Commands.literal("letter").executes(ctx -> {
+                                    if (!(ctx.getSource().getEntity() instanceof ServerPlayer player)) {
+                                        ctx.getSource().sendFailure(Component.literal("该指令只能由在线玩家执行。"));
+                                        return 0;
+                                    }
+                                    java.util.List<String> pages = java.util.List.of(
+                                            "【DeskCraft 测试手信】\n\n这是一封用于测试原版《成书》讲台与雕纹书架兼容性的调试信件。",
+                                            "如果能顺利放进讲台翻阅和插进雕纹书架，就说明 NBT 结构完全正常！");
+                                    CrossDimLetterStorage.queueLetterToMc("debug-" + System.currentTimeMillis(), "测试手信", "调试女仆", pages, "debug");
+                                    int n = CrossDimLetterStorage.deliverPendingToPlayer(player);
+                                    player.sendSystemMessage(Component.literal("§b[DeskCraft Debug] 已发放测试《成书》数量: " + n));
+                                    return 1;
+                                })))
         );
     }
 

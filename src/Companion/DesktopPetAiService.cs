@@ -46,9 +46,7 @@ namespace DesktopPet.Wpf
         {
             get
             {
-                return Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    @"DeskCraft\ai-config.json");
+                return Path.Combine(DesktopPetStore.ConfigFolder, "ai-config.json");
             }
         }
 
@@ -56,9 +54,7 @@ namespace DesktopPet.Wpf
         {
             get
             {
-                return Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    @"DeskCraft\ai-memory.json");
+                return Path.Combine(DesktopPetStore.ConfigFolder, "ai-memory.json");
             }
         }
 
@@ -236,6 +232,19 @@ namespace DesktopPet.Wpf
             string petId = null)
         {
             return Task.Run(() => ChatInternal(userMessage, persona, pomodoroSnap, listeningSummary, audioAtmosphere, bondContext, petId, true));
+        }
+
+        internal Task<Tuple<bool, string>> GenerateEphemeralAsync(
+            string prompt,
+            string persona,
+            string bondContext = null,
+            string petId = null)
+        {
+            return Task.Run(() =>
+            {
+                if (!IsAiConfigured()) return Tuple.Create(false, "");
+                return ChatInternal(prompt, persona, null, null, null, bondContext, petId, false);
+            });
         }
 
         private Tuple<bool, string> ChatInternal(

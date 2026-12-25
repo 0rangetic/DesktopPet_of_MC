@@ -11,20 +11,24 @@
     <StartupObject>DesktopPet.Wpf.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>2.3.0.0</Version>
-    <AssemblyVersion>2.3.0.0</AssemblyVersion>
-    <FileVersion>2.3.0.0</FileVersion>
-    <ProductVersion>2.3.0.0</ProductVersion>
+    <Version>2.4.0.0</Version>
+    <AssemblyVersion>2.4.0.0</AssemblyVersion>
+    <FileVersion>2.4.0.0</FileVersion>
+    <ProductVersion>2.4.0.0</ProductVersion>
     <Product>DeskCraft</Product>
     <Authors>0rangetic</Authors>
     <Company>DeskCraft Open Source</Company>
     <RepositoryUrl>https://github.com/0rangetic/DesktopPet_of_MC</RepositoryUrl>
     <Description>DeskCraft · MC 3D 桌宠与微缩生态箱（支持皮肤/.bbmodel/Litematic 投影、系统音频律动、番茄钟、AI 陪伴与车万女仆联动）。</Description>
     <Copyright>Copyright © 2026</Copyright>
-    <OutputPath>bin\x64\Release\</OutputPath>
+    <OutputPath Condition="'$(Configuration)' == 'Release'">bin\x64\Release\</OutputPath>
+    <OutputPath Condition="'$(Configuration)' == 'Debug'">bin\x64\Debug\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <DebugType>none</DebugType>
-    <DebugSymbols>false</DebugSymbols>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
+    <DebugType Condition="'$(Configuration)' == 'Debug'">portable</DebugType>
+    <DebugSymbols Condition="'$(Configuration)' == 'Debug'">true</DebugSymbols>
+    <DefineConstants Condition="'$(Configuration)' == 'Debug'">DEBUG;TRACE</DefineConstants>
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
 

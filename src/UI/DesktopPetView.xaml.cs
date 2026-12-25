@@ -1781,6 +1781,11 @@ namespace DesktopPet.Wpf
                 McSyncStatusText.Text = (string.IsNullOrWhiteSpace(status) ? "已绑定：" + boundUuid : status)
                     + " · 桌面零食袋存量：" + snackCount + " 份";
             }
+
+            if (DesktopLetterBoxCheck != null && controller != null)
+            {
+                DesktopLetterBoxCheck.IsChecked = controller.Config.DesktopLetterBoxEnabled;
+            }
             if (!string.IsNullOrWhiteSpace(transientMcStatusNote))
             {
                 McSyncStatusText.Text = transientMcStatusNote.StartsWith("正在扫描", StringComparison.Ordinal)
@@ -2021,6 +2026,77 @@ namespace DesktopPet.Wpf
             McPassportStatusText.Text = string.IsNullOrWhiteSpace(prefixMessage)
                 ? summary
                 : prefixMessage + "\n" + summary;
+        }
+
+        private async void OnCaptureHomeSnapshotClick(object sender, RoutedEventArgs e)
+        {
+            if (controller == null) return;
+            if (McCaptureSnapshotBtn != null) McCaptureSnapshotBtn.IsEnabled = false;
+            if (McSnapshotStatusText != null) McSnapshotStatusText.Text = "正在扫描女仆周围 9×7×9 小屋…";
+            try
+            {
+                var pet = GetSelectedPet(controller.Config);
+                var res = await controller.CaptureAndApplyHomeSnapshotAsync(pet != null ? pet.Id : "");
+                if (McSnapshotStatusText != null) McSnapshotStatusText.Text = res.Item2;
+                if (res.Item1) SyncFromConfig(controller.Config);
+            }
+            finally
+            {
+                if (McCaptureSnapshotBtn != null) McCaptureSnapshotBtn.IsEnabled = true;
+            }
+        }
+
+        private void OnDesktopLetterBoxChanged(object sender, RoutedEventArgs e)
+        {
+            if (syncingUi || controller == null || DesktopLetterBoxCheck == null) return;
+            bool enabled = DesktopLetterBoxCheck.IsChecked == true;
+            controller.SetDesktopLetterBoxEnabled(enabled);
+            if (McLetterStatusText != null)
+            {
+                McLetterStatusText.Text = enabled
+                    ? "已在 Windows 桌面创建带《成书》图标的「DeskCraft 次元信箱」。"
+                    : "已关闭桌面信箱同步（内部备份目录仍完整保留）。";
+            }
+        }
+
+        private async void OnSendManualLetterClick(object sender, RoutedEventArgs e)
+        {
+            if (controller == null) return;
+            if (McSendLetterBtn != null) McSendLetterBtn.IsEnabled = false;
+            if (McLetterStatusText != null) McLetterStatusText.Text = "正在书写跨次元《成书》手信…";
+            try
+            {
+                var pet = GetSelectedPet(controller.Config);
+                var res = await controller.SendManualLetterAsync(pet != null ? pet.Id : "", "manual");
+                if (McLetterStatusText != null) McLetterStatusText.Text = res.Item2;
+            }
+            finally
+            {
+                if (McSendLetterBtn != null) McSendLetterBtn.IsEnabled = true;
+            }
+        }
+
+        private async void OnSyncLettersClick(object sender, RoutedEventArgs e)
+        {
+            if (controller == null) return;
+            if (McSyncLetterBtn != null) McSyncLetterBtn.IsEnabled = false;
+            if (McLetterStatusText != null) McLetterStatusText.Text = "正在同步 MC 来信与桌面回信…";
+            try
+            {
+                string msg = await controller.SyncLettersNowAsync(quietOnEmpty: false);
+                if (McLetterStatusText != null) McLetterStatusText.Text = msg;
+            }
+            finally
+            {
+                if (McSyncLetterBtn != null) McSyncLetterBtn.IsEnabled = true;
+            }
+        }
+
+        private void OnOpenLetterBoxFolderClick(object sender, RoutedEventArgs e)
+        {
+            if (controller == null) return;
+            string dir = controller.Letters.GetActiveDisplayFolder(controller.Config.DesktopLetterBoxEnabled);
+            System.Diagnostics.Process.Start("explorer.exe", "\"" + dir + "\"");
         }
     }
 }

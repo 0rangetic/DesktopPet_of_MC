@@ -360,9 +360,7 @@ namespace DesktopPet.Wpf
         {
             get
             {
-                return Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    @"DeskCraft\lighting-tune.json");
+                return Path.Combine(DesktopPetStore.ConfigFolder, "lighting-tune.json");
             }
         }
 

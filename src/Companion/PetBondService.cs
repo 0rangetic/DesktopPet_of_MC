@@ -313,6 +313,23 @@ namespace DesktopPet.Wpf
             }
         }
 
+        internal void DebugAddDays(string petId, int days)
+        {
+            if (days == 0) return;
+            lock (syncLock)
+            {
+                string key = string.IsNullOrWhiteSpace(petId) ? "default" : petId.Trim();
+                PetBondState s;
+                if (!states.TryGetValue(key, out s))
+                {
+                    s = new PetBondState();
+                    states[key] = s;
+                }
+                s.FirstMeetUtc = s.FirstMeetUtc.AddDays(-days);
+                Save();
+            }
+        }
+
         internal void Reset(string petId)
         {
             if (string.IsNullOrWhiteSpace(petId)) return;

@@ -17,6 +17,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.common.capabilities.Capability;
@@ -46,10 +47,20 @@ public class SnackBoxBlockEntity extends BlockEntity implements WorldlyContainer
 
         List<SnackPantryStorage.SnackEntry> batch = new ArrayList<>();
         int totalCount = 0;
+        int letterCount = 0;
 
         for (int i = 0; i < SIZE; i++) {
             ItemStack stack = items.get(i);
             if (stack.isEmpty()) continue;
+
+            if (stack.is(Items.WRITABLE_BOOK) || stack.is(Items.WRITTEN_BOOK)) {
+                String fallbackAuthor = triggerPlayer != null ? triggerPlayer.getName().getString() : "玩家";
+                if (CrossDimLetterStorage.exportBookFromMcToDesktop(stack, fallbackAuthor)) {
+                    letterCount++;
+                }
+                continue;
+            }
+
             FoodProperties food = stack.getFoodProperties(null);
             if (food == null) continue;
 
@@ -77,9 +88,19 @@ public class SnackBoxBlockEntity extends BlockEntity implements WorldlyContainer
                 triggerPlayer.displayClientMessage(
                         Component.translatable("message.desktoppet_bridge.transferred", totalCount), true);
             }
+        } else if (letterCount > 0) {
+            level.playSound(null, worldPosition, SoundEvents.BOOK_PAGE_TURN, SoundSource.BLOCKS, 0.7f, 1.1f);
+            if (triggerPlayer != null) {
+                triggerPlayer.displayClientMessage(
+                        Component.literal("§d[DeskCraft] 已将 " + letterCount + " 封信件内容抄送寄往桌面！"), true);
+            }
         } else if (triggerPlayer != null) {
             triggerPlayer.displayClientMessage(
                     Component.translatable("message.desktoppet_bridge.empty"), true);
+        }
+
+        if (totalCount > 0 && letterCount > 0 && triggerPlayer != null) {
+            triggerPlayer.sendSystemMessage(Component.literal("§d[DeskCraft] §f同时已将 " + letterCount + " 封信件内容抄送寄往桌面~"));
         }
 
         return totalCount;
@@ -92,7 +113,7 @@ public class SnackBoxBlockEntity extends BlockEntity implements WorldlyContainer
 
     @Override
     public boolean canPlaceItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
-        return stack.getFoodProperties(null) != null;
+        return stack.getFoodProperties(null) != null || stack.is(Items.WRITABLE_BOOK) || stack.is(Items.WRITTEN_BOOK);
     }
 
     @Override

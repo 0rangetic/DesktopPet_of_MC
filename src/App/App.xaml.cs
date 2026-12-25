@@ -22,6 +22,17 @@ namespace DesktopPet.Wpf
         /// <summary>以 --autostart 启动（由 Run 键拉起）：延迟显形、不抢焦点。</summary>
         internal static bool AutoStartMode;
 
+        /// <summary>是否处于开发者调试模式（Debug 编译默认开启，或由 --debug 启用）。</summary>
+        internal static bool DebugMode
+#if DEBUG
+            = true;
+#else
+            = false;
+#endif
+
+        /// <summary>沙盒调试模式（--debug-sandbox）：数据读写隔离到 %LOCALAPPDATA%\DeskCraft_Debug。</summary>
+        internal static bool DebugSandboxMode;
+
         [STAThread]
         internal static void Main(string[] args)
         {
@@ -39,6 +50,17 @@ namespace DesktopPet.Wpf
                     {
                         AutoStartMode = true;
                     }
+                    else if (string.Equals(arg, "--debug", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(arg, "-debug", StringComparison.OrdinalIgnoreCase))
+                    {
+                        DebugMode = true;
+                    }
+                    else if (string.Equals(arg, "--debug-sandbox", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(arg, "-debug-sandbox", StringComparison.OrdinalIgnoreCase))
+                    {
+                        DebugMode = true;
+                        DebugSandboxMode = true;
+                    }
                 }
             }
 
@@ -46,7 +68,10 @@ namespace DesktopPet.Wpf
             Mutex mutex = null;
             if (!LogOnlyMode)
             {
-                mutex = new Mutex(true, @"Local\DesktopPetStandaloneMutex", out createdNew);
+                string mutexName = DebugSandboxMode
+                    ? @"Local\DesktopPetDebugSandboxMutex"
+                    : (DebugMode ? @"Local\DesktopPetDebugMutex" : @"Local\DesktopPetStandaloneMutex");
+                mutex = new Mutex(true, mutexName, out createdNew);
                 if (!createdNew)
                 {
                     System.Windows.MessageBox.Show(
@@ -80,6 +105,7 @@ namespace DesktopPet.Wpf
     {
         private DesktopPetController controller;
         private SettingsWindow settingsWindow;
+        private DebugWindow debugWindow;
         private NotifyIcon trayIcon;
         private ToolStripMenuItem togglePetMenuItem;
         private ToolStripMenuItem petsListMenuItem;
@@ -140,6 +166,7 @@ namespace DesktopPet.Wpf
             ApplyCurrentTheme();
 
             controller.OpenPageRequested += () => Dispatcher.BeginInvoke(new Action(ShowSettingsWindow));
+            controller.OpenDebugRequested += () => Dispatcher.BeginInvoke(new Action(ShowDebugWindow));
             controller.ConfigChanged += cfg => Dispatcher.BeginInvoke(new Action(() => UpdateTrayMenu(cfg)));
             controller.UiThemeChanged += (presetId, accentMode) => Dispatcher.BeginInvoke(new Action(() =>
             {
@@ -333,6 +360,11 @@ namespace DesktopPet.Wpf
             menu.Items.Add(spawnPetItem);
             menu.Items.Add(petsListMenuItem);
             menu.Items.Add(new ToolStripSeparator());
+            if (Program.DebugMode)
+            {
+                var debugItem = new ToolStripMenuItem("[DEBUG] 开发者调试面板", null, (s, e) => ShowDebugWindow());
+                menu.Items.Add(debugItem);
+            }
             menu.Items.Add(settingsItem);
             menu.Items.Add(logItem);
             menu.Items.Add(logFolderItem);
@@ -353,8 +385,9 @@ namespace DesktopPet.Wpf
         private void UpdateTrayTooltipText()
         {
             if (trayIcon == null) return;
+            string prefix = Program.DebugMode ? (Program.DebugSandboxMode ? "[DEBUG沙盒] " : "[DEBUG] ") : "";
             string hotkey = controller != null ? controller.HotkeyLabel : "";
-            string tip = string.IsNullOrEmpty(hotkey) ? "DeskCraft" : ("DeskCraft（" + hotkey + " 隐藏/恢复）");
+            string tip = string.IsNullOrEmpty(hotkey) ? (prefix + "DeskCraft") : (prefix + "DeskCraft（" + hotkey + " 隐藏/恢复）");
             if (tip.Length > 63) tip = tip.Substring(0, 63);
             trayIcon.Text = tip;
         }
@@ -410,6 +443,25 @@ namespace DesktopPet.Wpf
             settingsWindow.Activate();
         }
 
+        private void ShowDebugWindow()
+        {
+            if (controller == null || !Program.DebugMode) return;
+            if (debugWindow == null)
+            {
+                debugWindow = new DebugWindow(controller);
+                debugWindow.Closed += (s, e) => debugWindow = null;
+            }
+            if (!debugWindow.IsVisible)
+            {
+                debugWindow.Show();
+            }
+            if (debugWindow.WindowState == WindowState.Minimized)
+            {
+                debugWindow.WindowState = WindowState.Normal;
+            }
+            debugWindow.Activate();
+        }
+
         internal void HandleClosePetAction(Action hideAction)
         {
             string mode = controller != null ? (controller.Config.CloseActionMode ?? "ask").Trim().ToLowerInvariant() : "ask";
@@ -463,6 +515,11 @@ namespace DesktopPet.Wpf
                 trayIcon.Visible = false;
                 trayIcon.Dispose();
                 trayIcon = null;
+            }
+            if (debugWindow != null)
+            {
+                debugWindow.Close();
+                debugWindow = null;
             }
             if (settingsWindow != null)
             {

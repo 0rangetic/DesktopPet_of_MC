@@ -19,6 +19,7 @@ namespace DesktopPet.Wpf
         private readonly PetLifeService life;
         private readonly PetBondService bond;
         private readonly McMaidSyncService mcSync = new McMaidSyncService();
+        private readonly CrossDimLetterService letterService = new CrossDimLetterService();
         private readonly DispatcherTimer bondTimer;
         private readonly DispatcherTimer mcSyncTimer;
         private readonly Dictionary<string, DateTime> lastMcWarnUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
@@ -44,6 +45,7 @@ namespace DesktopPet.Wpf
         public event Action<DesktopPetConfig> ConfigChanged;
         public event Action<PomodoroStateSnapshot> PomodoroChanged;
         public event Action OpenPageRequested;
+        public event Action OpenDebugRequested;
         public event Action<System.Windows.Media.Color?> UiAccentChanged;
         public event Action<string, string> UiThemeChanged;
 
@@ -739,6 +741,7 @@ namespace DesktopPet.Wpf
                             ApplyConfig(updated, true);
                         };
                         win.OpenSettingsRequested += () => OpenPageRequested?.Invoke();
+                        win.OpenDebugRequested += () => OpenDebugRequested?.Invoke();
                         win.ToggleClickThroughRequested += () =>
                         {
                             var updated = config.Clone();
@@ -796,6 +799,7 @@ namespace DesktopPet.Wpf
                             }
                             ApplyConfig(updated, false);
                         };
+                        win.WindowPerchChanged += enabled => SetWindowPerchEnabled(enabled);
                         win.UpdatePomodoroState(pomodoro.GetSnapshot());
                         win.ApplyThemeAccent(lastAppliedUiAccent);
                         win.ApplyLifeBlock(life.Current);
@@ -1345,6 +1349,8 @@ namespace DesktopPet.Wpf
                 }
 
                 CheckPassportTransition();
+                await SyncLettersNowAsync(quietOnEmpty: true);
+                await CheckMilestoneAutoLetterAsync();
             }
             finally
             {
@@ -1492,6 +1498,182 @@ namespace DesktopPet.Wpf
             catch (Exception ex)
             {
                 DesktopPetLogger.Warn("MC同步", "更新好感度失败", ex);
+            }
+        }
+
+        internal CrossDimLetterService Letters { get { return letterService; } }
+
+        internal void SetDesktopLetterBoxEnabled(bool enabled)
+        {
+            if (config.DesktopLetterBoxEnabled != enabled)
+            {
+                var updated = config.Clone();
+                updated.DesktopLetterBoxEnabled = enabled;
+                ApplyConfig(updated, false);
+            }
+            letterService.EnsureDesktopLetterBox(enabled);
+        }
+
+        internal async Task<Tuple<bool, string>> CaptureAndApplyHomeSnapshotAsync(string petId)
+        {
+            var pet = (config.Pets ?? new List<PetProfile>())
+                .FirstOrDefault(p => p != null && string.Equals(p.Id, petId, StringComparison.OrdinalIgnoreCase))
+                ?? (config.Pets != null && config.Pets.Count > 0 ? config.Pets[0] : null);
+            string targetPetId = pet != null ? pet.Id : "";
+            string maidUuid = pet != null ? (pet.McMaidUuid ?? "") : "";
+
+            var res = await mcSync.CaptureHomeSnapshotAsync(maidUuid, 4);
+            string snapshotPath = string.IsNullOrWhiteSpace(res.FilePath) ? McMaidSyncService.HomeSnapshotPath : res.FilePath;
+            if (!File.Exists(snapshotPath))
+            {
+                return Tuple.Create(false, string.IsNullOrWhiteSpace(res.Message) ? "未找到家园拓印快照。" : res.Message);
+            }
+
+            var updated = config.Clone();
+            updated.McSceneEnabled = true;
+            updated.McScenePreset = "litematic";
+            if (!updated.McLitematicLibrary.Any(x => string.Equals(x, snapshotPath, StringComparison.OrdinalIgnoreCase)))
+            {
+                updated.McLitematicLibrary.Insert(0, snapshotPath);
+            }
+
+            var targetPet = updated.Pets.FirstOrDefault(p => p != null && string.Equals(p.Id, targetPetId, StringComparison.OrdinalIgnoreCase));
+            if (targetPet != null)
+            {
+                targetPet.McSceneEnabled = true;
+                targetPet.McScenePreset = "litematic";
+                targetPet.McLitematicPath = snapshotPath;
+            }
+            if (updated.Pets.Count == 0 || (targetPet != null && updated.Pets[0] == targetPet))
+            {
+                updated.McLitematicPath = snapshotPath;
+            }
+
+            ApplyConfig(updated, false);
+            string tip = res.Ok ? res.Message : (res.Message + "（已为你加载本地上次拓印）");
+            ShowBubbleToPet(res.Ok ? "🏠 已经把 MC 里的小屋拓印搬上桌面啦~" : "🏠 已加载上次保留的 MC 小屋拓印~", targetPetId);
+            return Tuple.Create(true, tip);
+        }
+
+        internal async Task<Tuple<bool, string>> SendManualLetterAsync(string petId, string reason = "manual")
+        {
+            var pet = (config.Pets ?? new List<PetProfile>())
+                .FirstOrDefault(p => p != null && string.Equals(p.Id, petId, StringComparison.OrdinalIgnoreCase))
+                ?? (config.Pets != null && config.Pets.Count > 0 ? config.Pets[0] : null);
+            string pid = pet != null ? pet.Id : "default";
+            string maidName = pet != null && !string.IsNullOrWhiteSpace(pet.McMaidName) ? pet.McMaidName : (pet != null ? pet.Name : "桌面伴侣");
+            var bondState = bond.Get(pid);
+            int days = Math.Max(1, (int)(DateTime.UtcNow - bondState.FirstMeetUtc).TotalDays + 1);
+            var footprints = mcSync.GetRecentFootprintSummaries();
+            string persona = ResolveAiPersona(pid);
+
+            var res = await letterService.CreateAndSendLetterAsync(
+                pid, maidName, days, footprints, reason, config.DesktopLetterBoxEnabled, mcSync, aiService, persona);
+            if (res.Item1)
+            {
+                ShowBubbleToPet("✉ " + res.Item2, pid);
+            }
+            return res;
+        }
+
+        internal async Task<string> SyncLettersNowAsync(bool quietOnEmpty = false)
+        {
+            var syncRes = await letterService.SyncIncomingLettersAsync(config.DesktopLetterBoxEnabled, mcSync);
+            int incoming = syncRes.FromMcLetters.Count;
+            int replies = syncRes.SentDesktopReplies.Count;
+
+            if (incoming > 0)
+            {
+                var latest = syncRes.FromMcLetters[incoming - 1];
+                string preview = latest.Pages != null && latest.Pages.Count > 0 ? latest.Pages[0] : "";
+                if (preview.Length > 34) preview = preview.Substring(0, 34) + "…";
+                ShowBubble("✉ 收到来自 MC 的《" + latest.Title + "》：" + preview);
+            }
+            if (replies > 0)
+            {
+                ShowBubble("📖 已读到你的桌面回信《" + syncRes.SentDesktopReplies[replies - 1] + "》，已同步成原版《成书》寄往 MC~");
+            }
+
+            if (!quietOnEmpty && incoming == 0 && replies == 0)
+            {
+                return "暂无新的 MC 来信或桌面回信。";
+            }
+            return $"已同步：MC来信 {incoming} 封，桌面回信 {replies} 封。";
+        }
+
+        private async Task CheckMilestoneAutoLetterAsync()
+        {
+            try
+            {
+                var pet = config.Pets != null && config.Pets.Count > 0 ? config.Pets[0] : null;
+                string pid = pet != null ? pet.Id : "default";
+                var bondState = bond.Get(pid);
+                int days = Math.Max(1, (int)(DateTime.UtcNow - bondState.FirstMeetUtc).TotalDays + 1);
+                var fps = mcSync.GetRecentFootprintSummaries();
+                string reason;
+                if (letterService.TryCheckMilestoneAutoLetter(days, fps.Count, out reason))
+                {
+                    await SendManualLetterAsync(pid, reason);
+                }
+            }
+            catch { }
+        }
+
+        // ── 开发者调试辅助（仅 DebugWindow 调用）──
+
+        internal async Task<string> DebugSimulatePomodoroCompleteAsync()
+        {
+            var updated = config.Clone();
+            updated.TodayCompletedPomodoros++;
+            updated.TotalCompletedPomodoros++;
+            ApplyConfig(updated, false);
+            await mcSync.QueueDesktopBlessingAsync("homeward_bound", 600, "刚刚完成了一次桌面专注");
+            await mcSync.QueueDesktopBlessingAsync("maid_blessing", 600, "刚刚完成了一次桌面专注");
+            ShowBubble("🍅 [调试] 已模拟番茄钟完成，并推送跨次元祝福！");
+            return $"今日番茄={updated.TodayCompletedPomodoros}，总计={updated.TotalCompletedPomodoros}，已入队归心似箭+女仆祝福。";
+        }
+
+        internal string DebugAddBondDays(int days)
+        {
+            string pid = (config.Pets != null && config.Pets.Count > 0) ? config.Pets[0].Id : "default";
+            bond.DebugAddDays(pid, days);
+            var st = bond.Get(pid);
+            int totalDays = Math.Max(1, (int)(DateTime.UtcNow - st.FirstMeetUtc).TotalDays + 1);
+            return $"陪伴天数已推进 +{days} 天，当前累计第 {totalDays} 天。";
+        }
+
+        internal string DebugResetPatCooldown()
+        {
+            mcSync.DebugResetPatCooldown();
+            return "已清零 MC 摸头 10 分钟冷却与今日摸头/同步配额。";
+        }
+
+        internal async Task<string> DebugInjectFootprintAsync(string track, string summary)
+        {
+            mcSync.DebugInjectFootprint(track, summary);
+            var fresh = await mcSync.PullNewMcFootprintsAsync();
+            if (fresh != null && fresh.Count > 0)
+            {
+                var latest = fresh[fresh.Count - 1];
+                ShowBubble("✨ [调试足迹] " + latest.Summary);
+            }
+            return "已注入调试足迹：" + summary;
+        }
+
+        internal Task<string> DebugProbeMcStatusAsync()
+        {
+            return mcSync.ProbeStatusAsync();
+        }
+
+        internal void SetWindowPerchEnabled(bool enabled)
+        {
+            if (config.WindowPerchEnabled == enabled) return;
+            var updated = config.Clone();
+            updated.WindowPerchEnabled = enabled;
+            ApplyConfig(updated, true);
+            if (enabled)
+            {
+                ShowBubble("已开启窗沿停靠，我会蹲在活动窗口右上角陪你~");
             }
         }
 

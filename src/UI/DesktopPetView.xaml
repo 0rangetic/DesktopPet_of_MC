@@ -792,6 +792,34 @@
                                            Text="当前跨次元魂符槽位为空。" />
                             </StackPanel>
                         </Expander>
+
+                        <!-- 家园微缩拓印：免装 Litematica 把 MC 小屋搬上桌面 -->
+                        <WrapPanel Margin="0,10,0,0">
+                            <Button x:Name="McCaptureSnapshotBtn" Content="拓印女仆小屋 (9×7×9)" Padding="12,5" Margin="0,0,10,4" Click="OnCaptureHomeSnapshotClick" />
+                            <TextBlock x:Name="McSnapshotStatusText" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                                       Text="免装投影 Mod，一键把游戏里女仆所在小屋搬上桌面微缩生态箱。" />
+                        </WrapPanel>
+
+                        <!-- 双端《成书》手信：桌面成书图标信箱 + MC 原版 written_book -->
+                        <Expander Style="{StaticResource SectionExpanderStyle}" Header="双端《成书》手信（桌面信箱 + MC 原版成书）" Margin="0,8,0,0">
+                            <StackPanel Margin="0,8,0,0">
+                                <TextBlock FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                                           Text="桌面写下的手信会变成 MC 原版《成书》（可摆上讲台或雕纹书架）；在桌面信箱里放入“回信*.txt”或把 MC 书与笔放进次元零食箱也能双向寄信。" />
+                                <WrapPanel Margin="0,10,0,0">
+                                    <CheckBox x:Name="DesktopLetterBoxCheck" Content="在 Windows 桌面创建《成书》图标信箱"
+                                              Margin="0,0,16,6" VerticalAlignment="Center"
+                                              Checked="OnDesktopLetterBoxChanged" Unchecked="OnDesktopLetterBoxChanged" />
+                                    <Button x:Name="McSendLetterBtn" Content="立刻写一封手信" Padding="12,5" Margin="0,0,8,6" Click="OnSendManualLetterClick" />
+                                    <Button x:Name="McSyncLetterBtn" Content="立即同步信箱" Padding="12,5" Margin="0,0,8,6" Click="OnSyncLettersClick" />
+                                    <Button Content="打开信箱目录" Padding="10,5" Margin="0,0,0,6" Click="OnOpenLetterBoxFolderClick" />
+                                </WrapPanel>
+                                <TextBlock x:Name="McLetterStatusText" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                                           Text="手信会自动留档备份；开启桌面信箱后会在桌面生成带成书图标的文件夹。" />
+                            </StackPanel>
+                        </Expander>
                     </StackPanel>
                 </Grid>
             </Border>

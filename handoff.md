@@ -1,18 +1,18 @@
 ﻿# DeskCraft 研发交接与更新日志
 
-- **当前正式版本**：`2.3.0.0`（2026-12-18，跨次元魂符·跨存档搬家 + Mod 1.1.0 首次编入 v2.2 Buff/日记内容并安装至 mods）
-- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.3.0.0`）
-- **最近备份**：`backups\DeskCraft_v2.2.0.0_20261218_1521.exe`、`backups\DeskCraft_v2.1.0.0_20261217_0025.exe`
+- **当前正式版本**：`2.4.0.0`（2026-12-25，5套插画风主题UI + 酒狐动作/破屏入场/末影珍珠离场 + Debug调试版底座 + 窗沿空中露台 + 存档家园微缩拓印 + 双端《成书》手信 + Mod 1.2.0）
+- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.4.0.0`）
+- **最近备份**：`backups\DeskCraft_v2.3.0.0_20261225_2130.exe`、`backups\DeskCraft_v2.2.0.0_20261218_1521.exe`
 - **永久归档**：`archive\DeskCraft_v1.30.0.4.exe`（`FileVersion=1.30.0.4`，去播放器化前的最终版）
-- **桥接 Mod**：`desktoppet-bridge-1.1.0.jar`（已编译并安装至 `D:\PCLce\.minecraft\versions\1.20.1-Forge_47.4.20\mods\`，旧版 `1.0.0` 已移至 `backups\desktoppet-bridge-1.0.0_old.jar`）
-- **版本控制**：git 仓库（基线 `c33ef96`，v2.2 留档 `508c631`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
-- **下一步方向**：实机测试 MC 1.20.1 下 `desktoppet-bridge-1.1.0.jar` 的基础联动、Buff/日记、以及「跨次元魂符」跨存档搬家全链路；后续规划：轻量联机串门
-- **待用户实测（本机无法替代）**：
-  1. MC 1.20.1 启动验证 `desktoppet-bridge-1.1.0.jar` 实时同步、`次元零食箱`、原创 Buff（「归心似箭」「女仆的祝福」）与跨次元日记
-  2. 跨次元魂符：背包/物品栏未清空时转出被拒并列出阻塞项
-  3. 跨次元魂符：正常转出后魂符变空、生成 `%LOCALAPPDATA%\DeskCraft\maid-passport.json`、桌宠招手入场
-  4. 跨次元魂符：切换新存档执行 `/deskcraft passport import` 或桌面「转入当前存档」，放出后名字/外观/好感一致；再次导入被拒（已消耗）
-- **更新时间**：`2026-12-18`
+- **桥接 Mod**：`desktoppet-bridge-1.2.0.jar`（已编译并安装至 `D:\PCLce\.minecraft\versions\1.20.1-Forge_47.4.20\mods\`，旧版 `1.1.0` 已移至 `backups\desktoppet-bridge-1.1.0_old.jar`）
+- **版本控制**：git 仓库（基线 `c33ef96`，v2.2 留档 `508c631`，v2.3 留档 `716e3b1`，UI/动画合并 `fad1ef4`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
+- **下一步方向**：有空开 MC 1.20.1 时实机复测 `desktoppet-bridge-1.2.0.jar` 下的家园拓印（`/deskcraft snapshot`）、原版《成书》手信（`/deskcraft debug letter` / 讲台与雕纹书架）、跨次元魂符搬家与 Buff；后续规划：TNT/核弹炸生态箱整活彩蛋
+- **待用户实测（游戏内，本机无 MC 进程无法替代）**：
+  1. MC 1.20.1 启动验证 `desktoppet-bridge-1.2.0.jar` 实时同步、`次元零食箱`、原创 Buff（「归心似箭」「女仆的祝福」）与跨次元日记
+  2. 存档家园微缩拓印：点击「拓印女仆小屋(9×7×9)」或执行 `/deskcraft snapshot`
+  3. 双端《成书》手信：`/deskcraft debug letter` 发放测试成书放入讲台/雕纹书架；《书与笔》抄送寄回桌面
+  4. 跨次元魂符：背包未清空拒绝、正常转出/转入新存档与再次导入被拒
+- **更新时间**：`2026-12-25`
 
 ---
 
@@ -28,7 +28,15 @@
 
 ---
 
-## 近期版本日志（v1.22.0.0 ~ v2.3.0.0）
+## 近期版本日志（v1.22.0.0 ~ v2.4.0.0）
+
+### v2.4.0.0 (2026-12-25) — 窗沿空中露台 + 家园微缩拓印 + 双端《成书》手信 + Debug调试版 + 新UI/入离场合并（antigravity）
+- **合入 UI 与动画大改版**（`8904502`、`dbe6ba1`）：5 套清新柔和插画风主题、插画图标、动态液体背景与快捷菜单重绘；酒狐自然语言动作重绑、MC 破屏入场与末影珍珠离场动画。
+- **Debug 调试版底座**（[DesktopPet.csproj](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPet.csproj)、[build-debug.ps1](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/build-debug.ps1)、[DebugWindow.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/DebugWindow.xaml)、[mock-mc-bridge.ps1](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mock-mc-bridge.ps1)）：分离 Debug/Release 输出、支持 `--debug`/`--debug-sandbox` 数据沙盒隔离；右键「更多」与托盘直达开发者调试面板；`build-debug.ps1` 自动同步 `assets\item` 与 `assets\sound`。
+- **窗沿空中露台 & 无钩子节奏感知**（[WindowPerchService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Companion/WindowPerchService.cs)、[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/DesktopPetWindow.xaml.cs)）：`33ms` 平滑吸附（约 200ms 到位）、Z 序回退命中、区分真全屏与普通最大化窗口、入离场动画避让、手动拖拽自动解除并持久化。
+- **末影珍珠离场打磨**（[DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/DesktopPetWindow.xaml.cs)）：延长飞行时长并约束终点于 `FxCanvas` 内，附发光像素圆球兜底防止丢珠。
+- **存档家园一键微缩拓印**（[HomeSnapshotStorage.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/HomeSnapshotStorage.java)、[LitematicParser.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Rendering/LitematicParser.cs)）：Mod `1.2.0` 扫描 `9×7×9` 方块与完整属性导出 `home-snapshot.json`，桌面端一键热加载。
+- **双端《成书》手信**（[CrossDimLetterStorage.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/CrossDimLetterStorage.java)、[CrossDimLetterService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Companion/CrossDimLetterService.cs)、[DesktopPetView.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/DesktopPetView.xaml)）：MC 原版 `written_book`（兼容讲台/雕纹书架）+ Windows 桌面像素成书图标信箱 + 设置页「立即同步信箱」按钮。
 
 ### v2.3.0.0 (2026-12-18) — 跨次元魂符·跨存档搬家 + Mod 1.1.0 首次编入 v2.2（antigravity）
 - **Mod 首次编入 v2.2 内容并升级至 1.1.0**（[PassportStorage.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/PassportStorage.java)、[DesktopPetBridgeMod.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/DesktopPetBridgeMod.java)、[BridgeHttpServer.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/BridgeHttpServer.java)）：
@@ -138,3 +146,9 @@
 - 2026-12-16 antigravity：发布 `v2.1.0.0`（原定 `1.31.0.0` 升级为 `2.1.0.0`），并将 `v1.30.0.4` 永久归档至 `archive\DeskCraft_v1.30.0.4.exe`；完成去播放器化重新定位瘦身，`build.ps1` 0 警告 0 错误通过。
 - 2026-12-17 antigravity：发布 `v2.2.0.0`，落地跨次元原创Buff（「归心似箭」「女仆的祝福」）与旅行酒狐双轨跨次元记忆闭环（C# 端 `build.ps1` 0 警告 0 错误通过；`mc-bridge-mod` Java 源码与语言文件已写入，待有 Gradle 环境编译 jar）。
 - 2026-12-18 antigravity：发布 `v2.3.0.0`，实装「跨次元魂符（跨存档搬家）」并首次将 v2.2+v2.3 Mod 源码编入 `desktoppet-bridge-1.1.0.jar` 安装至 mods 目录；Gradle `build` 与 `build.ps1`（0 警告 0 错误）通过，游戏内全链路待实测。
+- 2026-12-22 antigravity：落地 **Debug 调试版底座 + 窗沿空中露台 + 存档家园微缩拓印 + 双端《成书》手信 + Mod 1.2.0**（根目录正式版 `DeskCraft.exe` 保持 `2.3.0.0` 未改动）：
+  - 更新 [IDEAS.md](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/IDEAS.md) 锁定零 API Key 路线；改造 [DesktopPet.csproj](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/DesktopPet.csproj) 分离 `Debug`/`Release` 输出并新增 [build-debug.ps1](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/build-debug.ps1)、[DebugWindow.xaml](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/DebugWindow.xaml) 与 `--debug` / `--debug-sandbox` 沙盒隔离。
+  - 新增 [WindowPerchService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Companion/WindowPerchService.cs) 实现无钩子窗沿停靠与 `GetLastInputInfo` 节奏感知，接入 [DesktopPetWindow.xaml.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/UI/DesktopPetWindow.xaml.cs) 右键「停靠窗沿」开关。
+  - 新增 [HomeSnapshotStorage.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/HomeSnapshotStorage.java) 与 [CrossDimLetterStorage.java](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/mc-bridge-mod/src/main/java/com/desktoppet/bridge/CrossDimLetterStorage.java)，编入 `desktoppet-bridge-1.2.0.jar` 并安装至 `mods/`（旧 `1.1.0` 已移至 `backups\desktoppet-bridge-1.1.0_old.jar`）；桌面端接入 [LitematicParser.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Rendering/LitematicParser.cs) JSON 快照直读与 [CrossDimLetterService.cs](file:///c:/Users/Zhang%20Kaiyu/Documents/ChatGPT/DesktopPet/src/Companion/CrossDimLetterService.cs) 桌面《成书》图标信箱。
+  - 验证：`build-debug.ps1`（Debug 0 警告 0 错误）、`dotnet build -c Release -p:Platform=x64`（Release 0 警告 0 错误）、Gradle `1.2.0` 编译通过。
+- 2026-12-25 antigravity：正式发布 `v2.4.0.0` 至根目录 `DeskCraft.exe`（备份 `DeskCraft_v2.3.0.0_20261225_2130.exe`，清理 `v2.1.0.0` 旧备份）；合入 `8904502`/`dbe6ba1` 后修复窗沿停靠 Z 序回退/延迟/最大化判定、末影珍珠离场可视性与资源同步、新增设置页「立即同步信箱」与右键调试面板入口；`build.ps1` 与 `build-debug.ps1` 均 0 警告 0 错误通过。

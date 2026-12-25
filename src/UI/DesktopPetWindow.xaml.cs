@@ -142,11 +142,16 @@ namespace DesktopPet.Wpf
         private DispatcherTimer entranceTimer;
         private DispatcherTimer walkMergeTimer;
         private DispatcherTimer wheelSaveTimer;
+        private readonly DispatcherTimer perchTimer;
+        private DateTime continuousWorkStartUtc = DateTime.MinValue;
+        private DateTime lastWorkRemindUtc = DateTime.MinValue;
+        private double prevPerchIdleSec;
 
         public event Action<double, double> PositionCommitted;
         public event Action<double, double> DragFinished;
         public event Action<double> SizeCommitted;
         public event Action OpenSettingsRequested;
+        public event Action OpenDebugRequested;
 #pragma warning disable 67
         public event Action ToggleClickThroughRequested;
 #pragma warning restore 67
@@ -165,6 +170,7 @@ namespace DesktopPet.Wpf
         public event Action<string> PomodoroPresetChangeRequested;
 #pragma warning restore 67
         public event Action<int> BedrockTextureChangeRequested;
+        public event Action<bool> WindowPerchChanged;
         public event Action PetPatted;
         public event Action<double, int> PetPattedDetailed;
         private readonly PatReactionPool patPool = new PatReactionPool();
@@ -207,6 +213,9 @@ namespace DesktopPet.Wpf
             presenceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
             presenceTimer.Tick += delegate { CheckFullscreenHide(); };
 
+            perchTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(33) };
+            perchTimer.Tick += delegate { OnPerchTick(); };
+
             IsVisibleChanged += OnIsVisibleChanged;
             RootCanvas.LostMouseCapture += delegate
             {
@@ -228,6 +237,7 @@ namespace DesktopPet.Wpf
             lastTickUtc = DateTime.MinValue;
             animTimer.Start();
             SyncPresenceTimer();
+            SyncPerchTimer();
             ScheduleFirstGreeting();
             nextIdleActUtc = DateTime.UtcNow.AddSeconds(45);
             PlayEntranceAnimation();
@@ -253,6 +263,91 @@ namespace DesktopPet.Wpf
             }
         }
 
+        private bool IsPrimaryPerchWindow()
+        {
+            if (config == null || config.Pets == null || config.Pets.Count == 0) return true;
+            return string.Equals(config.Pets[0].Id, petId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void SyncPerchTimer()
+        {
+            if (perchTimer == null) return;
+            bool shouldRun = config != null && config.WindowPerchEnabled &&
+                             IsVisible && !hiddenByUser && !hiddenByMerge &&
+                             IsPrimaryPerchWindow();
+            if (shouldRun)
+            {
+                if (!perchTimer.IsEnabled) perchTimer.Start();
+            }
+            else
+            {
+                perchTimer.Stop();
+            }
+        }
+
+        private void OnPerchTick()
+        {
+            if (config == null || !config.WindowPerchEnabled || !IsVisible)
+            {
+                perchTimer?.Stop();
+                return;
+            }
+            // 破屏入场 / 末影珍珠离场动画期间（均复用 entranceTimer）不移动窗口，避免特效画布随窗口滑动
+            if (isDragging || isOrbiting || isMergingTransition || isPlayingExit || entranceTimer != null ||
+                hiddenByFullscreen || hiddenByUser || hiddenByMerge)
+                return;
+
+            double pw = Width > 0 ? Width : 240;
+            double ph = Height > 0 ? Height : 280;
+            WindowPerchDiagnostic diag = WindowPerchService.EvaluateForeground(pw, ph);
+
+            if (diag.IsValidTarget && diag.HasTargetPos)
+            {
+                double dx = diag.TargetLeft - Left;
+                double dy = diag.TargetTop - Top;
+                double dist = Math.Sqrt(dx * dx + dy * dy);
+                if (dist < 1.5)
+                {
+                    Left = diag.TargetLeft;
+                    Top = diag.TargetTop;
+                }
+                else
+                {
+                    double alpha = dist > 180.0 ? 0.60 : 0.45;
+                    Left += dx * alpha;
+                    Top += dy * alpha;
+                }
+            }
+
+            // 无钩子节奏感知（基于 GetLastInputInfo）
+            DateTime now = DateTime.UtcNow;
+            bool quiet = (lifeBlock != null && lifeBlock.Quiet) || currentPomodoroPhase == PomodoroPhase.Focus;
+            if (diag.IdleSeconds < 20.0)
+            {
+                if (continuousWorkStartUtc == DateTime.MinValue) continuousWorkStartUtc = now;
+
+                if (!quiet && prevPerchIdleSec >= 300.0)
+                {
+                    PlayLifePose(McPetPose.Wave, 2.2);
+                    springVelY -= 1.2;
+                }
+                else if (!quiet &&
+                         (now - continuousWorkStartUtc).TotalMinutes >= 45.0 &&
+                         (lastWorkRemindUtc == DateTime.MinValue || (now - lastWorkRemindUtc).TotalMinutes >= 45.0))
+                {
+                    lastWorkRemindUtc = now;
+                    continuousWorkStartUtc = now;
+                    PlayLifePose(McPetPose.Stretch, 2.8);
+                    ShowLifeBubble("已经连续忙了一阵子啦，起来喝口水活动下肩膀吧~", 4.5);
+                }
+            }
+            else if (diag.IdleSeconds >= 60.0)
+            {
+                continuousWorkStartUtc = DateTime.MinValue;
+            }
+            prevPerchIdleSec = diag.IdleSeconds;
+        }
+
         private DispatcherTimer greetTimer;
 
         private void OnClosed(object sender, EventArgs e)
@@ -262,6 +357,7 @@ namespace DesktopPet.Wpf
             animTimer?.Stop();
             bubbleTimer?.Stop();
             presenceTimer?.Stop();
+            perchTimer?.Stop();
             entranceTimer?.Stop();
             walkMergeTimer?.Stop();
             chatAutoHideTimer?.Stop();
@@ -285,12 +381,14 @@ namespace DesktopPet.Wpf
                 if (mcRenderer.HasSkin && CustomPetImage != null)
                     CustomPetImage.Source = mcRenderer.Bitmap;
                 if (!animTimer.IsEnabled) animTimer.Start();
+                SyncPerchTimer();
             }
             else
             {
                 VisibleWindows.Remove(this);
                 RefreshAllFrameIntervals();
                 animTimer.Stop();
+                perchTimer?.Stop();
                 if (CustomPetImage != null) CustomPetImage.Source = null;
                 mcRenderer.ReleaseBitmap();
             }
@@ -355,6 +453,7 @@ namespace DesktopPet.Wpf
             config = next.Clone();
             config.Normalize();
             SyncPresenceTimer();
+            SyncPerchTimer();
 
             double size = config.SizePx;
             Width = Math.Max(220, size + 50);
@@ -1016,6 +1115,11 @@ namespace DesktopPet.Wpf
             if (movedDuringDrag)
             {
                 springVelY -= 2.4;
+                if (config != null && config.WindowPerchEnabled)
+                {
+                    WindowPerchChanged?.Invoke(false);
+                    ShowLifeBubble("已解除窗沿停靠，可自由摆放", 2.4);
+                }
                 PositionCommitted?.Invoke(Left, Top);
                 DragFinished?.Invoke(Left + ActualWidth * 0.5, Top + ActualHeight * 0.5);
             }
@@ -1360,6 +1464,14 @@ namespace DesktopPet.Wpf
         private List<PetQuickMenuWindow.QuickActionOption> BuildMoreQuickOptions()
         {
             var list = new List<PetQuickMenuWindow.QuickActionOption>();
+            if (Program.DebugMode)
+            {
+                list.Add(new PetQuickMenuWindow.QuickActionOption
+                {
+                    Label = "[DEBUG] 开发者调试面板",
+                    OnClick = () => OpenDebugRequested?.Invoke()
+                });
+            }
             if (currentPomodoroPhase != PomodoroPhase.Idle)
             {
                 list.Add(new PetQuickMenuWindow.QuickActionOption
@@ -1427,6 +1539,12 @@ namespace DesktopPet.Wpf
                 }
             }
 
+            list.Add(new PetQuickMenuWindow.QuickActionOption
+            {
+                Label = "停靠窗沿（空中露台）",
+                IsSelected = config != null && config.WindowPerchEnabled,
+                OnClick = () => WindowPerchChanged?.Invoke(!(config != null && config.WindowPerchEnabled))
+            });
             list.Add(new PetQuickMenuWindow.QuickActionOption
             {
                 Label = "重置 3D 视角与缩放",
@@ -1927,8 +2045,8 @@ namespace DesktopPet.Wpf
             RotateTransform pearlRot = null;
             double nextTrailAt = 0.04;
             bool lastFlash = false;
-            double splitTime = style == PetExitStyle.CreeperBoom ? 0.36 : 0.56;
-            double totalDuration = style == PetExitStyle.CreeperBoom ? 0.72 : 0.95;
+            double splitTime = style == PetExitStyle.CreeperBoom ? 0.36 : 0.78;
+            double totalDuration = style == PetExitStyle.CreeperBoom ? 0.72 : 1.18;
             DateTime startUtc = DateTime.UtcNow;
             DateTime prevUtc = startUtc;
 
@@ -1942,10 +2060,15 @@ namespace DesktopPet.Wpf
 
                 if (style == PetExitStyle.EnderPearl)
                 {
-                    const double flyEnd = 0.36;
-                    double pearlSize = Math.Max(26, Math.Min(34, crackSize * 0.22));
-                    double sx = cx + 12, sy = cy - 8;
-                    double ex = cx + 96, ey = cy - 86;
+                    const double flyEnd = 0.58;
+                    double canvasW = FxCanvas.ActualWidth > 0 ? FxCanvas.ActualWidth : Width;
+                    double canvasH = FxCanvas.ActualHeight > 0 ? FxCanvas.ActualHeight : Height;
+                    double pearlSize = Math.Max(30, Math.Min(40, crackSize * 0.26));
+                    double sx = cx + 8;
+                    double sy = cy - 6;
+                    double ex = Math.Min(canvasW - pearlSize * 0.65, cx + Math.Min(86, crackSize * 0.55));
+                    double ey = Math.Max(pearlSize * 0.65 + 16.0, cy - Math.Min(72, crackSize * 0.45));
+                    double arcPeak = Math.Max(10.0, Math.Min(32.0, Math.Min(sy, ey) - pearlSize * 0.65));
 
                     if (elapsed < flyEnd)
                     {
@@ -1966,28 +2089,47 @@ namespace DesktopPet.Wpf
                                 pearlRot = new RotateTransform(0);
                                 img.RenderTransform = pearlRot;
                                 pearlOrCreeper = img;
-                                FxCanvas.Children.Add(pearlOrCreeper);
                             }
+                            else
+                            {
+                                // 贴图缺失时兜底绘制发光末影珍珠圆球，保证不会丢珠
+                                var orb = new System.Windows.Shapes.Ellipse
+                                {
+                                    Width = pearlSize * 0.85,
+                                    Height = pearlSize * 0.85,
+                                    Fill = new RadialGradientBrush(
+                                        Color.FromRgb(124, 242, 224),
+                                        Color.FromRgb(16, 84, 78)),
+                                    Stroke = new SolidColorBrush(Color.FromRgb(6, 40, 38)),
+                                    StrokeThickness = 1.5,
+                                    RenderTransformOrigin = new Point(0.5, 0.5)
+                                };
+                                pearlRot = new RotateTransform(0);
+                                orb.RenderTransform = pearlRot;
+                                pearlOrCreeper = orb;
+                            }
+                            FxCanvas.Children.Add(pearlOrCreeper);
                         }
 
                         double p = elapsed / flyEnd;
                         double px = sx + (ex - sx) * p;
-                        double py = sy + (ey - sy) * p - Math.Sin(p * Math.PI) * 38.0;
+                        double py = sy + (ey - sy) * p - Math.Sin(p * Math.PI) * arcPeak;
                         if (pearlOrCreeper != null)
                         {
-                            Canvas.SetLeft(pearlOrCreeper, px - pearlSize * 0.5);
-                            Canvas.SetTop(pearlOrCreeper, py - pearlSize * 0.5);
-                            if (pearlRot != null) pearlRot.Angle = p * 260.0;
-                            if (elapsed >= 0.24)
+                            double drawSize = pearlOrCreeper is FrameworkElement fe && fe.Width > 0 ? fe.Width : pearlSize;
+                            Canvas.SetLeft(pearlOrCreeper, px - drawSize * 0.5);
+                            Canvas.SetTop(pearlOrCreeper, py - drawSize * 0.5);
+                            if (pearlRot != null) pearlRot.Angle = p * 320.0;
+                            if (elapsed >= 0.44)
                             {
-                                double fade = 1.0 - (elapsed - 0.24) / (flyEnd - 0.24);
+                                double fade = 1.0 - (elapsed - 0.44) / (flyEnd - 0.44);
                                 pearlOrCreeper.Opacity = Math.Max(0.0, Math.Min(1.0, fade));
                             }
                         }
                         if (elapsed >= nextTrailAt)
                         {
-                            nextTrailAt += 0.06;
-                            SpawnPixelBurst(px, py, 2, portalPalette, 18, 48, -25, 0.30);
+                            nextTrailAt += 0.05;
+                            SpawnPixelBurst(px, py, 3, portalPalette, 18, 48, -25, 0.34);
                         }
                         StepFxParticles(dt);
                         return;

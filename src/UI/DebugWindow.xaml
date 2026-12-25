@@ -1,0 +1,105 @@
+<Window x:Class="DesktopPet.Wpf.DebugWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.modernwpf.com/2019"
+        ui:WindowHelper.UseModernWindowStyle="True"
+        Title="DeskCraft 开发者调试面板"
+        Width="760" Height="620"
+        MinWidth="640" MinHeight="500"
+        Background="{DynamicResource PetWindowBackgroundBrush}"
+        WindowStartupLocation="CenterScreen">
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="150" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+            <TextBlock Text="DeskCraft 开发者调试面板（Debug / --debug 模式专用）"
+                       FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource PetTextPrimaryBrush}" />
+            <TextBlock x:Name="DataDirText" Margin="0,4,0,0" FontSize="12"
+                       Foreground="{DynamicResource PetTextSecondaryBrush}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <TabControl Grid.Row="1">
+            <TabItem Header="长周期速通">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
+                    <StackPanel>
+                        <TextBlock Text="跳过漫长等待，1秒模拟长周期事件与跨次元足迹："
+                                   Foreground="{DynamicResource PetTextSecondaryBrush}" Margin="0,0,0,10" />
+                        <WrapPanel>
+                            <Button Content="模拟番茄钟完成 (+祝福)" Padding="12,6" Margin="0,0,8,8" Click="OnSimPomodoroClick" />
+                            <Button Content="陪伴天数 +7 天" Padding="12,6" Margin="0,0,8,8" Click="OnAddDays7Click" />
+                            <Button Content="陪伴天数 +30 天" Padding="12,6" Margin="0,0,8,8" Click="OnAddDays30Click" />
+                            <Button Content="清零 MC 摸头冷却" Padding="12,6" Margin="0,0,8,8" Click="OnResetPatCooldownClick" />
+                        </WrapPanel>
+                        <TextBlock Text="注入模拟 MC 足迹：" Foreground="{DynamicResource PetTextSecondaryBrush}" Margin="0,8,0,6" />
+                        <WrapPanel>
+                            <Button Content="注入下界探险足迹" Padding="12,6" Margin="0,0,8,8" Click="OnInjectNetherClick" />
+                            <Button Content="注入末地探险足迹" Padding="12,6" Margin="0,0,8,8" Click="OnInjectEndClick" />
+                            <Button Content="注入冒险阵亡足迹" Padding="12,6" Margin="0,0,8,8" Click="OnInjectDeathClick" />
+                        </WrapPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="窗沿露台诊断">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
+                    <StackPanel>
+                        <WrapPanel Margin="0,0,0,10">
+                            <CheckBox x:Name="PerchToggleCheck" Content="启用窗沿停靠（空中露台）"
+                                      Checked="OnPerchToggleChanged" Unchecked="OnPerchToggleChanged" VerticalAlignment="Center" />
+                            <Button Content="立即刷新诊断" Padding="10,4" Margin="16,0,0,0" Click="OnRefreshPerchClick" />
+                        </WrapPanel>
+                        <Border Background="{DynamicResource PetGlassCardBrush}"
+                                BorderBrush="{DynamicResource PetGlassCardBorderBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="12">
+                            <TextBlock x:Name="PerchDiagText" FontFamily="Consolas" FontSize="12.5"
+                                       Foreground="{DynamicResource PetTextPrimaryBrush}" TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="MC桥接 / 拓印 / 手信">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
+                    <StackPanel>
+                        <WrapPanel Margin="0,0,0,10">
+                            <Button Content="探测 127.0.0.1:28945 /status" Padding="12,6" Margin="0,0,8,8" Click="OnProbeMcClick" />
+                            <Button Content="一键拓印女仆小屋 (9×7×9)" Padding="12,6" Margin="0,0,8,8" Click="OnCaptureHomeClick" />
+                        </WrapPanel>
+                        <WrapPanel Margin="0,0,0,10">
+                            <CheckBox x:Name="DebugLetterBoxCheck" Content="在 Windows 桌面创建《成书》图标信箱"
+                                      Checked="OnLetterBoxToggleChanged" Unchecked="OnLetterBoxToggleChanged" Margin="0,0,16,8" VerticalAlignment="Center" />
+                            <Button Content="立刻生成测试双端手信" Padding="12,6" Margin="0,0,8,8" Click="OnSendTestLetterClick" />
+                            <Button Content="立即同步 MC 来信 / 桌面回信" Padding="12,6" Margin="0,0,8,8" Click="OnSyncLettersClick" />
+                        </WrapPanel>
+                        <WrapPanel>
+                            <Button Content="打开数据目录" Padding="12,6" Margin="0,0,8,8" Click="OnOpenDataDirClick" />
+                            <Button Content="打开信箱目录" Padding="12,6" Margin="0,0,8,8" Click="OnOpenLetterDirClick" />
+                            <Button Content="打开运行日志窗口" Padding="12,6" Margin="0,0,8,8" Click="OnOpenLogWindowClick" />
+                        </WrapPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <Border Grid.Row="2" Margin="0,10,0,0"
+                Background="{DynamicResource PetGlassCardBrush}"
+                BorderBrush="{DynamicResource PetGlassCardBorderBrush}"
+                BorderThickness="1" CornerRadius="8" Padding="8">
+            <TextBox x:Name="DebugOutputBox"
+                     IsReadOnly="True"
+                     BorderThickness="0"
+                     Background="Transparent"
+                     FontFamily="Consolas"
+                     FontSize="12"
+                     Foreground="{DynamicResource PetTextPrimaryBrush}"
+                     TextWrapping="Wrap"
+                     VerticalScrollBarVisibility="Auto" />
+        </Border>
+    </Grid>
+</Window>

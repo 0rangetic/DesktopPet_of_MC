@@ -150,6 +150,10 @@ namespace DesktopPet
         public string LifeEventFrequency { get; set; } = "low"; // low | mid | high
         public List<LifeBlockConfig> LifeBlocks { get; set; } = new List<LifeBlockConfig>();
 
+        // 窗沿空中露台 & 桌面《成书》信箱
+        public bool WindowPerchEnabled { get; set; }
+        public bool DesktopLetterBoxEnabled { get; set; }
+
         internal DesktopPetConfig Clone()
         {
             var copy = (DesktopPetConfig)MemberwiseClone();
@@ -448,7 +452,11 @@ namespace DesktopPet
 
         internal static string ConfigFolder
         {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeskCraft"); }
+            get
+            {
+                string folderName = Program.DebugSandboxMode ? "DeskCraft_Debug" : "DeskCraft";
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), folderName);
+            }
         }
 
         internal static string ConfigPath
@@ -538,6 +546,8 @@ namespace DesktopPet
                 cfg.LifeScheduleEnabled = ReadBool(dict, "LifeScheduleEnabled", cfg.LifeScheduleEnabled);
                 cfg.LifeEventFrequency = ReadString(dict, "LifeEventFrequency", cfg.LifeEventFrequency);
                 cfg.LifeBlocks = ReadLifeBlocks(dict, "LifeBlocks");
+                cfg.WindowPerchEnabled = ReadBool(dict, "WindowPerchEnabled", cfg.WindowPerchEnabled);
+                cfg.DesktopLetterBoxEnabled = ReadBool(dict, "DesktopLetterBoxEnabled", cfg.DesktopLetterBoxEnabled);
                 cfg.Normalize();
                 return cfg;
             }
@@ -651,6 +661,8 @@ namespace DesktopPet
                         { "TotalCompletedPomodoros", config.TotalCompletedPomodoros },
                         { "LifeScheduleEnabled", config.LifeScheduleEnabled },
                         { "LifeEventFrequency", config.LifeEventFrequency ?? "low" },
+                        { "WindowPerchEnabled", config.WindowPerchEnabled },
+                        { "DesktopLetterBoxEnabled", config.DesktopLetterBoxEnabled },
                         { "LifeBlocks", (config.LifeBlocks ?? new List<LifeBlockConfig>()).Select(b => new Dictionary<string, object>
                             {
                                 { "StartMinutes", b.StartMinutes },

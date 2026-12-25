@@ -96,6 +96,11 @@ namespace DesktopPet.Wpf
                 return null;
             }
 
+            if (string.Equals(Path.GetExtension(filePath), ".json", StringComparison.OrdinalIgnoreCase))
+            {
+                return LoadHomeSnapshotJson(filePath, out error);
+            }
+
             try
             {
                 byte[] raw;
@@ -351,6 +356,137 @@ namespace DesktopPet.Wpf
             catch (Exception ex)
             {
                 error = "解析投影失败：" + ex.Message;
+                return null;
+            }
+        }
+
+        private static LitematicModel LoadHomeSnapshotJson(string filePath, out string error)
+        {
+            error = null;
+            try
+            {
+                string json = File.ReadAllText(filePath, Encoding.UTF8);
+                var ser = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
+                var root = ser.DeserializeObject(json) as Dictionary<string, object>;
+                if (root == null)
+                {
+                    error = "无效的家园快照 JSON。";
+                    return null;
+                }
+
+                string maidName = root.ContainsKey("maidName") && root["maidName"] != null ? root["maidName"].ToString() : "";
+                string world = root.ContainsKey("world") && root["world"] != null ? root["world"].ToString() : "";
+                var model = new LitematicModel
+                {
+                    FilePath = filePath,
+                    Name = string.IsNullOrWhiteSpace(maidName)
+                        ? (string.IsNullOrWhiteSpace(world) ? "家园拓印" : world + " 拓印")
+                        : (maidName + "的小屋拓印"),
+                    SizeX = root.ContainsKey("sizeX") ? Convert.ToInt32(root["sizeX"]) : 9,
+                    SizeY = root.ContainsKey("sizeY") ? Convert.ToInt32(root["sizeY"]) : 7,
+                    SizeZ = root.ContainsKey("sizeZ") ? Convert.ToInt32(root["sizeZ"]) : 9
+                };
+
+                var blocksArr = root.ContainsKey("blocks") ? root["blocks"] as object[] : null;
+                if (blocksArr == null || blocksArr.Length == 0)
+                {
+                    error = "家园快照中没有包含任何方块。";
+                    return null;
+                }
+
+                int maxX = 0, maxY = 0, maxZ = 0;
+                foreach (var item in blocksArr)
+                {
+                    var bObj = item as Dictionary<string, object>;
+                    if (bObj == null) continue;
+                    int x = bObj.ContainsKey("x") ? Convert.ToInt32(bObj["x"]) : 0;
+                    int y = bObj.ContainsKey("y") ? Convert.ToInt32(bObj["y"]) : 0;
+                    int z = bObj.ContainsKey("z") ? Convert.ToInt32(bObj["z"]) : 0;
+                    string bName = bObj.ContainsKey("name") && bObj["name"] != null ? bObj["name"].ToString() : "";
+                    if (string.IsNullOrWhiteSpace(bName) ||
+                        bName == "minecraft:air" || bName == "minecraft:cave_air" || bName == "minecraft:void_air" ||
+                        bName == "minecraft:barrier" || bName == "minecraft:structure_void" || bName == "minecraft:light")
+                        continue;
+
+                    var props = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    var keyParts = new List<string>();
+                    var pObj = bObj.ContainsKey("props") ? bObj["props"] as Dictionary<string, object> : null;
+                    if (pObj != null)
+                    {
+                        var sortedKeys = new List<string>(pObj.Keys);
+                        sortedKeys.Sort(StringComparer.Ordinal);
+                        foreach (string pk in sortedKeys)
+                        {
+                            string pv = pObj[pk] != null ? pObj[pk].ToString() : "";
+                            props[pk] = pv;
+                            keyParts.Add(pk + "=" + pv);
+                        }
+                    }
+
+                    var block = new LitematicBlock
+                    {
+                        X = x,
+                        Y = y,
+                        Z = z,
+                        Name = bName,
+                        Properties = props.Count == 0
+                            ? LitematicBlock.EmptyProperties
+                            : new ReadOnlyDictionary<string, string>(props),
+                        StateKey = string.Join(",", keyParts)
+                    };
+                    long packed = LitematicModel.PackCoord(x, y, z);
+                    model.Blocks.Add(block);
+                    model.BlockLookup[packed] = block;
+                    if (IsFullOpaqueCube(block)) model.SolidLookup.Add(packed);
+
+                    if (x > maxX) maxX = x;
+                    if (y > maxY) maxY = y;
+                    if (z > maxZ) maxZ = z;
+                }
+
+                if (model.Blocks.Count == 0)
+                {
+                    error = "家园快照中没有包含任何可见方块。";
+                    return null;
+                }
+
+                model.SizeX = Math.Max(model.SizeX, maxX + 1);
+                model.SizeY = Math.Max(model.SizeY, maxY + 1);
+                model.SizeZ = Math.Max(model.SizeZ, maxZ + 1);
+
+                var anchor = root.ContainsKey("anchor") ? root["anchor"] as Dictionary<string, object> : null;
+                if (anchor != null)
+                {
+                    float ax = anchor.ContainsKey("x") ? Convert.ToSingle(anchor["x"]) : model.SizeX * 0.5f;
+                    float ay = anchor.ContainsKey("y") ? Convert.ToSingle(anchor["y"]) : 2f;
+                    float az = anchor.ContainsKey("z") ? Convert.ToSingle(anchor["z"]) : model.SizeZ * 0.5f;
+                    float yawDeg = anchor.ContainsKey("yawDeg") ? Convert.ToSingle(anchor["yawDeg"]) : 0f;
+                    float yawRad = (float)(-yawDeg * Math.PI / 180.0);
+                    string aName = anchor.ContainsKey("name") && anchor["name"] != null ? anchor["name"].ToString() : maidName;
+
+                    model.HasArmorStand = true;
+                    model.AnchorX = ax;
+                    model.AnchorY = ay;
+                    model.AnchorZ = az;
+                    model.AnchorYawRad = yawRad;
+                    model.ArmorStandName = aName;
+                    model.ArmorStands.Add(new LitematicArmorStand
+                    {
+                        X = ax,
+                        Y = ay,
+                        Z = az,
+                        YawRad = yawRad,
+                        Name = aName,
+                        NumericSlot = 1,
+                        SlotKey = "1"
+                    });
+                }
+
+                return model;
+            }
+            catch (Exception ex)
+            {
+                error = "解析家园快照失败：" + ex.Message;
                 return null;
             }
         }
