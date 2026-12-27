@@ -1,8 +1,8 @@
 # DeskCraft 研发交接与更新日志
 
-- **当前正式版本**：`2.5.1.0`（2026-12-27，存储与性能深度优化：`blocks.zip`单文件无损包 + 图标去重压缩 + Bedrock贴图懒加载 + 增量扫描线光栅器 + 音频FFT预计算 + 离线探活零异常 + 写盘合并 + 1小时长跑零泄漏验收）
-- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.5.1.0`，`954,880 B`）
-- **最近备份**：`backups\DeskCraft_v2.5.0.1_20261227_0809.exe`、`backups\DeskCraft_v2.5.0.0_20261226_0134.exe`
+- **当前正式版本**：`2.5.1.1`（2026-12-27，修复海晶灯等54张动态方块贴图压扁问题 + `MinecraftSkinRenderer`按职责拆分为5个`partial`文件 + 写入代码模块化规则）
+- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.5.1.1`，`953,344 B`）
+- **最近备份**：`backups\DeskCraft_v2.5.1.0_20261227_1530.exe`、`backups\DeskCraft_v2.5.0.1_20261227_0809.exe`
 - **永久归档**：`archive\DeskCraft_v1.30.0.4.exe`（`FileVersion=1.30.0.4`，去播放器化前的最终版）
 - **桥接 Mod**：`desktoppet-bridge-1.2.0.jar`（已编译并安装至 `<MC 1.20.1 实例目录>\mods\`，旧版 `1.1.0` 已移至 `backups\desktoppet-bridge-1.1.0_old.jar`）
 - **版本控制**：git 仓库（基线 `c33ef96`，v2.2 留档 `508c631`，v2.3 留档 `716e3b1`，UI/动画合并 `fad1ef4`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
@@ -29,6 +29,11 @@
 ---
 
 ## 近期版本日志（v1.22.0.0 ~ v2.4.0.0）
+
+### v2.5.1.1 (2026-12-27) — 动态方块贴图首帧裁剪修复与渲染器模块化拆分（antigravity）
+- **修复点**（[MinecraftSkinRenderer.Textures.cs](src/Rendering/MinecraftSkinRenderer.Textures.cs)）：统一`DecodeBitmapToTex2D`/`DecodeBitmapToFrames`，`GetBlockTex`（含overlay）与`GetBlockTexTinted`走`LoadTextureBytes(..., cropVerticalStrip: true)`，修复海晶灯（16×80）等54张垂直拼帧方块贴图压扁问题；自定义Bedrock模型贴图保持`false`防误伤。
+- **架构拆分与规则**（[MinecraftSkinRenderer.cs](src/Rendering/MinecraftSkinRenderer.cs)、[MinecraftSkinRenderer.Scene.cs](src/Rendering/MinecraftSkinRenderer.Scene.cs)、[MinecraftSkinRenderer.Bedrock.cs](src/Rendering/MinecraftSkinRenderer.Bedrock.cs)、[MinecraftSkinRenderer.Rasterizer.cs](src/Rendering/MinecraftSkinRenderer.Rasterizer.cs)、[AGENTS.md](AGENTS.md)）：`MinecraftSkinRenderer.cs`（3746行）拆分为5个`partial`文件（主干、`Scene`、`Textures`、`Bedrock`、`Rasterizer`），`IsEmissiveBlock`收口委托至`MinecraftBlockGeometry.IsEmissiveMaterial`；在`AGENTS.md`新增代码模块化与拆分约定。
+- **验证**：`build.ps1` 0警告0错误，根目录`DeskCraft.exe`版本`2.5.1.1`（`953,344 B`）。
 
 ### v2.5.1.0 (2026-12-27) — 存储与性能深度优化及1小时长跑零泄漏验收（antigravity）
 - **存储打包与图标瘦身**（[BlockTextureAssetStore.cs](src/Rendering/BlockTextureAssetStore.cs)、[app.ico](app.ico)、[DesktopPet.csproj](DesktopPet.csproj)、[App.xaml.cs](src/App/App.xaml.cs)、[build-debug.ps1](build-debug.ps1)）：
