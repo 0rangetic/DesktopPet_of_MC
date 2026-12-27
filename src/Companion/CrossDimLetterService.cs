@@ -42,6 +42,13 @@ namespace DesktopPet.Wpf
 
         private readonly object syncLock = new object();
         private readonly JavaScriptSerializer serializer = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
+        private DateTime cachedLettersWriteUtc = DateTime.MinValue;
+        private Dictionary<string, object> cachedLettersRoot;
+        private DateTime cachedSyncStateWriteUtc = DateTime.MinValue;
+        private SyncStateData cachedSyncState;
+        private string cachedDesktopBoxPath;
+        private bool cachedDesktopBoxChecked;
+        private bool cachedDesktopBoxExists;
 
         internal static string LettersBackupFolder
         {
@@ -282,54 +289,64 @@ namespace DesktopPet.Wpf
                 result.FromMcLetters.Add(rec);
             }
 
-            // B. 扫描桌面信箱中玩家写的回信（回信*.txt / 给*.txt）
-            if (desktopBoxEnabled && Directory.Exists(DesktopLetterBoxFolder))
+            // B. 扫描桌面信箱中玩家写的回信（回信*.txt / 给*.txt）；未启用时完全不访问桌面路径
+            if (desktopBoxEnabled)
             {
-                var syncState = LoadSyncState();
-                bool stateChanged = false;
-                var files = new List<string>();
-                try
+                string boxDir = DesktopLetterBoxFolder;
+                if (!cachedDesktopBoxChecked || !string.Equals(cachedDesktopBoxPath, boxDir, StringComparison.OrdinalIgnoreCase))
                 {
-                    files.AddRange(Directory.GetFiles(DesktopLetterBoxFolder, "回信*.txt"));
-                    files.AddRange(Directory.GetFiles(DesktopLetterBoxFolder, "给*.txt"));
+                    cachedDesktopBoxPath = boxDir;
+                    cachedDesktopBoxExists = Directory.Exists(boxDir);
+                    cachedDesktopBoxChecked = true;
                 }
-                catch { }
-
-                foreach (string file in files)
+                if (cachedDesktopBoxExists && Directory.Exists(boxDir))
                 {
+                    var syncState = LoadSyncState();
+                    bool stateChanged = false;
+                    var files = new List<string>();
                     try
                     {
-                        string name = Path.GetFileName(file);
-                        string stamp = File.GetLastWriteTimeUtc(file).ToString("O");
-                        if (syncState.ProcessedDesktopReplies.TryGetValue(name, out string prevStamp) &&
-                            string.Equals(prevStamp, stamp, StringComparison.Ordinal))
-                        {
-                            continue;
-                        }
-                        string text = File.ReadAllText(file, Encoding.UTF8).Trim();
-                        if (string.IsNullOrWhiteSpace(text)) continue;
-
-                        string title = Path.GetFileNameWithoutExtension(file);
-                        string id = "reply-" + name.GetHashCode().ToString("X8") + "-" + DateTime.UtcNow.ToString("HHmmss");
-                        var pages = SplitPages(text);
-
-                        bool live = mcSync != null && await mcSync.SendLetterToMcAsync(id, title, "你（桌面回信）", pages, "player_reply").ConfigureAwait(false);
-                        if (!live)
-                        {
-                            QueueLetterOfflineToMc(id, title, "你（桌面回信）", pages, "player_reply");
-                        }
-
-                        syncState.ProcessedDesktopReplies[name] = stamp;
-                        stateChanged = true;
-                        result.SentDesktopReplies.Add(title);
+                        files.AddRange(Directory.GetFiles(boxDir, "回信*.txt"));
+                        files.AddRange(Directory.GetFiles(boxDir, "给*.txt"));
                     }
-                    catch (Exception ex)
+                    catch { }
+
+                    foreach (string file in files)
                     {
-                        DesktopPetLogger.Warn("成书手信", "同步桌面回信失败: " + file, ex);
-                    }
-                }
+                        try
+                        {
+                            string name = Path.GetFileName(file);
+                            string stamp = File.GetLastWriteTimeUtc(file).ToString("O");
+                            if (syncState.ProcessedDesktopReplies.TryGetValue(name, out string prevStamp) &&
+                                string.Equals(prevStamp, stamp, StringComparison.Ordinal))
+                            {
+                                continue;
+                            }
+                            string text = File.ReadAllText(file, Encoding.UTF8).Trim();
+                            if (string.IsNullOrWhiteSpace(text)) continue;
 
-                if (stateChanged) SaveSyncState(syncState);
+                            string title = Path.GetFileNameWithoutExtension(file);
+                            string id = "reply-" + name.GetHashCode().ToString("X8") + "-" + DateTime.UtcNow.ToString("HHmmss");
+                            var pages = SplitPages(text);
+
+                            bool live = mcSync != null && await mcSync.SendLetterToMcAsync(id, title, "你（桌面回信）", pages, "player_reply").ConfigureAwait(false);
+                            if (!live)
+                            {
+                                QueueLetterOfflineToMc(id, title, "你（桌面回信）", pages, "player_reply");
+                            }
+
+                            syncState.ProcessedDesktopReplies[name] = stamp;
+                            stateChanged = true;
+                            result.SentDesktopReplies.Add(title);
+                        }
+                        catch (Exception ex)
+                        {
+                            DesktopPetLogger.Warn("成书手信", "同步桌面回信失败: " + file, ex);
+                        }
+                    }
+
+                    if (stateChanged) SaveSyncState(syncState);
+                }
             }
 
             return result;
@@ -511,9 +528,22 @@ namespace DesktopPet.Wpf
         {
             if (File.Exists(SharedLettersJsonPath))
             {
+                DateTime mtime = File.GetLastWriteTimeUtc(SharedLettersJsonPath);
+                if (cachedLettersRoot != null && mtime == cachedLettersWriteUtc)
+                    return cachedLettersRoot;
                 string raw = File.ReadAllText(SharedLettersJsonPath, Encoding.UTF8);
                 var parsed = serializer.Deserialize<Dictionary<string, object>>(raw);
-                if (parsed != null) return parsed;
+                if (parsed != null)
+                {
+                    cachedLettersRoot = parsed;
+                    cachedLettersWriteUtc = mtime;
+                    return parsed;
+                }
+            }
+            else
+            {
+                cachedLettersRoot = null;
+                cachedLettersWriteUtc = DateTime.MinValue;
             }
             return new Dictionary<string, object>
             {
@@ -533,6 +563,8 @@ namespace DesktopPet.Wpf
                 File.Replace(tmp, SharedLettersJsonPath, null);
             else
                 File.Move(tmp, SharedLettersJsonPath);
+            cachedLettersRoot = root;
+            cachedLettersWriteUtc = File.GetLastWriteTimeUtc(SharedLettersJsonPath);
         }
 
         private static List<Dictionary<string, object>> GetDictList(Dictionary<string, object> root, string key)
@@ -580,10 +612,19 @@ namespace DesktopPet.Wpf
 
         private SyncStateData LoadSyncState()
         {
-            var state = new SyncStateData();
             try
             {
-                if (!File.Exists(SyncStateJsonPath)) return state;
+                if (!File.Exists(SyncStateJsonPath))
+                {
+                    cachedSyncState = null;
+                    cachedSyncStateWriteUtc = DateTime.MinValue;
+                    return new SyncStateData();
+                }
+                DateTime mtime = File.GetLastWriteTimeUtc(SyncStateJsonPath);
+                if (cachedSyncState != null && mtime == cachedSyncStateWriteUtc)
+                    return cachedSyncState;
+
+                var state = new SyncStateData();
                 var dict = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(SyncStateJsonPath, Encoding.UTF8));
                 if (dict == null) return state;
                 if (dict.TryGetValue("lastAutoLetterUtc", out object lv)) state.LastAutoLetterUtc = Convert.ToString(lv) ?? "";
@@ -602,9 +643,12 @@ namespace DesktopPet.Wpf
                         state.ProcessedDesktopReplies[kv.Key] = Convert.ToString(kv.Value) ?? "";
                     }
                 }
+                cachedSyncState = state;
+                cachedSyncStateWriteUtc = mtime;
+                return state;
             }
             catch { }
-            return state;
+            return new SyncStateData();
         }
 
         private void SaveSyncState(SyncStateData state)
@@ -619,6 +663,8 @@ namespace DesktopPet.Wpf
                     { "processedReplies", state.ProcessedDesktopReplies }
                 };
                 File.WriteAllText(SyncStateJsonPath, serializer.Serialize(payload), Encoding.UTF8);
+                cachedSyncState = state;
+                cachedSyncStateWriteUtc = File.GetLastWriteTimeUtc(SyncStateJsonPath);
             }
             catch { }
         }

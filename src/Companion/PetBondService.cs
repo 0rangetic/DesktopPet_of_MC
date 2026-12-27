@@ -61,6 +61,9 @@ namespace DesktopPet.Wpf
 
         private readonly string path;
         private readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
+        private bool moodDirtyPendingSave;
+        private DateTime lastTickSaveUtc = DateTime.UtcNow;
+        private double lastSavedMoodSum = double.NaN;
 
         /// <summary>关系系统总开关。关掉后行为完全回到没有状态时的样子。</summary>
         internal bool Enabled { get; set; } = true;
@@ -206,24 +209,51 @@ namespace DesktopPet.Wpf
             return 0;
         }
 
-        /// <summary>心情向中位缓慢回落。由 1 分钟一次的轻量定时器驱动，不进渲染循环。</summary>
+        /// <summary>心情向中位缓慢回落。由 1 分钟一次的轻量定时器驱动，不进渲染循环；合并写盘降低 SSD 频写。</summary>
         internal void Tick(TimeSpan elapsed)
         {
             if (!Enabled || elapsed.TotalSeconds <= 0) return;
             double k = 1.0 - Math.Exp(-elapsed.TotalHours / 4.0);
             lock (syncLock)
             {
-                bool dirty = false;
+                bool changed = false;
+                double moodSum = 0.0;
                 foreach (var state in states.Values)
                 {
                     double next = state.Mood + (0.5 - state.Mood) * k;
                     if (Math.Abs(next - state.Mood) > 0.0005)
                     {
                         state.Mood = next;
-                        dirty = true;
+                        changed = true;
+                    }
+                    moodSum += state.Mood;
+                }
+                if (changed) moodDirtyPendingSave = true;
+                if (moodDirtyPendingSave)
+                {
+                    DateTime now = DateTime.UtcNow;
+                    bool deltaEnough = double.IsNaN(lastSavedMoodSum) || Math.Abs(moodSum - lastSavedMoodSum) >= 0.02;
+                    if (deltaEnough || (now - lastTickSaveUtc).TotalMinutes >= 10.0)
+                    {
+                        lastSavedMoodSum = moodSum;
+                        lastTickSaveUtc = now;
+                        moodDirtyPendingSave = false;
+                        Save();
                     }
                 }
-                if (dirty) Save();
+            }
+        }
+
+        internal void Flush()
+        {
+            lock (syncLock)
+            {
+                if (moodDirtyPendingSave)
+                {
+                    moodDirtyPendingSave = false;
+                    lastTickSaveUtc = DateTime.UtcNow;
+                    Save();
+                }
             }
         }
 

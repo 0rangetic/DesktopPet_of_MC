@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -142,6 +143,17 @@ namespace DesktopPet.Wpf
         private readonly Dictionary<string, int> dailyPatFavSent = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, DateTime> lastPatFavUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, double> offlineHungerByUuid = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> lastSavedOfflineHungerInt = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private bool offlineHungerDirty;
+        private DateTime lastOfflineHungerSaveUtc = DateTime.UtcNow;
+        private DateTime nextOfflineProbeUtc = DateTime.MinValue;
+        private static readonly Dictionary<string, Tuple<string, DateTime, McMaidSnapshot>> BackupDatCache =
+            new Dictionary<string, Tuple<string, DateTime, McMaidSnapshot>>(StringComparer.OrdinalIgnoreCase);
+        private DateTime cachedDiaryWriteUtc = DateTime.MinValue;
+        private Dictionary<string, object> cachedDiaryRoot;
+        private DateTime cachedPassportWriteUtc = DateTime.MinValue;
+        private McPassportInfo cachedPassportInfo;
+        private bool cachedPassportExists;
         private string dailyQuotaDate = "";
 
         public bool IsMcOnline { get; private set; }
@@ -204,10 +216,17 @@ namespace DesktopPet.Wpf
 
         public async Task<List<McMaidSnapshot>> RefreshAsync(IEnumerable<string> savePaths)
         {
-            List<McMaidSnapshot> live = await TryFetchLiveMaidsAsync().ConfigureAwait(false);
+            List<McMaidSnapshot> live = null;
+            DateTime nowUtc = DateTime.UtcNow;
+            bool shouldProbe = IsMcOnline || nowUtc >= nextOfflineProbeUtc;
+            if (shouldProbe)
+            {
+                live = await TryFetchLiveMaidsAsync().ConfigureAwait(false);
+            }
             if (live != null)
             {
                 IsMcOnline = true;
+                nextOfflineProbeUtc = DateTime.MinValue;
                 LastSyncUtc = DateTime.UtcNow;
                 lock (syncLock)
                 {
@@ -226,6 +245,11 @@ namespace DesktopPet.Wpf
                 return live;
             }
 
+            if (shouldProbe)
+            {
+                // 连续离线后将 HTTP 探活间隔平滑退避至 30s，减少无意义的异常展开与端口探测
+                nextOfflineProbeUtc = nowUtc.AddSeconds(30);
+            }
             IsMcOnline = false;
             LiveWorldName = "";
             var offlineList = new List<McMaidSnapshot>();
@@ -341,21 +365,43 @@ namespace DesktopPet.Wpf
             lock (syncLock)
             {
                 if (offlineHungerByUuid.Count == 0) return;
-                bool dirty = false;
+                bool intChanged = false;
+                bool anyChanged = false;
                 foreach (string uuid in offlineHungerByUuid.Keys.ToList())
                 {
                     double cur = offlineHungerByUuid[uuid];
                     if (cur <= 0.0) continue;
                     double next = Math.Max(0.0, cur - drop);
                     offlineHungerByUuid[uuid] = next;
-                    dirty = true;
+                    anyChanged = true;
+                    int nextInt = Math.Max(0, Math.Min(20, (int)Math.Round(next)));
+                    int prevSavedInt;
+                    if (!lastSavedOfflineHungerInt.TryGetValue(uuid, out prevSavedInt) || prevSavedInt != nextInt)
+                    {
+                        intChanged = true;
+                    }
                     McMaidSnapshot snap;
                     if (cachedMaids.TryGetValue(uuid, out snap) && !snap.FromLiveBridge)
                     {
-                        snap.Hunger = Math.Max(0, Math.Min(20, (int)Math.Round(next)));
+                        snap.Hunger = nextInt;
                     }
                 }
-                if (dirty) SaveOfflineHunger();
+                if (anyChanged) offlineHungerDirty = true;
+                if (offlineHungerDirty && (intChanged || (DateTime.UtcNow - lastOfflineHungerSaveUtc).TotalMinutes >= 10.0))
+                {
+                    SaveOfflineHunger();
+                }
+            }
+        }
+
+        public void Flush()
+        {
+            lock (syncLock)
+            {
+                if (offlineHungerDirty)
+                {
+                    SaveOfflineHunger();
+                }
             }
         }
 
@@ -523,8 +569,25 @@ namespace DesktopPet.Wpf
                 taskName);
         }
 
+        private const int BridgePort = 28945;
+
+        private static bool IsBridgePortListening()
+        {
+            try
+            {
+                var listeners = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
+                for (int i = 0; i < listeners.Length; i++)
+                {
+                    if (listeners[i].Port == BridgePort) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
         private async Task<List<McMaidSnapshot>> TryFetchLiveMaidsAsync()
         {
+            if (!IsBridgePortListening()) return null;
             try
             {
                 string json = await HttpRequestAsync("GET", BridgeBaseUrl + "/maids", null).ConfigureAwait(false);
@@ -841,7 +904,30 @@ namespace DesktopPet.Wpf
                         .FirstOrDefault();
                     if (latest == null) continue;
 
-                    McMaidSnapshot snap = ParseMaidBackupDat(latest.FullName, maidUuid);
+                    string cacheKey = maidDir;
+                    DateTime mtime = latest.LastWriteTimeUtc;
+                    McMaidSnapshot snap = null;
+                    lock (BackupDatCache)
+                    {
+                        Tuple<string, DateTime, McMaidSnapshot> hit;
+                        if (BackupDatCache.TryGetValue(cacheKey, out hit) &&
+                            string.Equals(hit.Item1, latest.FullName, StringComparison.OrdinalIgnoreCase) &&
+                            hit.Item2 == mtime)
+                        {
+                            snap = hit.Item3;
+                        }
+                    }
+                    if (snap == null)
+                    {
+                        snap = ParseMaidBackupDat(latest.FullName, maidUuid);
+                        if (snap != null)
+                        {
+                            lock (BackupDatCache)
+                            {
+                                BackupDatCache[cacheKey] = Tuple.Create(latest.FullName, mtime, snap);
+                            }
+                        }
+                    }
                     if (snap != null) list.Add(snap);
                 }
             }
@@ -1157,8 +1243,14 @@ namespace DesktopPet.Wpf
                 Directory.CreateDirectory(DesktopPetStore.ConfigFolder);
                 string path = Path.Combine(DesktopPetStore.ConfigFolder, OfflineHungerFileName);
                 var outDict = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                lastSavedOfflineHungerInt.Clear();
                 foreach (var kv in offlineHungerByUuid)
+                {
                     outDict[kv.Key] = Math.Round(kv.Value, 3);
+                    lastSavedOfflineHungerInt[kv.Key] = Math.Max(0, Math.Min(20, (int)Math.Round(kv.Value)));
+                }
+                offlineHungerDirty = false;
+                lastOfflineHungerSaveUtc = DateTime.UtcNow;
                 File.WriteAllText(path, serializer.Serialize(outDict), new UTF8Encoding(false));
             }
             catch { }
@@ -1800,19 +1892,22 @@ namespace DesktopPet.Wpf
         public async Task<List<McFootprintItem>> PullNewMcFootprintsAsync()
         {
             List<McFootprintItem> all = null;
-            try
+            if (IsMcOnline)
             {
-                string json = await HttpRequestAsync("GET", BridgeBaseUrl + "/diary", null).ConfigureAwait(false);
-                if (!string.IsNullOrEmpty(json))
+                try
                 {
-                    var obj = serializer.Deserialize<Dictionary<string, object>>(json);
-                    if (obj != null && obj.TryGetValue("footprints", out object fpObj))
+                    string json = await HttpRequestAsync("GET", BridgeBaseUrl + "/diary", null).ConfigureAwait(false);
+                    if (!string.IsNullOrEmpty(json))
                     {
-                        all = ParseFootprints(fpObj);
+                        var obj = serializer.Deserialize<Dictionary<string, object>>(json);
+                        if (obj != null && obj.TryGetValue("footprints", out object fpObj))
+                        {
+                            all = ParseFootprints(fpObj);
+                        }
                     }
                 }
+                catch { }
             }
-            catch { }
 
             if (all == null)
             {
@@ -1891,9 +1986,22 @@ namespace DesktopPet.Wpf
             {
                 if (File.Exists(CrossDiaryPath))
                 {
+                    DateTime mtime = File.GetLastWriteTimeUtc(CrossDiaryPath);
+                    if (cachedDiaryRoot != null && mtime == cachedDiaryWriteUtc)
+                        return cachedDiaryRoot;
                     string raw = File.ReadAllText(CrossDiaryPath, Encoding.UTF8);
                     var dict = serializer.Deserialize<Dictionary<string, object>>(raw);
-                    if (dict != null) return dict;
+                    if (dict != null)
+                    {
+                        cachedDiaryRoot = dict;
+                        cachedDiaryWriteUtc = mtime;
+                        return dict;
+                    }
+                }
+                else
+                {
+                    cachedDiaryRoot = null;
+                    cachedDiaryWriteUtc = DateTime.MinValue;
                 }
             }
             catch { }
@@ -1910,6 +2018,8 @@ namespace DesktopPet.Wpf
                 File.WriteAllText(tmp, serializer.Serialize(root), Encoding.UTF8);
                 if (File.Exists(CrossDiaryPath)) File.Delete(CrossDiaryPath);
                 File.Move(tmp, CrossDiaryPath);
+                cachedDiaryRoot = root;
+                cachedDiaryWriteUtc = File.GetLastWriteTimeUtc(CrossDiaryPath);
             }
             catch { }
         }
@@ -1956,11 +2066,20 @@ namespace DesktopPet.Wpf
         {
             try
             {
-                if (!File.Exists(PassportPath)) return null;
+                if (!File.Exists(PassportPath))
+                {
+                    cachedPassportExists = false;
+                    cachedPassportInfo = null;
+                    cachedPassportWriteUtc = DateTime.MinValue;
+                    return null;
+                }
+                DateTime mtime = File.GetLastWriteTimeUtc(PassportPath);
+                if (cachedPassportExists && mtime == cachedPassportWriteUtc)
+                    return cachedPassportInfo;
                 string raw = File.ReadAllText(PassportPath, Encoding.UTF8);
                 var dict = serializer.Deserialize<Dictionary<string, object>>(raw);
                 if (dict == null) return null;
-                return new McPassportInfo
+                var info = new McPassportInfo
                 {
                     Version = ReadInt(dict, "version", 1),
                     Status = ReadStr(dict, "status", ""),
@@ -1977,6 +2096,10 @@ namespace DesktopPet.Wpf
                     McVersion = ReadStr(dict, "mcVersion", ""),
                     TlmVersion = ReadStr(dict, "tlmVersion", "")
                 };
+                cachedPassportExists = true;
+                cachedPassportWriteUtc = mtime;
+                cachedPassportInfo = info;
+                return info;
             }
             catch
             {

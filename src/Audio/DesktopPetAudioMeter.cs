@@ -13,6 +13,43 @@ namespace DesktopPet
     /// </summary>
     internal sealed class DesktopPetAudioMeter : IDisposable
     {
+        private const int FftSize = 512;
+        private static readonly float[] HannWindow;
+        private static readonly int[] FftBitRev;
+        private static readonly float[] FftStageCos;
+        private static readonly float[] FftStageSin;
+        private static readonly int[] BandEdges = { 1, 2, 4, 10, 24, 58, 140 };
+        private static readonly float[] BandGains = { 1.0f, 1.35f, 1.8f, 2.5f, 3.6f, 5.2f };
+
+        static DesktopPetAudioMeter()
+        {
+            HannWindow = new float[FftSize];
+            FftBitRev = new int[FftSize];
+            for (int i = 0; i < FftSize; i++)
+            {
+                HannWindow[i] = 0.5f * (1f - (float)Math.Cos(2.0 * Math.PI * i / (FftSize - 1)));
+                int j = 0;
+                int x = i;
+                for (int bit = FftSize >> 1; bit > 0; bit >>= 1)
+                {
+                    j = (j << 1) | (x & 1);
+                    x >>= 1;
+                }
+                FftBitRev[i] = j;
+            }
+
+            const int stages = 9; // log2(512)
+            FftStageCos = new float[stages];
+            FftStageSin = new float[stages];
+            for (int s = 0; s < stages; s++)
+            {
+                int len = 2 << s;
+                double ang = -2.0 * Math.PI / len;
+                FftStageCos[s] = (float)Math.Cos(ang);
+                FftStageSin[s] = (float)Math.Sin(ang);
+            }
+        }
+
         private readonly object lifecycle = new object();
         private CancellationTokenSource cts;
         private Thread worker;
@@ -218,7 +255,7 @@ namespace DesktopPet
                     float shortEnergyAvg = 0.15f; // ~1.5s 窗口
                     float longEnergyAvg = 0.15f;  // ~15s 窗口
                     long silentTicks = 0;
-                    const int FftSize = 512;
+                    bool bandsZeroedInSilence = false;
                     float[] fftRing = new float[FftSize];
                     int fftWritePos = 0;
                     float[] fftRe = new float[FftSize];
@@ -234,8 +271,34 @@ namespace DesktopPet
                             int packetFrames = capture.GetNextPacketSize();
                             if (packetFrames <= 0)
                             {
+                                bool inDeepSilence = silentTicks > 45 && smoothEnergy < 1e-4f && smoothBeat < 1e-4f;
+                                if (inDeepSilence)
+                                {
+                                    if (!bandsZeroedInSilence && IsCurrentSession(token, gen))
+                                    {
+                                        smoothEnergy = 0f;
+                                        smoothBeat = 0f;
+                                        energy = 0f;
+                                        beatImpulse = 0f;
+                                        netEaseActive = false;
+                                        lock (bandsLock)
+                                        {
+                                            for (int b = 0; b < 6; b++)
+                                            {
+                                                smoothBands[b] = 0f;
+                                                bands[b] = 0f;
+                                            }
+                                        }
+                                        bandsZeroedInSilence = true;
+                                    }
+                                    Thread.Sleep(50);
+                                    continue;
+                                }
+
                                 smoothEnergy *= 0.90f;
                                 smoothBeat *= 0.86f;
+                                if (smoothEnergy < 1e-4f) smoothEnergy = 0f;
+                                if (smoothBeat < 1e-4f) smoothBeat = 0f;
                                 if (IsCurrentSession(token, gen))
                                 {
                                     energy = smoothEnergy;
@@ -245,6 +308,7 @@ namespace DesktopPet
                                         for (int b = 0; b < 6; b++)
                                         {
                                             smoothBands[b] *= 0.86f;
+                                            if (smoothBands[b] < 1e-4f) smoothBands[b] = 0f;
                                             bands[b] = smoothBands[b];
                                         }
                                     }
@@ -256,6 +320,7 @@ namespace DesktopPet
                                 continue;
                             }
 
+                            bool hadAudibleSamples = false;
                             while (packetFrames > 0 && IsCurrentSession(token, gen))
                             {
                                 int numFrames;
@@ -269,6 +334,10 @@ namespace DesktopPet
                                         {
                                             smoothEnergy *= 0.88f;
                                             smoothBeat *= 0.84f;
+                                            if (smoothEnergy < 1e-4f) smoothEnergy = 0f;
+                                            if (smoothBeat < 1e-4f) smoothBeat = 0f;
+                                            silentTicks++;
+                                            if (silentTicks > 45 && IsCurrentSession(token, gen)) netEaseActive = false;
                                         }
                                         else
                                         {
@@ -307,15 +376,6 @@ namespace DesktopPet
                                                 fftWritePos = (fftWritePos + 1) & (FftSize - 1);
                                             }
 
-                                            UpdateSpectrumBands(fftRing, fftWritePos, fftRe, fftIm, smoothBands, sensitivity);
-                                            if (IsCurrentSession(token, gen))
-                                            {
-                                                lock (bandsLock)
-                                                {
-                                                    for (int b = 0; b < 6; b++) bands[b] = smoothBands[b];
-                                                }
-                                            }
-
                                             float rms = (float)Math.Sqrt(sumSq / numFrames);
                                             float bassRms = (float)Math.Sqrt(bassSq / numFrames);
 
@@ -346,6 +406,8 @@ namespace DesktopPet
                                             if (rms > 0.002f)
                                             {
                                                 silentTicks = 0;
+                                                bandsZeroedInSilence = false;
+                                                hadAudibleSamples = true;
                                                 netEaseActive = true;
                                             }
                                             else
@@ -368,6 +430,31 @@ namespace DesktopPet
                                 }
                                 packetFrames = capture.GetNextPacketSize();
                             }
+
+                            if (hadAudibleSamples && IsCurrentSession(token, gen))
+                            {
+                                UpdateSpectrumBands(fftRing, fftWritePos, fftRe, fftIm, smoothBands, sensitivity);
+                                lock (bandsLock)
+                                {
+                                    for (int b = 0; b < 6; b++) bands[b] = smoothBands[b];
+                                }
+                            }
+                            else if (!bandsZeroedInSilence && IsCurrentSession(token, gen))
+                            {
+                                bool anyNonZero = false;
+                                lock (bandsLock)
+                                {
+                                    for (int b = 0; b < 6; b++)
+                                    {
+                                        smoothBands[b] *= 0.86f;
+                                        if (smoothBands[b] < 1e-4f) smoothBands[b] = 0f;
+                                        else anyNonZero = true;
+                                        bands[b] = smoothBands[b];
+                                    }
+                                }
+                                if (!anyNonZero && silentTicks > 45 && smoothEnergy < 1e-4f && smoothBeat < 1e-4f)
+                                    bandsZeroedInSilence = true;
+                            }
                         }
                     }
                     finally
@@ -380,33 +467,23 @@ namespace DesktopPet
 
         private static void UpdateSpectrumBands(float[] ring, int writePos, float[] re, float[] im, float[] smoothBands, float sens)
         {
-            const int N = 512;
+            const int N = FftSize;
             for (int i = 0; i < N; i++)
             {
-                float w = 0.5f * (1f - (float)Math.Cos(2.0 * Math.PI * i / (N - 1))); // Hann window
-                re[i] = ring[(writePos + i) & (N - 1)] * w;
+                re[FftBitRev[i]] = ring[(writePos + i) & (N - 1)] * HannWindow[i];
                 im[i] = 0f;
             }
 
-            // In-place Radix-2 Cooley-Tukey FFT
-            for (int i = 1, j = 0; i < N; i++)
+            // In-place Radix-2 Cooley-Tukey FFT（复用预计算旋转因子与位反转表，零分配）
+            int stage = 0;
+            for (int len = 2; len <= N; len <<= 1, stage++)
             {
-                int bit = N >> 1;
-                for (; (j & bit) != 0; bit >>= 1) j ^= bit;
-                j ^= bit;
-                if (i < j)
-                {
-                    float tr = re[i]; re[i] = re[j]; re[j] = tr;
-                }
-            }
-            for (int len = 2; len <= N; len <<= 1)
-            {
-                double ang = -2.0 * Math.PI / len;
-                float wlenR = (float)Math.Cos(ang), wlenI = (float)Math.Sin(ang);
+                float wlenR = FftStageCos[stage];
+                float wlenI = FftStageSin[stage];
+                int half = len >> 1;
                 for (int i = 0; i < N; i += len)
                 {
                     float wr = 1f, wi = 0f;
-                    int half = len >> 1;
                     for (int j = 0; j < half; j++)
                     {
                         float ur = re[i + j], ui = im[i + j];
@@ -422,17 +499,17 @@ namespace DesktopPet
             }
 
             // 44100 / 512 ≈ 86.1 Hz per bin; 6 logarithmic bands with high-freq compensation
-            int[] edges = { 1, 2, 4, 10, 24, 58, 140 };
-            float[] gains = { 1.0f, 1.35f, 1.8f, 2.5f, 3.6f, 5.2f };
             for (int b = 0; b < 6; b++)
             {
                 float sum = 0f;
-                int cnt = edges[b + 1] - edges[b];
-                for (int k = edges[b]; k < edges[b + 1]; k++)
+                int start = BandEdges[b];
+                int end = BandEdges[b + 1];
+                int cnt = end - start;
+                for (int k = start; k < end; k++)
                 {
                     sum += (float)Math.Sqrt(re[k] * re[k] + im[k] * im[k]);
                 }
-                float mag = (sum / Math.Max(1, cnt)) * (0.045f * gains[b] * sens);
+                float mag = (sum / Math.Max(1, cnt)) * (0.045f * BandGains[b] * sens);
                 float val = Math.Min(1f, mag);
                 // 快起慢落 (Attack / Decay)
                 smoothBands[b] = val > smoothBands[b]

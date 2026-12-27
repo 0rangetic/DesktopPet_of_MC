@@ -1,8 +1,8 @@
 # DeskCraft 研发交接与更新日志
 
-- **当前正式版本**：`2.5.0.1`（2026-12-26，补丁：高档位烘焙限制≤1024 + 共享缓冲按需收缩 + LOH非阻塞自动紧缩）
-- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.5.0.1`）
-- **最近备份**：`backups\DeskCraft_v2.5.0.0_20261226_0134.exe`、`backups\DeskCraft_v2.4.1.0_20261226_0048.exe`
+- **当前正式版本**：`2.5.1.0`（2026-12-27，存储与性能深度优化：`blocks.zip`单文件无损包 + 图标去重压缩 + Bedrock贴图懒加载 + 增量扫描线光栅器 + 音频FFT预计算 + 离线探活零异常 + 写盘合并 + 1小时长跑零泄漏验收）
+- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.5.1.0`，`954,880 B`）
+- **最近备份**：`backups\DeskCraft_v2.5.0.1_20261227_0809.exe`、`backups\DeskCraft_v2.5.0.0_20261226_0134.exe`
 - **永久归档**：`archive\DeskCraft_v1.30.0.4.exe`（`FileVersion=1.30.0.4`，去播放器化前的最终版）
 - **桥接 Mod**：`desktoppet-bridge-1.2.0.jar`（已编译并安装至 `<MC 1.20.1 实例目录>\mods\`，旧版 `1.1.0` 已移至 `backups\desktoppet-bridge-1.1.0_old.jar`）
 - **版本控制**：git 仓库（基线 `c33ef96`，v2.2 留档 `508c631`，v2.3 留档 `716e3b1`，UI/动画合并 `fad1ef4`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
@@ -12,7 +12,7 @@
   2. 存档家园微缩拓印：点击「拓印女仆小屋(9×7×9)」或执行 `/deskcraft snapshot`
   3. 双端《成书》手信：`/deskcraft debug letter` 发放测试成书放入讲台/雕纹书架；《书与笔》抄送寄回桌面
   4. 跨次元魂符：背包未清空拒绝、正常转出/转入新存档与再次导入被拒
-- **更新时间**：`2026-12-26`
+- **更新时间**：`2026-12-27`
 
 ---
 
@@ -29,6 +29,20 @@
 ---
 
 ## 近期版本日志（v1.22.0.0 ~ v2.4.0.0）
+
+### v2.5.1.0 (2026-12-27) — 存储与性能深度优化及1小时长跑零泄漏验收（antigravity）
+- **存储打包与图标瘦身**（[BlockTextureAssetStore.cs](src/Rendering/BlockTextureAssetStore.cs)、[app.ico](app.ico)、[DesktopPet.csproj](DesktopPet.csproj)、[App.xaml.cs](src/App/App.xaml.cs)、[build-debug.ps1](build-debug.ps1)）：
+  - 将`assets/block/`1,112个散装PNG打包为`assets/blocks.zip`（DEFLATED-9，431,388B，1,112/1,112 SHA-256字节级一致）；`assets/`文件数`1,137→26`（`-97.7%`），NTFS 4KB簇占用`4,960KB→900KB`（`-81.9%`）。兼容散装材质包优先与旧`assets\block`路径回退；`ZipArchive`改用一次性`MemoryStream`并在场景/裂纹加载完毕后立即`ReleaseArchive()`（消除.NET Framework 4.8逐条目4KB读放大）。
+  - `app.ico`的128×128帧无损转PNG-in-ICO（`105.5KB→41.1KB`，`-61.0%`）；移除重复清单资源`DesktopPet.AppIcon.ico`改由`Icon.ExtractAssociatedIcon`提取；11个`assets/ui/*.png`无损zlib-9重压（省1,304B）。正式版`DeskCraft.exe`体积`1,120,256B→954,880B`（`-14.8%`）。
+- **懒加载与渲染热路径提速**（[BedrockModelLoader.cs](src/Rendering/BedrockModelLoader.cs)、[MinecraftSkinRenderer.cs](src/Rendering/MinecraftSkinRenderer.cs)、[MinecraftBlockModelLoader.cs](src/Rendering/MinecraftBlockModelLoader.cs)、[DesktopPetWindow.xaml.cs](src/UI/DesktopPetWindow.xaml.cs)）：
+  - Bedrock变体贴图仅校验前24字节PNG头并按需解码/切换释放；新增帧级相机投影参数缓存、零旋转快速路径、扫描线精确X裁剪增量`RasterTriangle`（基准测试180三角面@768×768由`105.08ms→54.42ms`，`1.93×`提速且`alphaEdgeDiff=0`）、`PollLightingTune`轮询`1s→5s`及HWND/DPI缓存。
+- **音频FFT与后台零异常/零I/O优化**（[DesktopPetAudioMeter.cs](src/Audio/DesktopPetAudioMeter.cs)、[McMaidSyncService.cs](src/Companion/McMaidSyncService.cs)、[CrossDimLetterService.cs](src/Companion/CrossDimLetterService.cs)、[PetBondService.cs](src/Companion/PetBondService.cs)、[DesktopPetController.cs](src/App/DesktopPetController.cs)）：
+  - 预计算FFT窗函数/位反转表/旋转因子并移至排空包后计算，深静音稳态停止写零并将轮询间隔升至50ms；
+  - 新增`IsBridgePortListening()`（`GetActiveTcpListeners()`）消除MC离线时HTTP连接异常展开，结合30s退避与离线跳过`/diary`；新增`BackupDatCache`及JSON `LastWriteTimeUtc`缓存；`PetBondService.Tick`与`McMaidSyncService.TickOfflineHunger`实施写盘合并并在`Dispose()`调用`Flush()`。
+- **验证与1小时长跑（`--debug-sandbox`，AMD Ryzen 9 8940HX）**：
+  - 构建：`build.ps1`与`build-debug.ps1`均0警告0错误；`blocks.zip`1,112/1,112 SHA-256一致；`Icon.ExtractAssociatedIcon`与128×128 `app.ico`校验通过。
+  - 3分钟同条件对比：`Wake/Idle`同姿态`Cpu1C` `10.83%→9.60%`（`-11.4%`），`WsMB` `213.19→198.06MB`（`-7.1%`），`PmMB` `191.77→190.13MB`，线程`22.36→17.67`（`-21.0%`），句柄`1,802→1,692`（`-6.1%`），启动异常`16→0`，3分钟异常`192→1`（`-99.5%`），启动读I/O `1,154→850`（`-26.3%`），稳态读写I/O `192/3→0/0`。
+  - 1小时连续运行（59.85m / 359点，`Study` 30fps）：`Cpu1C`均值`15.57%`（整机`0.49%`、斜率`-0.069%/h`），`WsMB`斜率`-9.76MB/h`，`PmMB`斜率`-0.86MB/h`，`HeapMB`斜率`-0.35MB/h`，`LOH`恒定`17.79MB`（`+0.000MB/h`），`GDI`恒定`36`（`+0.000/h`），句柄斜率`-4.26/h`，`GC` `+84/+7/+1`，异常仅`+10/h`（较基线折算`-99.7%`），1小时磁盘读写增量严格为`0/0`，日志`0 WARN / 0 ERROR`。
 
 ### v2.5.0.1 (2026-12-26) — 高档位缓冲收缩与LOH自动紧缩补丁（antigravity）
 - **LOH与内存回落**（[MinecraftSkinRenderer.cs](src/Rendering/MinecraftSkinRenderer.cs)、[DesktopPetWindow.xaml.cs](src/UI/DesktopPetWindow.xaml.cs)、[SettingsWindow.xaml.cs](src/UI/SettingsWindow.xaml.cs)）：限制静态场景烘焙缓冲仅在`≤1024`档常驻；新增`TrimScratchBuffers(activeMaxDim)`与带10s冷却的非阻塞`CompactLohIfIdle()`，在降档/全隐藏/关闭设置页时自动释放或收缩共享缓冲并紧缩LOH碎片。
@@ -179,3 +193,4 @@
   - 新增 [HomeSnapshotStorage.java](mc-bridge-mod/src/main/java/com/desktoppet/bridge/HomeSnapshotStorage.java) 与 [CrossDimLetterStorage.java](mc-bridge-mod/src/main/java/com/desktoppet/bridge/CrossDimLetterStorage.java)，编入 `desktoppet-bridge-1.2.0.jar` 并安装至 `mods/`（旧 `1.1.0` 已移至 `backups\desktoppet-bridge-1.1.0_old.jar`）；桌面端接入 [LitematicParser.cs](src/Rendering/LitematicParser.cs) JSON 快照直读与 [CrossDimLetterService.cs](src/Companion/CrossDimLetterService.cs) 桌面《成书》图标信箱。
   - 验证：`build-debug.ps1`（Debug 0 警告 0 错误）、`dotnet build -c Release -p:Platform=x64`（Release 0 警告 0 错误）、Gradle `1.2.0` 编译通过。
 - 2026-12-25 antigravity：正式发布 `v2.4.0.0` 至根目录 `DeskCraft.exe`（备份 `DeskCraft_v2.3.0.0_20261225_2130.exe`，清理 `v2.1.0.0` 旧备份）；合入 `8904502`/`dbe6ba1` 后修复窗沿停靠 Z 序回退/延迟/最大化判定、末影珍珠离场可视性与资源同步、新增设置页「立即同步信箱」与右键调试面板入口；`build.ps1` 与 `build-debug.ps1` 均 0 警告 0 错误通过。
+- 2026-12-27 antigravity：发布 `v2.5.1.0` 至根目录 `DeskCraft.exe`（备份 `DeskCraft_v2.5.0.1_20261227_0809.exe`，清理 `v2.4.1.0` 旧备份）；完成 `assets/blocks.zip` 单文件打包、图标去重无损压缩、Bedrock变体贴图懒加载、增量扫描线光栅器、音频FFT预计算及MC离线探活零异常/写盘合并优化；`build.ps1` 与 `build-debug.ps1` 均 0 警告 0 错误通过，完成 1 小时连续运行零泄漏验收（0 WARN/ERROR、0 稳态I/O、LOH +0.000MB/h）。

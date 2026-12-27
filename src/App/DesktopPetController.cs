@@ -1720,6 +1720,9 @@ namespace DesktopPet.Wpf
             if (mcSyncTimer != null) mcSyncTimer.Stop();
             StopGlobalHotkey();
             CloseAllPetWindows(false);
+            bond.Flush();
+            mcSync.Flush();
+            BlockTextureAssetStore.ReleaseArchive();
             life.Dispose();
             audioMeter.Dispose();
             pomodoro.Dispose();

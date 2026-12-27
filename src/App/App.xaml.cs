@@ -340,9 +340,11 @@ namespace DesktopPet.Wpf
             Icon icon = SystemIcons.Application;
             try
             {
-                using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("DesktopPet.AppIcon.ico"))
+                string exePath = Assembly.GetExecutingAssembly().Location;
+                if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
                 {
-                    if (s != null) icon = new Icon(s);
+                    Icon extracted = Icon.ExtractAssociatedIcon(exePath);
+                    if (extracted != null) icon = extracted;
                 }
             }
             catch { }

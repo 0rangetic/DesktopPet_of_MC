@@ -76,6 +76,7 @@ namespace DesktopPet.Wpf
         public int TexWidth = 64;
         public int TexHeight = 64;
         public readonly List<string> TextureNames = new List<string>();
+        public readonly List<string> TexturePaths = new List<string>();
         public readonly List<byte[]> TexturePngBytes = new List<byte[]>();
         public readonly List<BedrockBone> RootBones = new List<BedrockBone>();
         public readonly Dictionary<string, BedrockAnimation> Animations =
@@ -143,6 +144,7 @@ namespace DesktopPet.Wpf
                         string src = GetString(tDict, "source", "");
                         byte[] bytes = DecodeDataUrlPng(src);
                         model.TextureNames.Add(name);
+                        model.TexturePaths.Add(null);
                         model.TexturePngBytes.Add(bytes);
                     }
                 }
@@ -271,9 +273,10 @@ namespace DesktopPet.Wpf
                     TexHeight = texH
                 };
                 model.TextureNames.Add(Path.GetFileName(texPath));
+                model.TexturePaths.Add(texPath);
                 model.TexturePngBytes.Add(texBytes);
 
-                // 加载同目录同前缀的换皮变体贴图（如 winefox_blue.png），排除其他独立模型及其变体，并校验 PNG 像素尺寸一致
+                // 仅读取前 24 字节校验 PNG 尺寸，变体贴图采用懒加载（避免启动读取和解码全部 25+ 张换皮贴图）
                 try
                 {
                     int mainPngW, mainPngH;
@@ -285,22 +288,23 @@ namespace DesktopPet.Wpf
                     {
                         var variants = new List<string>(Directory.GetFiles(texDir, modelBaseName + "_*.png", SearchOption.TopDirectoryOnly));
                         variants.Sort(StringComparer.OrdinalIgnoreCase);
+                        byte[] headerBuf = new byte[24];
                         foreach (string variantPath in variants)
                         {
                             if (string.Equals(variantPath, texPath, StringComparison.OrdinalIgnoreCase)) continue;
                             string varBase = Path.GetFileNameWithoutExtension(variantPath);
                             if (IsSeparateBedrockModelVariant(modelDir, modelBaseName, varBase)) continue;
 
-                            byte[] vBytes = File.ReadAllBytes(variantPath);
-                            if (vBytes == null || vBytes.Length < 24) continue;
+                            if (!TryReadPngFileHeader(variantPath, headerBuf)) continue;
                             if (mainPngW > 0 && mainPngH > 0)
                             {
                                 int vw, vh;
-                                if (!TryReadPngSize(vBytes, out vw, out vh) || vw != mainPngW || vh != mainPngH)
+                                if (!TryReadPngSize(headerBuf, out vw, out vh) || vw != mainPngW || vh != mainPngH)
                                     continue;
                             }
                             model.TextureNames.Add(Path.GetFileName(variantPath));
-                            model.TexturePngBytes.Add(vBytes);
+                            model.TexturePaths.Add(variantPath);
+                            model.TexturePngBytes.Add(null);
                         }
                     }
                 }
@@ -622,6 +626,28 @@ namespace DesktopPet.Wpf
             }
             catch { }
             return null;
+        }
+
+        private static bool TryReadPngFileHeader(string path, byte[] buffer)
+        {
+            try
+            {
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    int total = 0;
+                    while (total < 24)
+                    {
+                        int n = fs.Read(buffer, total, 24 - total);
+                        if (n <= 0) return false;
+                        total += n;
+                    }
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static bool TryReadPngSize(byte[] bytes, out int w, out int h)

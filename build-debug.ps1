@@ -44,6 +44,12 @@ foreach ($sub in @("assets\item", "assets\sound")) {
         Copy-Item -Path (Join-Path $srcSub "*") -Destination $dstSub -Recurse -Force
     }
 }
+$blocksZipSrc = Join-Path $PSScriptRoot "assets\blocks.zip"
+if (Test-Path -LiteralPath $blocksZipSrc) {
+    $assetsDst = Join-Path $buildOutDir "assets"
+    New-Item -ItemType Directory -Path $assetsDst -Force | Out-Null
+    Copy-Item -LiteralPath $blocksZipSrc -Destination (Join-Path $assetsDst "blocks.zip") -Force
+}
 
 Write-Host "Debug build succeeded: $builtExe" -ForegroundColor Cyan
 

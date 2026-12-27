@@ -261,11 +261,14 @@ namespace DesktopPet
 
             McScenePreset = "litematic";
             McBlockTextureDir = (McBlockTextureDir ?? "").Trim();
-            if (string.IsNullOrEmpty(McBlockTextureDir) || !Directory.Exists(McBlockTextureDir))
+            bool validBlockSrc = !string.IsNullOrEmpty(McBlockTextureDir) &&
+                (Directory.Exists(McBlockTextureDir) ||
+                 (McBlockTextureDir.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && File.Exists(McBlockTextureDir)));
+            if (!validBlockSrc)
             {
-                string bundledBlockDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "block");
-                if (Directory.Exists(bundledBlockDir))
-                    McBlockTextureDir = bundledBlockDir;
+                string bundledSrc = BlockTextureAssetStore.FindBundledSource();
+                if (!string.IsNullOrEmpty(bundledSrc))
+                    McBlockTextureDir = bundledSrc;
             }
             McLitematicPath = (McLitematicPath ?? "").Trim();
             if (McLitematicLibrary == null) McLitematicLibrary = new List<string>();

@@ -144,6 +144,9 @@ namespace DesktopPet.Wpf
         private DispatcherTimer walkMergeTimer;
         private DispatcherTimer wheelSaveTimer;
         private readonly DispatcherTimer perchTimer;
+        private IntPtr cachedHwnd;
+        private DpiScale cachedDpiScale = new DpiScale(1.0, 1.0);
+        private bool hasCachedDpi;
         private DateTime continuousWorkStartUtc = DateTime.MinValue;
         private DateTime lastWorkRemindUtc = DateTime.MinValue;
         private double prevPerchIdleSec;
@@ -227,6 +230,33 @@ namespace DesktopPet.Wpf
 
             Loaded += OnLoaded;
             Closed += OnClosed;
+            SourceInitialized += delegate
+            {
+                cachedHwnd = new WindowInteropHelper(this).Handle;
+                RefreshCachedDpi();
+            };
+            LocationChanged += delegate { RefreshCachedDpi(); };
+            DpiChanged += delegate { RefreshCachedDpi(); };
+        }
+
+        private void RefreshCachedDpi()
+        {
+            try
+            {
+                DpiScale dpi = VisualTreeHelper.GetDpi(this);
+                if (dpi.DpiScaleX > 0 && dpi.DpiScaleY > 0)
+                {
+                    cachedDpiScale = dpi;
+                    hasCachedDpi = true;
+                }
+            }
+            catch { }
+        }
+
+        private DpiScale GetCachedDpi()
+        {
+            if (!hasCachedDpi) RefreshCachedDpi();
+            return cachedDpiScale;
         }
 
         private void OnLoaded(object sender, RoutedEventArgs e)
@@ -436,13 +466,8 @@ namespace DesktopPet.Wpf
             if (userMax != 512 && userMax != 768 && userMax != 1024 && userMax != 1536 && userMax != 2048)
                 userMax = 768;
 
-            double dpiScale = 1.0;
-            try
-            {
-                DpiScale dpi = VisualTreeHelper.GetDpi(this);
-                if (dpi.DpiScaleX > 0) dpiScale = Math.Max(dpi.DpiScaleX, dpi.DpiScaleY);
-            }
-            catch { }
+            DpiScale dpi = GetCachedDpi();
+            double dpiScale = dpi.DpiScaleX > 0 ? Math.Max(dpi.DpiScaleX, dpi.DpiScaleY) : 1.0;
 
             double sizePx = config != null ? Math.Max(110.0, config.SizePx) : 190.0;
             double needed = sizePx * dpiScale * 1.5;
@@ -903,13 +928,14 @@ namespace DesktopPet.Wpf
 
         private void ApplyWindowStyles()
         {
-            var hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd == IntPtr.Zero) return;
-            int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+            if (cachedHwnd == IntPtr.Zero)
+                cachedHwnd = new WindowInteropHelper(this).Handle;
+            if (cachedHwnd == IntPtr.Zero) return;
+            int exStyle = GetWindowLong(cachedHwnd, GWL_EXSTYLE);
             exStyle |= WS_EX_TOOLWINDOW;
             if (config.ClickThrough) exStyle |= WS_EX_TRANSPARENT;
             else exStyle &= ~WS_EX_TRANSPARENT;
-            SetWindowLong(hwnd, GWL_EXSTYLE, exStyle);
+            SetWindowLong(cachedHwnd, GWL_EXSTYLE, exStyle);
         }
 
         private void ReloadSkinIfNeeded(string skinPath)
@@ -1086,8 +1112,9 @@ namespace DesktopPet.Wpf
             try
             {
                 IntPtr fg = GetForegroundWindow();
-                IntPtr self = new WindowInteropHelper(this).Handle;
-                if (fg == IntPtr.Zero || fg == self) return;
+                if (cachedHwnd == IntPtr.Zero)
+                    cachedHwnd = new WindowInteropHelper(this).Handle;
+                if (fg == IntPtr.Zero || fg == cachedHwnd) return;
 
                 RECT rc;
                 if (!GetWindowRect(fg, out rc)) return;
@@ -1110,7 +1137,7 @@ namespace DesktopPet.Wpf
                 }
                 else
                 {
-                    DpiScale dpi = VisualTreeHelper.GetDpi(this);
+                    DpiScale dpi = GetCachedDpi();
                     double sx = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
                     double sy = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
                     isFs = w >= SystemParameters.PrimaryScreenWidth * sx - 2 &&
@@ -1195,7 +1222,7 @@ namespace DesktopPet.Wpf
         {
             POINT pt;
             if (!GetCursorPos(out pt)) return isOrbiting ? orbitLastScreen : dragLastScreen;
-            DpiScale dpi = VisualTreeHelper.GetDpi(this);
+            DpiScale dpi = GetCachedDpi();
             if (dpi.DpiScaleX <= 0 || dpi.DpiScaleY <= 0) return new Point(pt.X, pt.Y);
             return new Point(pt.X / dpi.DpiScaleX, pt.Y / dpi.DpiScaleY);
         }
@@ -1696,40 +1723,29 @@ namespace DesktopPet.Wpf
             if (destroyStagesSearched && cachedDestroyStages != null) return cachedDestroyStages;
             destroyStagesSearched = true;
 
-            var candidateDirs = new List<string>();
-            if (config != null && !string.IsNullOrWhiteSpace(config.McBlockTextureDir))
-                candidateDirs.Add(config.McBlockTextureDir);
-
-            string dir = AppDomain.CurrentDomain.BaseDirectory;
-            for (int i = 0; i < 5 && !string.IsNullOrEmpty(dir); i++)
+            string configuredDir = config != null ? config.McBlockTextureDir : "";
+            try
             {
-                candidateDirs.Add(System.IO.Path.Combine(dir, "assets", "block"));
-                var parent = Directory.GetParent(dir);
-                dir = parent != null ? parent.FullName : null;
-            }
-
-            foreach (string d in candidateDirs)
-            {
-                try
+                if (BlockTextureAssetStore.Exists(configuredDir, "destroy_stage_0"))
                 {
-                    if (string.IsNullOrWhiteSpace(d) || !Directory.Exists(d)) continue;
-                    string probe = System.IO.Path.Combine(d, "destroy_stage_0.png");
-                    if (!File.Exists(probe)) continue;
-
                     var frames = new BitmapImage[10];
                     int ok = 0;
                     for (int i = 0; i < 10; i++)
                     {
-                        string fp = System.IO.Path.Combine(d, "destroy_stage_" + i + ".png");
-                        if (!File.Exists(fp)) continue;
-                        var bi = new BitmapImage();
-                        bi.BeginInit();
-                        bi.UriSource = new Uri(fp, UriKind.Absolute);
-                        bi.CacheOption = BitmapCacheOption.OnLoad;
-                        bi.EndInit();
-                        bi.Freeze();
-                        frames[i] = bi;
-                        ok++;
+                        byte[] bytes;
+                        if (!BlockTextureAssetStore.TryReadBlockPng(configuredDir, "destroy_stage_" + i, out bytes))
+                            continue;
+                        using (var ms = new MemoryStream(bytes))
+                        {
+                            var bi = new BitmapImage();
+                            bi.BeginInit();
+                            bi.StreamSource = ms;
+                            bi.CacheOption = BitmapCacheOption.OnLoad;
+                            bi.EndInit();
+                            bi.Freeze();
+                            frames[i] = bi;
+                            ok++;
+                        }
                     }
                     if (ok >= 6)
                     {
@@ -1737,8 +1753,13 @@ namespace DesktopPet.Wpf
                         return cachedDestroyStages;
                     }
                 }
-                catch { }
             }
+            catch { }
+            finally
+            {
+                BlockTextureAssetStore.ReleaseArchive();
+            }
+
             return null;
         }
 

@@ -12,6 +12,7 @@ logs/
 # 备份与旧分发包（体积大、非源码）
 backups/
 *.zip
+!assets/blocks.zip
 
 # 编辑器与系统
 .vs/

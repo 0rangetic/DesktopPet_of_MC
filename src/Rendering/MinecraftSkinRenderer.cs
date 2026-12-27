@@ -346,6 +346,12 @@ namespace DesktopPet.Wpf
         private string lastAutoBedrockAnim;
         private float lastAutoBedrockAnimStartTime = -1f;
 
+        // 帧级相机参数缓存，避免每个面片重复计算距离与字符串比较
+        private float frameCamDist = 110f;
+        private float frameFov = 1850f;
+        private float frameHalfW = 384f;
+        private float frameCenterY = 392f;
+
         // 骨骼平滑插值当前状态 (Pose Blending)
         private readonly PoseState mainPoseState = new PoseState();
         private float curCamYaw;
@@ -388,7 +394,22 @@ namespace DesktopPet.Wpf
         public int ActiveBedrockTextureIndex
         {
             get { return activeBedrockTextureIndex; }
-            set { activeBedrockTextureIndex = Math.Max(0, value); }
+            set
+            {
+                int next = Math.Max(0, value);
+                if (next != activeBedrockTextureIndex)
+                {
+                    // 释放不再使用的外部变体贴图槽位（保留主贴图 0，避免多面片回退重新读取）
+                    int old = activeBedrockTextureIndex;
+                    if (old > 0 && bedrockModel != null && old < bedrockTextures.Count &&
+                        old < bedrockModel.TexturePaths.Count && !string.IsNullOrEmpty(bedrockModel.TexturePaths[old]))
+                    {
+                        bedrockTextures[old] = null;
+                        CompactLohIfIdle();
+                    }
+                    activeBedrockTextureIndex = next;
+                }
+            }
         }
         public IReadOnlyList<string> BedrockTextureNames
         {
@@ -452,7 +473,7 @@ namespace DesktopPet.Wpf
         private void PollLightingTune()
         {
             var now = DateTime.UtcNow;
-            if ((now - lastTunePollUtc).TotalSeconds < 1.0) return;
+            if ((now - lastTunePollUtc).TotalSeconds < 5.0) return;
             lastTunePollUtc = now;
 
             try
@@ -842,13 +863,10 @@ namespace DesktopPet.Wpf
             if (BedrockModelLoader.IsBedrockModelFile(normalized))
             {
                 var model = BedrockModelLoader.LoadModel(normalized);
-                if (model == null || model.TexturePngBytes.Count == 0) return null;
-                var texList = new List<Tex2D>();
-                foreach (var png in model.TexturePngBytes)
-                {
-                    texList.Add(LoadTextureBytes(png));
-                }
-                if (texList.Count == 0 || texList[0] == null) return null;
+                if (model == null || model.TextureNames.Count == 0) return null;
+                var texList = new List<Tex2D>(model.TextureNames.Count);
+                for (int i = 0; i < model.TextureNames.Count; i++) texList.Add(null);
+                if (GetOrLoadBedrockTexture(model, texList, 0) == null) return null;
                 var bbLoaded = new LoadedSkin
                 {
                     Path = normalized,
@@ -907,13 +925,9 @@ namespace DesktopPet.Wpf
             if (BedrockModelLoader.IsBedrockModelFile(normalized))
             {
                 var model = BedrockModelLoader.LoadModel(normalized);
-                if (model == null || model.TexturePngBytes.Count == 0) return false;
-                foreach (var png in model.TexturePngBytes)
-                {
-                    var t2d = LoadTextureBytes(png);
-                    bedrockTextures.Add(t2d);
-                }
-                if (bedrockTextures.Count == 0 || bedrockTextures[0] == null) return false;
+                if (model == null || model.TextureNames.Count == 0) return false;
+                for (int i = 0; i < model.TextureNames.Count; i++) bedrockTextures.Add(null);
+                if (GetOrLoadBedrockTexture(model, bedrockTextures, 0) == null) return false;
                 bedrockModel = model;
                 bedrockPlayableAnimations = BedrockAnimationPlayer.GetPlayableAnimations(model).ToArray();
                 return true;
@@ -952,6 +966,30 @@ namespace DesktopPet.Wpf
             cachedScene = null;
         }
 
+        private static Tex2D GetOrLoadBedrockTexture(BedrockModelData model, List<Tex2D> cache, int idx)
+        {
+            if (model == null || cache == null || idx < 0) return null;
+            int maxCount = Math.Max(model.TextureNames.Count, Math.Max(model.TexturePngBytes.Count, model.TexturePaths.Count));
+            if (idx >= maxCount) return null;
+            while (cache.Count <= idx) cache.Add(null);
+
+            Tex2D existing = cache[idx];
+            if (existing != null) return existing;
+
+            byte[] png = idx < model.TexturePngBytes.Count ? model.TexturePngBytes[idx] : null;
+            Tex2D loaded = null;
+            if (png != null && png.Length > 0)
+            {
+                loaded = LoadTextureBytes(png);
+            }
+            else if (idx < model.TexturePaths.Count && !string.IsNullOrEmpty(model.TexturePaths[idx]))
+            {
+                loaded = LoadTextureFile(model.TexturePaths[idx]);
+            }
+            if (loaded != null) cache[idx] = loaded;
+            return loaded;
+        }
+
         private Tex2D GetBlockTex(string name, byte fallbackR, byte fallbackG, byte fallbackB, bool tintGrass = false, string overlayName = null)
         {
             string cacheKey = name + "|" + tintGrass + "|" + (overlayName ?? "");
@@ -959,10 +997,10 @@ namespace DesktopPet.Wpf
             if (sharedBlockTexCache.TryGetValue(cacheKey, out cached)) return cached;
 
             Tex2D tex = null;
-            if (!string.IsNullOrEmpty(loadedBlockDir) && Directory.Exists(loadedBlockDir))
+            byte[] pngBytes;
+            if (BlockTextureAssetStore.TryReadBlockPng(loadedBlockDir, name, out pngBytes))
             {
-                string file = Path.Combine(loadedBlockDir, name + ".png");
-                tex = LoadTextureFile(file);
+                tex = LoadTextureBytes(pngBytes);
                 if (tex != null && tintGrass)
                 {
                     // 原版草地嫩绿染色 (#7CBD6B)
@@ -970,11 +1008,15 @@ namespace DesktopPet.Wpf
                 }
                 if (tex != null && !string.IsNullOrEmpty(overlayName))
                 {
-                    var ov = LoadTextureFile(Path.Combine(loadedBlockDir, overlayName + ".png"));
-                    if (ov != null && ov.W == tex.W && ov.H == tex.H)
+                    byte[] ovBytes;
+                    if (BlockTextureAssetStore.TryReadBlockPng(loadedBlockDir, overlayName, out ovBytes))
                     {
-                        var tintedOv = CloneWithTint(ov, 0.49f, 0.75f, 0.42f);
-                        tex = AlphaComposite(tex, tintedOv);
+                        var ov = LoadTextureBytes(ovBytes);
+                        if (ov != null && ov.W == tex.W && ov.H == tex.H)
+                        {
+                            var tintedOv = CloneWithTint(ov, 0.49f, 0.75f, 0.42f);
+                            tex = AlphaComposite(tex, tintedOv);
+                        }
                     }
                 }
             }
@@ -991,10 +1033,10 @@ namespace DesktopPet.Wpf
             if (sharedBlockTexCache.TryGetValue(cacheKey, out cached)) return cached;
 
             Tex2D tex = null;
-            if (!string.IsNullOrEmpty(loadedBlockDir) && Directory.Exists(loadedBlockDir))
+            byte[] pngBytes;
+            if (BlockTextureAssetStore.TryReadBlockPng(loadedBlockDir, name, out pngBytes))
             {
-                string file = Path.Combine(loadedBlockDir, name + ".png");
-                tex = LoadTextureFile(file);
+                tex = LoadTextureBytes(pngBytes);
                 if (tex != null) tex = CloneWithTint(tex, tr, tg, tb);
             }
 
@@ -1116,6 +1158,15 @@ namespace DesktopPet.Wpf
             {
                 cachedScene = BuildLitematicSceneCache(loadedLitematic);
             }
+            // 帧级缓存相机投影参数，避免每面片重复字符串比较
+            frameCamDist = isLitematic
+                ? (cachedScene != null ? Math.Max(220f, cachedScene.BoundsRadius * 3.15f) : 220f)
+                : 110f;
+            float frameZoom = Math.Max(0.35f, Math.Min(4.0f, UserZoom));
+            frameFov = 1850f * (ssW / 1024f) * frameZoom;
+            frameHalfW = ssW * 0.5f;
+            frameCenterY = ssH * 0.51f;
+
             float basePitch = isLitematic ? 0.34f : 0.22f;
             float pitch = Math.Max(-0.65f, Math.Min(0.95f, basePitch + UserPitchOffset));
             Mat3 camRot = Mat3.Mul(Mat3.RotX(pitch), Mat3.RotY(curCamYaw + UserYawOffset));
@@ -2094,7 +2145,7 @@ namespace DesktopPet.Wpf
                 else staticTransparentList.Add(cb);
             }
 
-            return new CachedLitematicScene
+            var result = new CachedLitematicScene
             {
                 Model = model,
                 BlockDir = loadedBlockDir ?? "",
@@ -2122,6 +2173,9 @@ namespace DesktopPet.Wpf
                 BeaconGlassTex = GetBlockTex("glass", 210, 235, 245),
                 LanternCapTex = MakeSolidTexAlpha(58, 64, 76, 255)
             };
+            // 所需贴图已全部解码进 sharedBlockTexCache，立刻释放 421KB Zip 内存流与 1112 条目元数据
+            BlockTextureAssetStore.ReleaseArchive();
+            return result;
         }
 
         private void RenderLitematicScene(LitematicModel model, float time, float energy, float beat, float[] spectrumBands, Mat3 camRot, Vec3 camCenter)
@@ -3010,7 +3064,7 @@ namespace DesktopPet.Wpf
 
         private bool TryBlockFileExists(string name)
         {
-            return !string.IsNullOrEmpty(loadedBlockDir) && File.Exists(Path.Combine(loadedBlockDir, name + ".png"));
+            return BlockTextureAssetStore.Exists(loadedBlockDir, name);
         }
 
         private static SceneBlock MakeGridCube(float cx, float cy, float cz, float size, Tex2D top, Tex2D bottom, Tex2D side)
@@ -3074,8 +3128,7 @@ namespace DesktopPet.Wpf
             Vec3 c2 = camRot.Transform((pivot + rot.Transform(v2)) - camCenter);
             Vec3 c3 = camRot.Transform((pivot + rot.Transform(v3)) - camCenter);
             Vec3 n = Vec3.Cross(c1 - c0, c2 - c0);
-            float camDist = GetCurrentCamDist();
-            if (n.X * (-c0.X) + n.Y * (-c0.Y) + n.Z * (camDist - c0.Z) >= 0f) return;
+            if (n.X * (-c0.X) + n.Y * (-c0.Y) + n.Z * (frameCamDist - c0.Z) >= 0f) return;
 
             ProjVert p0 = Project(c0), p1 = Project(c1), p2 = Project(c2), p3 = Project(c3);
             RasterTriangle(p0, p1, p2, 0f, 0f, 1f, 0f, 1f, 1f, tex, 0, 0, tex.W, tex.H, shade);
@@ -3213,8 +3266,14 @@ namespace DesktopPet.Wpf
                 (bone.PivotZ - parentPivot.Z + bp.Pz) * modelScale);
 
             Vec3 worldPos = parentWorldPos + parentWorldRot.Transform(localOffset);
-            Mat3 localRot = Mat3.Mul(Mat3.RotZ(rz), Mat3.Mul(Mat3.RotY(ry), Mat3.RotX(rx)));
-            Mat3 worldRot = Mat3.Mul(parentWorldRot, localRot);
+            Mat3 worldRot = parentWorldRot;
+            if (Math.Abs(rx) > 1e-5f || Math.Abs(ry) > 1e-5f || Math.Abs(rz) > 1e-5f)
+            {
+                Mat3 localRot = Mat3.RotX(rx);
+                if (Math.Abs(ry) > 1e-5f) localRot = Mat3.Mul(Mat3.RotY(ry), localRot);
+                if (Math.Abs(rz) > 1e-5f) localRot = Mat3.Mul(Mat3.RotZ(rz), localRot);
+                worldRot = Mat3.Mul(parentWorldRot, localRot);
+            }
 
             Vec3 curPivot = new Vec3(bone.PivotX, bone.PivotY, bone.PivotZ);
             foreach (var cube in bone.Cubes)
@@ -3245,17 +3304,20 @@ namespace DesktopPet.Wpf
             float y1 = (cube.ToY + inf - cube.PivotY) * sy;
             float z1 = (cube.ToZ + inf - cube.PivotZ) * sz;
 
-            const float Deg2Rad = (float)(Math.PI / 180.0);
-            Mat3 cubeRot = Mat3.Mul(
-                Mat3.RotZ(cube.RotZ * Deg2Rad),
-                Mat3.Mul(Mat3.RotY(cube.RotY * Deg2Rad), Mat3.RotX(cube.RotX * Deg2Rad)));
-
             Vec3 cubeRelPivot = new Vec3(
                 (cube.PivotX - bonePivot.X) * sx,
                 (cube.PivotY - bonePivot.Y) * sy,
                 (cube.PivotZ - bonePivot.Z) * sz);
             Vec3 cubeWorldPos = boneWorldPos + boneWorldRot.Transform(cubeRelPivot);
-            Mat3 cubeWorldRot = Mat3.Mul(boneWorldRot, cubeRot);
+            Mat3 cubeWorldRot = boneWorldRot;
+            if (Math.Abs(cube.RotX) > 1e-5f || Math.Abs(cube.RotY) > 1e-5f || Math.Abs(cube.RotZ) > 1e-5f)
+            {
+                const float Deg2Rad = (float)(Math.PI / 180.0);
+                Mat3 cubeRot = Math.Abs(cube.RotX) > 1e-5f ? Mat3.RotX(cube.RotX * Deg2Rad) : Mat3.RotX(0f);
+                if (Math.Abs(cube.RotY) > 1e-5f) cubeRot = Mat3.Mul(Mat3.RotY(cube.RotY * Deg2Rad), cubeRot);
+                if (Math.Abs(cube.RotZ) > 1e-5f) cubeRot = Mat3.Mul(Mat3.RotZ(cube.RotZ * Deg2Rad), cubeRot);
+                cubeWorldRot = Mat3.Mul(boneWorldRot, cubeRot);
+            }
 
             DrawBedrockQuad(new Vec3(x0, y1, z1), new Vec3(x1, y1, z1), new Vec3(x1, y0, z1), new Vec3(x0, y0, z1),
                 cube.South, 1.00f, cubeWorldRot, cubeWorldPos, charCamRot, charCamCenter);
@@ -3277,7 +3339,8 @@ namespace DesktopPet.Wpf
             if (!face.Enabled || bedrockModel == null) return;
             int texIdx = activeBedrockTextureIndex > 0 ? activeBedrockTextureIndex : face.TextureIndex;
             if (texIdx < 0 || texIdx >= bedrockTextures.Count) texIdx = 0;
-            Tex2D tex = bedrockTextures[texIdx];
+            Tex2D tex = GetOrLoadBedrockTexture(bedrockModel, bedrockTextures, texIdx);
+            if (tex == null && texIdx != 0) tex = GetOrLoadBedrockTexture(bedrockModel, bedrockTextures, 0);
             if (tex == null) return;
 
             Vec3 c0 = camRot.Transform((worldPos + worldRot.Transform(v0)) - camCenter);
@@ -3285,8 +3348,7 @@ namespace DesktopPet.Wpf
             Vec3 c2 = camRot.Transform((worldPos + worldRot.Transform(v2)) - camCenter);
             Vec3 c3 = camRot.Transform((worldPos + worldRot.Transform(v3)) - camCenter);
             Vec3 n = Vec3.Cross(c1 - c0, c2 - c0);
-            float camDist = GetCurrentCamDist();
-            if (n.X * (-c0.X) + n.Y * (-c0.Y) + n.Z * (camDist - c0.Z) >= 0f) return;
+            if (n.X * (-c0.X) + n.Y * (-c0.Y) + n.Z * (frameCamDist - c0.Z) >= 0f) return;
 
             float invW = 1f / Math.Max(1, bedrockModel.TexWidth);
             float invH = 1f / Math.Max(1, bedrockModel.TexHeight);
@@ -3355,8 +3417,7 @@ namespace DesktopPet.Wpf
             Vec3 c2 = camRot.Transform((pivot + boneRot.Transform(v2)) - camCenter);
             Vec3 c3 = camRot.Transform((pivot + boneRot.Transform(v3)) - camCenter);
             Vec3 n = Vec3.Cross(c1 - c0, c2 - c0);
-            float camDist = GetCurrentCamDist();
-            if (n.X * (-c0.X) + n.Y * (-c0.Y) + n.Z * (camDist - c0.Z) >= 0f) return;
+            if (n.X * (-c0.X) + n.Y * (-c0.Y) + n.Z * (frameCamDist - c0.Z) >= 0f) return;
 
             ProjVert p0 = Project(c0), p1 = Project(c1), p2 = Project(c2), p3 = Project(c3);
             RasterTriangle(p0, p1, p2, 0f, 0f, 1f, 0f, 1f, 1f, skinTex, u0Px, v0Px, uwPx, vhPx, shade);
@@ -3365,16 +3426,12 @@ namespace DesktopPet.Wpf
 
         private ProjVert Project(Vec3 cp)
         {
-            // 保持足够远的相机距离，按投影包围盒半径自适应距离，用焦距(FOV)实现滚轮缩放，彻底避免大建筑被切边或穿模
-            float camDist = GetCurrentCamDist();
-            float zoom = Math.Max(0.35f, Math.Min(4.0f, UserZoom));
-            float fov = 1850f * (ssW / 1024f) * zoom;
-            float zc = Math.Max(20f, camDist - cp.Z);
+            float zc = Math.Max(20f, frameCamDist - cp.Z);
             float invZ = 1f / zc;
             return new ProjVert
             {
-                X = ssW * 0.5f + cp.X * invZ * fov,
-                Y = ssH * 0.51f - cp.Y * invZ * fov,
+                X = frameHalfW + cp.X * invZ * frameFov,
+                Y = frameCenterY - cp.Y * invZ * frameFov,
                 Z = cp.Z,
                 InvZ = invZ
             };
@@ -3396,34 +3453,96 @@ namespace DesktopPet.Wpf
             if (Math.Abs(denom) < 1e-6f) return;
             float invDenom = 1f / denom;
 
-            float p0u = tu0 * p0.InvZ, p0v = tv0 * p0.InvZ;
-            float p1u = tu1 * p1.InvZ, p1v = tv1 * p1.InvZ;
-            float p2u = tu2 * p2.InvZ, p2v = tv2 * p2.InvZ;
+            // 将纹理宽高提前合并到透视校正重心坐标系数中，减少内层循环乘法
+            float p0u = tu0 * uwPx * p0.InvZ, p0v = tv0 * vhPx * p0.InvZ;
+            float p1u = tu1 * uwPx * p1.InvZ, p1v = tv1 * vhPx * p1.InvZ;
+            float p2u = tu2 * uwPx * p2.InvZ, p2v = tv2 * vhPx * p2.InvZ;
             byte[] tBgra = tex.Bgra;
+            byte[] dstBgra = ssBgra;
+            float[] zBuf = ssZBuf;
             int tw = tex.W, th = tex.H;
+            int w = ssW;
 
-            for (int y = minY; y <= maxY; y++)
+            float sB = shade * curLightB;
+            float sG = shade * curLightG;
+            float sR = shade * curLightR;
+
+            float dw0dx = (p1.Y - p2.Y) * invDenom;
+            float dw0dy = (p2.X - p1.X) * invDenom;
+            float dw1dx = (p2.Y - p0.Y) * invDenom;
+            float dw1dy = (p0.X - p2.X) * invDenom;
+            float dw2dx = -dw0dx - dw1dx;
+            float dw2dy = -dw0dy - dw1dy;
+
+            float dinvZdx = dw0dx * p0.InvZ + dw1dx * p1.InvZ + dw2dx * p2.InvZ;
+            float duZdx = dw0dx * p0u + dw1dx * p1u + dw2dx * p2u;
+            float dvZdx = dw0dx * p0v + dw1dx * p1v + dw2dx * p2v;
+
+            float baseX = minX + 0.5f;
+            float baseY = minY + 0.5f;
+            float rowW0 = ((p1.Y - p2.Y) * (baseX - p2.X) + (p2.X - p1.X) * (baseY - p2.Y)) * invDenom;
+            float rowW1 = ((p2.Y - p0.Y) * (baseX - p2.X) + (p0.X - p2.X) * (baseY - p2.Y)) * invDenom;
+            float rowW2 = 1f - rowW0 - rowW1;
+            int spanW = maxX - minX;
+
+            const float eps = -1e-3f;
+            for (int y = minY; y <= maxY; y++, rowW0 += dw0dy, rowW1 += dw1dy, rowW2 += dw2dy)
             {
-                float py = y + 0.5f;
-                int rowOffset = y * ssW;
-                for (int x = minX; x <= maxX; x++)
+                // 解析求 3 条边不等式 w_i + dw_idx * t >= eps 在 [0, spanW] 上的交集，直接跳过空白像素
+                float tMin = 0f;
+                float tMax = spanW;
+
+                if (Math.Abs(dw0dx) > 1e-8f)
                 {
-                    float px = x + 0.5f;
-                    float w0 = ((p1.Y - p2.Y) * (px - p2.X) + (p2.X - p1.X) * (py - p2.Y)) * invDenom;
-                    if (w0 < -1e-3f) continue;
-                    float w1 = ((p2.Y - p0.Y) * (px - p2.X) + (p0.X - p2.X) * (py - p2.Y)) * invDenom;
-                    if (w1 < -1e-3f) continue;
-                    float w2 = 1f - w0 - w1;
-                    if (w2 < -1e-3f) continue;
+                    float t = (eps - rowW0) / dw0dx;
+                    if (dw0dx > 0f) { if (t > tMin) tMin = t; }
+                    else { if (t < tMax) tMax = t; }
+                }
+                else if (rowW0 < eps) continue;
 
-                    int idx = rowOffset + x;
-                    float invZ = w0 * p0.InvZ + w1 * p1.InvZ + w2 * p2.InvZ;
-                    if (invZ <= 1e-9f || invZ <= ssZBuf[idx]) continue;
-                    float u = (w0 * p0u + w1 * p1u + w2 * p2u) / invZ;
-                    float v = (w0 * p0v + w1 * p1v + w2 * p2v) / invZ;
+                if (Math.Abs(dw1dx) > 1e-8f)
+                {
+                    float t = (eps - rowW1) / dw1dx;
+                    if (dw1dx > 0f) { if (t > tMin) tMin = t; }
+                    else { if (t < tMax) tMax = t; }
+                }
+                else if (rowW1 < eps) continue;
 
-                    int tx = u0Px + (int)(u * uwPx);
-                    int ty = v0Px + (int)(v * vhPx);
+                if (Math.Abs(dw2dx) > 1e-8f)
+                {
+                    float t = (eps - rowW2) / dw2dx;
+                    if (dw2dx > 0f) { if (t > tMin) tMin = t; }
+                    else { if (t < tMax) tMax = t; }
+                }
+                else if (rowW2 < eps) continue;
+
+                if (tMin > tMax) continue;
+
+                int xStartOff = (int)Math.Floor(tMin);
+                if (xStartOff < 0) xStartOff = 0;
+                int xEndOff = (int)Math.Ceiling(tMax);
+                if (xEndOff > spanW) xEndOff = spanW;
+                if (xStartOff > xEndOff) continue;
+
+                int xStart = minX + xStartOff;
+                int xEnd = minX + xEndOff;
+
+                float w0 = rowW0 + dw0dx * xStartOff;
+                float w1 = rowW1 + dw1dx * xStartOff;
+                float w2 = rowW2 + dw2dx * xStartOff;
+                float invZ = w0 * p0.InvZ + w1 * p1.InvZ + w2 * p2.InvZ;
+                float uZ = w0 * p0u + w1 * p1u + w2 * p2u;
+                float vZ = w0 * p0v + w1 * p1v + w2 * p2v;
+                int idx = y * w + xStart;
+
+                for (int x = xStart; x <= xEnd; x++, idx++, w0 += dw0dx, w1 += dw1dx, w2 += dw2dx, invZ += dinvZdx, uZ += duZdx, vZ += dvZdx)
+                {
+                    if (w0 < eps || w1 < eps || w2 < eps) continue;
+                    if (invZ <= 1e-9f || invZ <= zBuf[idx]) continue;
+
+                    float zRecip = 1f / invZ;
+                    int tx = u0Px + (int)(uZ * zRecip);
+                    int ty = v0Px + (int)(vZ * zRecip);
                     if (tx < 0) tx = 0; else if (tx >= tw) tx = tw - 1;
                     if (ty < 0) ty = 0; else if (ty >= th) ty = th - 1;
 
@@ -3432,23 +3551,23 @@ namespace DesktopPet.Wpf
                     if (srcA <= 20) continue;
 
                     int dIdx = idx * 4;
-                    if (srcA >= 245 || ssBgra[dIdx + 3] == 0)
+                    if (srcA >= 245 || dstBgra[dIdx + 3] == 0)
                     {
-                        ssZBuf[idx] = invZ;
-                        ssBgra[dIdx] = ClampByte(tBgra[sIdx] * shade * curLightB);
-                        ssBgra[dIdx + 1] = ClampByte(tBgra[sIdx + 1] * shade * curLightG);
-                        ssBgra[dIdx + 2] = ClampByte(tBgra[sIdx + 2] * shade * curLightR);
-                        ssBgra[dIdx + 3] = srcA;
+                        zBuf[idx] = invZ;
+                        dstBgra[dIdx] = ClampByte(tBgra[sIdx] * sB);
+                        dstBgra[dIdx + 1] = ClampByte(tBgra[sIdx + 1] * sG);
+                        dstBgra[dIdx + 2] = ClampByte(tBgra[sIdx + 2] * sR);
+                        dstBgra[dIdx + 3] = srcA;
                     }
                     else
                     {
                         // 半透明像素（染色玻璃/冰等）Alpha 混合
                         float a = srcA / 255f;
                         float invA = 1f - a;
-                        ssBgra[dIdx] = ClampByte(tBgra[sIdx] * shade * curLightB * a + ssBgra[dIdx] * invA);
-                        ssBgra[dIdx + 1] = ClampByte(tBgra[sIdx + 1] * shade * curLightG * a + ssBgra[dIdx + 1] * invA);
-                        ssBgra[dIdx + 2] = ClampByte(tBgra[sIdx + 2] * shade * curLightR * a + ssBgra[dIdx + 2] * invA);
-                        ssBgra[dIdx + 3] = 255;
+                        dstBgra[dIdx] = ClampByte(tBgra[sIdx] * sB * a + dstBgra[dIdx] * invA);
+                        dstBgra[dIdx + 1] = ClampByte(tBgra[sIdx + 1] * sG * a + dstBgra[dIdx + 1] * invA);
+                        dstBgra[dIdx + 2] = ClampByte(tBgra[sIdx + 2] * sR * a + dstBgra[dIdx + 2] * invA);
+                        dstBgra[dIdx + 3] = 255;
                     }
                 }
             }
@@ -3460,10 +3579,10 @@ namespace DesktopPet.Wpf
             if (!soul && fireFrames != null) return fireFrames;
 
             Tex2D[] loaded = null;
-            if (!string.IsNullOrEmpty(loadedBlockDir) && Directory.Exists(loadedBlockDir))
+            byte[] pngBytes;
+            if (BlockTextureAssetStore.TryReadBlockPng(loadedBlockDir, soul ? "soul_fire_0" : "fire_0", out pngBytes))
             {
-                string file = Path.Combine(loadedBlockDir, soul ? "soul_fire_0.png" : "fire_0.png");
-                loaded = LoadAnimatedTextureFrames(file);
+                loaded = LoadAnimatedTextureFramesFromBytes(pngBytes);
             }
             if (loaded == null || loaded.Length == 0)
             {
@@ -3472,6 +3591,43 @@ namespace DesktopPet.Wpf
             if (soul) soulFireFrames = loaded;
             else fireFrames = loaded;
             return loaded;
+        }
+
+        private static Tex2D[] LoadAnimatedTextureFramesFromBytes(byte[] pngBytes)
+        {
+            if (pngBytes == null || pngBytes.Length == 0) return null;
+            try
+            {
+                using (var ms = new MemoryStream(pngBytes))
+                {
+                    var src = new BitmapImage();
+                    src.BeginInit();
+                    src.CacheOption = BitmapCacheOption.OnLoad;
+                    src.StreamSource = ms;
+                    src.EndInit();
+                    src.Freeze();
+
+                    var formatted = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+                    int w = formatted.PixelWidth, h = formatted.PixelHeight;
+                    if (h > w && w >= 8 && (h % w == 0))
+                    {
+                        int count = h / w;
+                        var frames = new Tex2D[count];
+                        int stride = w * 4;
+                        for (int i = 0; i < count; i++)
+                        {
+                            byte[] pixels = new byte[w * w * 4];
+                            formatted.CopyPixels(new Int32Rect(0, i * w, w, w), pixels, stride, 0);
+                            frames[i] = new Tex2D { Bgra = pixels, W = w, H = w };
+                        }
+                        return frames;
+                    }
+                    byte[] single = new byte[w * h * 4];
+                    formatted.CopyPixels(new Int32Rect(0, 0, w, h), single, w * 4, 0);
+                    return new[] { new Tex2D { Bgra = single, W = w, H = h } };
+                }
+            }
+            catch { return null; }
         }
 
         private static Tex2D[] LoadAnimatedTextureFrames(string path)

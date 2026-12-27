@@ -58,10 +58,24 @@ namespace DesktopPet.Wpf
             {
                 try
                 {
-                    string parent1 = Path.GetFullPath(Path.Combine(blockTexDir, ".."));
-                    candidates.Add(parent1);
-                    string parent2 = Path.GetFullPath(Path.Combine(blockTexDir, "..", ".."));
-                    candidates.Add(parent2);
+                    string basePath = blockTexDir.Trim();
+                    if (basePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string zipDir = Path.GetDirectoryName(basePath);
+                        if (!string.IsNullOrEmpty(zipDir))
+                        {
+                            candidates.Add(zipDir);
+                            string zipParent = Path.GetFullPath(Path.Combine(zipDir, ".."));
+                            candidates.Add(zipParent);
+                        }
+                    }
+                    else
+                    {
+                        string parent1 = Path.GetFullPath(Path.Combine(basePath, ".."));
+                        candidates.Add(parent1);
+                        string parent2 = Path.GetFullPath(Path.Combine(basePath, "..", ".."));
+                        candidates.Add(parent2);
+                    }
                 }
                 catch { }
             }

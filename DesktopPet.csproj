@@ -11,10 +11,10 @@
     <StartupObject>DesktopPet.Wpf.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>2.5.0.1</Version>
-    <AssemblyVersion>2.5.0.1</AssemblyVersion>
-    <FileVersion>2.5.0.1</FileVersion>
-    <ProductVersion>2.5.0.1</ProductVersion>
+    <Version>2.5.1.0</Version>
+    <AssemblyVersion>2.5.1.0</AssemblyVersion>
+    <FileVersion>2.5.1.0</FileVersion>
+    <ProductVersion>2.5.1.0</ProductVersion>
     <Product>DeskCraft</Product>
     <Authors>0rangetic</Authors>
     <Company>DeskCraft Open Source</Company>
@@ -63,7 +63,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="app.ico" LogicalName="DesktopPet.AppIcon.ico" />
     <Resource Include="assets\ui\*.png" />
   </ItemGroup>
 </Project>
