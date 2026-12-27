@@ -38,7 +38,7 @@ namespace DesktopPet.Wpf
         private readonly Dictionary<string, bool> hostPreMergeSceneState = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         // 合体动画过渡中占位，防止互吃或超容并发合并
         private readonly HashSet<string> mergingPets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        // 正在进行 AI 对话/锐评的桌宠 ID，避免并发请求写乱记忆
+        // 正在进行 AI 对话的桌宠 ID，避免并发请求写乱记忆
         private readonly HashSet<string> aiChatInFlight = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public event Action<string, string, string> ReportTask;
@@ -540,7 +540,8 @@ namespace DesktopPet.Wpf
 
                 ForPetWindow(petId, w => w.SetAiThinking(true));
                 ShowBubbleToPet("💭 思考中…", petId);
-                var res = await aiService.ChatAsync(userText.Trim(), persona, pomodoro.GetSnapshot(), null, audioAtmosphere, bondContext, petId);
+                string listeningSummary = await Task.Run(() => SystemMediaSessionReader.GetListeningSummary());
+                var res = await aiService.ChatAsync(userText.Trim(), persona, pomodoro.GetSnapshot(), listeningSummary, audioAtmosphere, bondContext, petId);
                 ForPetWindowAnyVisibility(petId, w => w.SetAiThinking(false));
                 if (res.Item1)
                 {
@@ -835,7 +836,6 @@ namespace DesktopPet.Wpf
                             }
                             ApplyConfig(updated, false);
                         };
-                        win.WindowPerchChanged += enabled => SetWindowPerchEnabled(enabled);
                         win.UpdatePomodoroState(pomodoro.GetSnapshot());
                         win.ApplyThemeAccent(lastAppliedUiAccent);
                         win.ApplyLifeBlock(life.Current);
@@ -1499,7 +1499,8 @@ namespace DesktopPet.Wpf
                 if (!string.IsNullOrEmpty(diaryDesc))
                     bondContext = string.IsNullOrEmpty(bondContext) ? diaryDesc : (bondContext + "；" + diaryDesc);
 
-                var res = await aiService.ReactToPatAsync(intensity, rapidCount, persona, pomodoro.GetSnapshot(), null, audioAtmosphere, bondContext, petId);
+                string listeningSummary = await Task.Run(() => SystemMediaSessionReader.GetListeningSummary());
+                var res = await aiService.ReactToPatAsync(intensity, rapidCount, persona, pomodoro.GetSnapshot(), listeningSummary, audioAtmosphere, bondContext, petId);
                 if (res != null && res.Item1 && !string.IsNullOrWhiteSpace(res.Item2))
                 {
                     ShowBubbleToPet(res.Item2, petId);
@@ -1700,18 +1701,6 @@ namespace DesktopPet.Wpf
         internal Task<string> DebugProbeMcStatusAsync()
         {
             return mcSync.ProbeStatusAsync();
-        }
-
-        internal void SetWindowPerchEnabled(bool enabled)
-        {
-            if (config.WindowPerchEnabled == enabled) return;
-            var updated = config.Clone();
-            updated.WindowPerchEnabled = enabled;
-            ApplyConfig(updated, true);
-            if (enabled)
-            {
-                ShowBubble("已开启窗沿停靠，我会蹲在活动窗口右上角陪你~");
-            }
         }
 
         public void Dispose()

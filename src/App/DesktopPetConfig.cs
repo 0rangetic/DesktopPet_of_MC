@@ -150,8 +150,7 @@ namespace DesktopPet
         public string LifeEventFrequency { get; set; } = "low"; // low | mid | high
         public List<LifeBlockConfig> LifeBlocks { get; set; } = new List<LifeBlockConfig>();
 
-        // 窗沿空中露台 & 桌面《成书》信箱
-        public bool WindowPerchEnabled { get; set; }
+        // 桌面《成书》信箱
         public bool DesktopLetterBoxEnabled { get; set; }
 
         internal DesktopPetConfig Clone()
@@ -549,7 +548,6 @@ namespace DesktopPet
                 cfg.LifeScheduleEnabled = ReadBool(dict, "LifeScheduleEnabled", cfg.LifeScheduleEnabled);
                 cfg.LifeEventFrequency = ReadString(dict, "LifeEventFrequency", cfg.LifeEventFrequency);
                 cfg.LifeBlocks = ReadLifeBlocks(dict, "LifeBlocks");
-                cfg.WindowPerchEnabled = ReadBool(dict, "WindowPerchEnabled", cfg.WindowPerchEnabled);
                 cfg.DesktopLetterBoxEnabled = ReadBool(dict, "DesktopLetterBoxEnabled", cfg.DesktopLetterBoxEnabled);
                 cfg.Normalize();
                 return cfg;
@@ -664,7 +662,6 @@ namespace DesktopPet
                         { "TotalCompletedPomodoros", config.TotalCompletedPomodoros },
                         { "LifeScheduleEnabled", config.LifeScheduleEnabled },
                         { "LifeEventFrequency", config.LifeEventFrequency ?? "low" },
-                        { "WindowPerchEnabled", config.WindowPerchEnabled },
                         { "DesktopLetterBoxEnabled", config.DesktopLetterBoxEnabled },
                         { "LifeBlocks", (config.LifeBlocks ?? new List<LifeBlockConfig>()).Select(b => new Dictionary<string, object>
                             {

@@ -18,7 +18,8 @@ namespace DesktopPet.Wpf
         public string Reply(
             string userMessage,
             PomodoroStateSnapshot pomodoroSnap,
-            string bondContext)
+            string bondContext,
+            string listeningSummary = null)
         {
             string msg = (userMessage ?? "").Trim();
             string lower = msg.ToLowerInvariant();
@@ -67,11 +68,22 @@ namespace DesktopPet.Wpf
             }
             else if (ContainsAny(lower, "听歌", "什么歌", "这首歌", "音乐", "歌词", "好听"))
             {
-                reply = PickNonRepeating(new[]
+                if (!string.IsNullOrWhiteSpace(listeningSummary))
                 {
-                    "如果开着系统音频律动，只要有声音我就能跟着节拍动起来哦～",
-                    "放点喜欢的 BGM 吧，我会跟着声音节奏一起陪你的！"
-                });
+                    reply = PickNonRepeating(new[]
+                    {
+                        "我听到啦，" + listeningSummary + "～",
+                        listeningSummary + "，有喜欢的声音陪着真不错！"
+                    });
+                }
+                else
+                {
+                    reply = PickNonRepeating(new[]
+                    {
+                        "如果开着系统音频律动，只要有声音我就能跟着节拍动起来哦～",
+                        "放点喜欢的 BGM 吧，我会跟着声音节奏一起陪你的！"
+                    });
+                }
             }
             else if (ContainsAny(lower, "番茄", "专注", "计时", "还剩多久", "倒计时"))
             {

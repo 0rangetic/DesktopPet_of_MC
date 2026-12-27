@@ -267,7 +267,7 @@ namespace DesktopPet.Wpf
                 {
                     if (isUnconfigured)
                     {
-                        string offlineReply = offlineResponder.Reply(userMessage, pomodoroSnap, bondContext);
+                        string offlineReply = offlineResponder.Reply(userMessage, pomodoroSnap, bondContext, listeningSummary);
                         DesktopPetLogger.Info("AI 离线回退", "未配置 API Key，已使用内置离线回复。");
                         return Tuple.Create(true, offlineReply);
                     }

@@ -1,8 +1,8 @@
 # DeskCraft 研发交接与更新日志
 
-- **当前正式版本**：`2.5.1.1`（2026-12-27，修复海晶灯等54张动态方块贴图压扁问题 + `MinecraftSkinRenderer`按职责拆分为5个`partial`文件 + 写入代码模块化规则）
-- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.5.1.1`，`953,344 B`）
-- **最近备份**：`backups\DeskCraft_v2.5.1.0_20261227_1530.exe`、`backups\DeskCraft_v2.5.0.1_20261227_0809.exe`
+- **当前正式版本**：`2.7.0.0`（2026-12-27，移除「窗沿停靠（空中露台）」功能，保留切桌面防消失与放宽版屏幕边界兜底）
+- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.7.0.0`，`949,760 B`）
+- **最近备份**：`backups\DeskCraft_v2.6.0.1_20261227_1609.exe`、`backups\DeskCraft_v2.5.1.1_20261227_1552.exe`
 - **永久归档**：`archive\DeskCraft_v1.30.0.4.exe`（`FileVersion=1.30.0.4`，去播放器化前的最终版）
 - **桥接 Mod**：`desktoppet-bridge-1.2.0.jar`（已编译并安装至 `<MC 1.20.1 实例目录>\mods\`，旧版 `1.1.0` 已移至 `backups\desktoppet-bridge-1.1.0_old.jar`）
 - **版本控制**：git 仓库（基线 `c33ef96`，v2.2 留档 `508c631`，v2.3 留档 `716e3b1`，UI/动画合并 `fad1ef4`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
@@ -28,7 +28,25 @@
 
 ---
 
-## 近期版本日志（v1.22.0.0 ~ v2.4.0.0）
+## 近期版本日志（v1.22.0.0 ~ v2.7.0.0）
+
+### v2.7.0.0 (2026-12-27) — 移除窗沿停靠（空中露台）功能（antigravity）
+- **移除内容**：删除 `src/Companion/WindowPerchService.cs` 及 `DesktopPetConfig.cs`、`DesktopPetController.cs`、`DesktopPetWindow.xaml.cs`、`DebugWindow.xaml`、`DebugWindow.xaml.cs` 中的全部窗沿停靠逻辑、配置项、右键菜单项、诊断标签页与 `SetWinEventHook` 钩子。
+- **保留内容**：将 `IsShellOrWallpaperWindow`（含 Wallpaper Engine 进程 10s 缓存）与 `IsMaximizedWithCaption` 内联至 `DesktopPetWindow.xaml.cs` 供 `CheckFullscreenHide` 使用，完整保留切桌面防消失与放宽版 `ClampToScreenBounds()` 屏幕边界兜底。
+- **验证**：`build.ps1` 0警告0错误，全仓库 0 处 `WindowPerch`/停靠残留引用；根目录 `DeskCraft.exe` 版本 `2.7.0.0`（`949,760 B`）；`backups\` 仅保留最近两份（`2.6.0.1`、`2.5.1.1`）。
+
+### v2.6.0.1 (2026-12-27) — 切桌面消失修复、放宽屏幕钳制与 WinEventHook 瞬时停靠（antigravity）
+- **修复切桌面消失**（[WindowPerchService.cs](src/Companion/WindowPerchService.cs)、[DesktopPetWindow.xaml.cs](src/UI/DesktopPetWindow.xaml.cs)）：`CheckFullscreenHide()` 此前未排除桌面壳/Wallpaper 宿主窗与普通带标题栏最大化窗口，导致切桌面（`Progman`/`WorkerW` 矩形覆盖整屏）时误判为全屏并隐藏；现复用 `IsShellOrWallpaperWindow` 与 `IsMaximizedWithCaption` 直接排除。
+- **放宽屏幕边界兜底**（[DesktopPetWindow.xaml.cs](src/UI/DesktopPetWindow.xaml.cs)）：`ClampToScreenBounds()` 改为至少保留 `min(40%, 72 DIP)` 可抓取区域在虚拟屏幕内，允许贴边微探、只防完全飞出屏幕。
+- **瞬时窗沿停靠**（[DesktopPetWindow.xaml.cs](src/UI/DesktopPetWindow.xaml.cs)、[WindowPerchService.cs](src/Companion/WindowPerchService.cs)）：引入 `SetWinEventHook`（`EVENT_SYSTEM_FOREGROUND` + `EVENT_OBJECT_LOCATIONCHANGE`）零延迟唤醒；同一目标窗口移动时直接紧贴（`snapIfSameWindow`），切换新窗口以 16ms 高频快速过渡，到位后回落 200ms 兜底。
+- **验证**：`build.ps1` 0警告0错误，根目录 `DeskCraft.exe` 版本 `2.6.0.1`（`964,096 B`）；普通 bug 修复期间冻结 `backups\` 未新增/删除。
+
+### v2.6.0.0 (2026-12-27) — 窗沿停靠防误捕、屏幕边界兜底与本机媒体感知聊天（antigravity）
+- **窗沿停靠过滤**（[WindowPerchService.cs](src/Companion/WindowPerchService.cs)）：新增 `DWMWA_CLOAKED`、`GWL_EXSTYLE` 判定，排除幽灵隐藏窗、`WS_EX_TOOLWINDOW`（非 `WS_EX_APPWINDOW`）工具浮窗/桌面歌词、`WS_EX_NOACTIVATE`/`WS_EX_TRANSPARENT` 浮层、无标题栏置顶透明窗、带歌词特征的浮窗以及 Wallpaper Engine 进程（`wallpaper32`/`wallpaper64`/`webwallpaper32`/`ui32`，带 10s PID 缓存）。
+- **全链路屏幕边界兜底**（[DesktopPetWindow.xaml.cs](src/UI/DesktopPetWindow.xaml.cs)）：新增 `ClampToScreenBounds()`（带重入保护 `isClampingPosition`），基于 DIP 单位虚拟屏幕范围钳制；接入 `OnPetMouseMove`、`OnPerchTick`、`OnPetMouseWheel`、`ApplyConfig`、`LocationChanged` 与 `SystemEvents.DisplaySettingsChanged`（退出时解绑）。
+- **本机媒体感知注入**（[SystemMediaSessionReader.cs](src/Audio/SystemMediaSessionReader.cs)、[DesktopPetController.cs](src/App/DesktopPetController.cs)、[DesktopPetAiService.cs](src/Companion/DesktopPetAiService.cs)、[OfflineChatResponder.cs](src/Companion/OfflineChatResponder.cs)）：通过 WinRT SMTC 反射零依赖读取当前正在播放/暂停的媒体标题与歌手（带超时与异常兜底），在后台线程获取后注入 `ChatAsync`、`ReactToPatAsync` 与离线回复。
+- **清理锐评文案**（[DesktopPetView.xaml](src/UI/DesktopPetView.xaml)、[DesktopPetController.cs](src/App/DesktopPetController.cs)、[DesktopPetAudioMeter.cs](src/Audio/DesktopPetAudioMeter.cs)）：移除设置页 AI 卡片中的“锐评当前正在听的歌曲”文案及残留注释。
+- **验证**：`build.ps1` 0警告0错误，根目录 `DeskCraft.exe` 版本 `2.6.0.0`（`963,072 B`）；反射实测 `SystemMediaSessionReader.GetListeningSummary()` 成功返回 `当前正在播放：《風の私語》 - 秋葵AKIAOI`。
 
 ### v2.5.1.1 (2026-12-27) — 动态方块贴图首帧裁剪修复与渲染器模块化拆分（antigravity）
 - **修复点**（[MinecraftSkinRenderer.Textures.cs](src/Rendering/MinecraftSkinRenderer.Textures.cs)）：统一`DecodeBitmapToTex2D`/`DecodeBitmapToFrames`，`GetBlockTex`（含overlay）与`GetBlockTexTinted`走`LoadTextureBytes(..., cropVerticalStrip: true)`，修复海晶灯（16×80）等54张垂直拼帧方块贴图压扁问题；自定义Bedrock模型贴图保持`false`防误伤。

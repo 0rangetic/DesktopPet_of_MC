@@ -81,7 +81,7 @@ namespace DesktopPet
         }
 
         /// <summary>
-        /// 基于当前能量与低频脉冲输出保守的听感参考摘要；特征不够明显时返回空串，避免误判干扰 AI 锐评。
+        /// 基于当前能量与低频脉冲输出保守的听感参考摘要；特征不够明显时返回空串，避免误判干扰 AI 对话。
         /// </summary>
         public string GetAtmosphereSummary()
         {

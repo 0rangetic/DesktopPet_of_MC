@@ -1,10 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using Microsoft.Win32;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -23,9 +26,20 @@ namespace DesktopPet.Wpf
 
     public partial class DesktopPetWindow : Window
     {
+        private const int GWL_STYLE = -16;
         private const int GWL_EXSTYLE = -20;
+        private const int WS_CAPTION = 0x00C00000;
         private const int WS_EX_TRANSPARENT = 0x00000020;
         private const int WS_EX_TOOLWINDOW = 0x00000080;
+
+        [DllImport("user32.dll")]
+        private static extern bool IsZoomed(IntPtr hWnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
         [DllImport("user32.dll")]
         private static extern int GetWindowLong(IntPtr hwnd, int index);
@@ -143,13 +157,13 @@ namespace DesktopPet.Wpf
         private DispatcherTimer entranceTimer;
         private DispatcherTimer walkMergeTimer;
         private DispatcherTimer wheelSaveTimer;
-        private readonly DispatcherTimer perchTimer;
         private IntPtr cachedHwnd;
         private DpiScale cachedDpiScale = new DpiScale(1.0, 1.0);
         private bool hasCachedDpi;
-        private DateTime continuousWorkStartUtc = DateTime.MinValue;
-        private DateTime lastWorkRemindUtc = DateTime.MinValue;
-        private double prevPerchIdleSec;
+        private bool isClampingPosition;
+        private static uint cachedWpPid;
+        private static bool cachedWpResult;
+        private static DateTime cachedWpExpiryUtc = DateTime.MinValue;
 
         public event Action<double, double> PositionCommitted;
         public event Action<double, double> DragFinished;
@@ -174,7 +188,6 @@ namespace DesktopPet.Wpf
         public event Action<string> PomodoroPresetChangeRequested;
 #pragma warning restore 67
         public event Action<int> BedrockTextureChangeRequested;
-        public event Action<bool> WindowPerchChanged;
         public event Action PetPatted;
         public event Action<double, int> PetPattedDetailed;
         private readonly PatReactionPool patPool = new PatReactionPool();
@@ -217,9 +230,6 @@ namespace DesktopPet.Wpf
             presenceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
             presenceTimer.Tick += delegate { CheckFullscreenHide(); };
 
-            perchTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(33) };
-            perchTimer.Tick += delegate { OnPerchTick(); };
-
             IsVisibleChanged += OnIsVisibleChanged;
             RootCanvas.LostMouseCapture += delegate
             {
@@ -235,8 +245,82 @@ namespace DesktopPet.Wpf
                 cachedHwnd = new WindowInteropHelper(this).Handle;
                 RefreshCachedDpi();
             };
-            LocationChanged += delegate { RefreshCachedDpi(); };
+            LocationChanged += delegate
+            {
+                RefreshCachedDpi();
+                ClampToScreenBounds();
+            };
             DpiChanged += delegate { RefreshCachedDpi(); };
+            SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        }
+
+        private void OnDisplaySettingsChanged(object sender, EventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                RefreshCachedDpi();
+                ClampToScreenBounds();
+            }), DispatcherPriority.Background);
+        }
+
+        /// <summary>全链路屏幕边界兜底：将桌宠窗口严格限制在虚拟屏幕可见范围内。</summary>
+        private void ClampToScreenBounds()
+        {
+            if (isClampingPosition) return;
+
+            double pw = Width > 0 ? Width : (ActualWidth > 0 ? ActualWidth : 240.0);
+            double ph = Height > 0 ? Height : (ActualHeight > 0 ? ActualHeight : 270.0);
+
+            double vLeft = SystemParameters.VirtualScreenLeft;
+            double vTop = SystemParameters.VirtualScreenTop;
+            double vWidth = SystemParameters.VirtualScreenWidth;
+            double vHeight = SystemParameters.VirtualScreenHeight;
+            if (vWidth <= 0 || vHeight <= 0)
+            {
+                var fallback = SystemParameters.WorkArea;
+                vLeft = fallback.Left;
+                vTop = fallback.Top;
+                vWidth = fallback.Width;
+                vHeight = fallback.Height;
+            }
+
+            double keepX = Math.Min(pw * 0.40, 72.0);
+            double keepY = Math.Min(ph * 0.40, 72.0);
+            double minX = vLeft - (pw - keepX);
+            double maxX = vLeft + vWidth - keepX;
+            double minY = vTop - (ph - keepY);
+            double maxY = vTop + vHeight - keepY;
+
+            double curLeft = Left;
+            double curTop = Top;
+            double targetLeft;
+            double targetTop;
+            if (double.IsNaN(curLeft) || double.IsInfinity(curLeft) ||
+                double.IsNaN(curTop) || double.IsInfinity(curTop))
+            {
+                var work = SystemParameters.WorkArea;
+                targetLeft = Math.Max(minX, Math.Min(maxX, work.Right - pw - 22));
+                targetTop = Math.Max(minY, Math.Min(maxY, work.Bottom - ph - 8));
+            }
+            else
+            {
+                targetLeft = Math.Max(minX, Math.Min(maxX, curLeft));
+                targetTop = Math.Max(minY, Math.Min(maxY, curTop));
+            }
+
+            if (Math.Abs(targetLeft - curLeft) > 0.5 || Math.Abs(targetTop - curTop) > 0.5)
+            {
+                isClampingPosition = true;
+                try
+                {
+                    Left = targetLeft;
+                    Top = targetTop;
+                }
+                finally
+                {
+                    isClampingPosition = false;
+                }
+            }
         }
 
         private void RefreshCachedDpi()
@@ -268,7 +352,6 @@ namespace DesktopPet.Wpf
             lastTickUtc = DateTime.MinValue;
             animTimer.Start();
             SyncPresenceTimer();
-            SyncPerchTimer();
             ScheduleFirstGreeting();
             nextIdleActUtc = DateTime.UtcNow.AddSeconds(45);
             PlayEntranceAnimation();
@@ -294,107 +377,16 @@ namespace DesktopPet.Wpf
             }
         }
 
-        private bool IsPrimaryPerchWindow()
-        {
-            if (config == null || config.Pets == null || config.Pets.Count == 0) return true;
-            return string.Equals(config.Pets[0].Id, petId, StringComparison.OrdinalIgnoreCase);
-        }
-
-        private void SyncPerchTimer()
-        {
-            if (perchTimer == null) return;
-            bool shouldRun = config != null && config.WindowPerchEnabled &&
-                             IsVisible && !hiddenByUser && !hiddenByMerge &&
-                             IsPrimaryPerchWindow();
-            if (shouldRun)
-            {
-                if (!perchTimer.IsEnabled) perchTimer.Start();
-            }
-            else
-            {
-                perchTimer.Stop();
-            }
-        }
-
-        private void OnPerchTick()
-        {
-            if (config == null || !config.WindowPerchEnabled || !IsVisible)
-            {
-                perchTimer?.Stop();
-                return;
-            }
-            // 破屏入场 / 末影珍珠离场动画期间（均复用 entranceTimer）不移动窗口，避免特效画布随窗口滑动
-            if (isDragging || isOrbiting || isMergingTransition || isPlayingExit || entranceTimer != null ||
-                hiddenByFullscreen || hiddenByUser || hiddenByMerge)
-                return;
-
-            double pw = Width > 0 ? Width : 240;
-            double ph = Height > 0 ? Height : 280;
-            WindowPerchDiagnostic diag = WindowPerchService.EvaluateForeground(pw, ph);
-
-            bool needSmoothTick = false;
-            if (diag.IsValidTarget && diag.HasTargetPos)
-            {
-                double dx = diag.TargetLeft - Left;
-                double dy = diag.TargetTop - Top;
-                double dist = Math.Sqrt(dx * dx + dy * dy);
-                if (dist < 1.5)
-                {
-                    Left = diag.TargetLeft;
-                    Top = diag.TargetTop;
-                }
-                else
-                {
-                    double alpha = dist > 180.0 ? 0.60 : 0.45;
-                    Left += dx * alpha;
-                    Top += dy * alpha;
-                    needSmoothTick = dist >= 2.0;
-                }
-            }
-
-            TimeSpan nextPerchInterval = TimeSpan.FromMilliseconds(needSmoothTick ? 33 : 120);
-            if (perchTimer.Interval != nextPerchInterval)
-                perchTimer.Interval = nextPerchInterval;
-
-            // 无钩子节奏感知（基于 GetLastInputInfo）
-            DateTime now = DateTime.UtcNow;
-            bool quiet = (lifeBlock != null && lifeBlock.Quiet) || currentPomodoroPhase == PomodoroPhase.Focus;
-            if (diag.IdleSeconds < 20.0)
-            {
-                if (continuousWorkStartUtc == DateTime.MinValue) continuousWorkStartUtc = now;
-
-                if (!quiet && prevPerchIdleSec >= 300.0)
-                {
-                    PlayLifePose(McPetPose.Wave, 2.2);
-                    springVelY -= 1.2;
-                }
-                else if (!quiet &&
-                         (now - continuousWorkStartUtc).TotalMinutes >= 45.0 &&
-                         (lastWorkRemindUtc == DateTime.MinValue || (now - lastWorkRemindUtc).TotalMinutes >= 45.0))
-                {
-                    lastWorkRemindUtc = now;
-                    continuousWorkStartUtc = now;
-                    PlayLifePose(McPetPose.Stretch, 2.8);
-                    ShowLifeBubble("已经连续忙了一阵子啦，起来喝口水活动下肩膀吧~", 4.5);
-                }
-            }
-            else if (diag.IdleSeconds >= 60.0)
-            {
-                continuousWorkStartUtc = DateTime.MinValue;
-            }
-            prevPerchIdleSec = diag.IdleSeconds;
-        }
-
         private DispatcherTimer greetTimer;
 
         private void OnClosed(object sender, EventArgs e)
         {
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             VisibleWindows.Remove(this);
             RefreshAllFrameIntervals();
             animTimer?.Stop();
             bubbleTimer?.Stop();
             presenceTimer?.Stop();
-            perchTimer?.Stop();
             entranceTimer?.Stop();
             walkMergeTimer?.Stop();
             chatAutoHideTimer?.Stop();
@@ -419,14 +411,12 @@ namespace DesktopPet.Wpf
                 if (mcRenderer.HasSkin && CustomPetImage != null)
                     CustomPetImage.Source = mcRenderer.Bitmap;
                 if (!animTimer.IsEnabled) animTimer.Start();
-                SyncPerchTimer();
             }
             else
             {
                 VisibleWindows.Remove(this);
                 RefreshAllFrameIntervals();
                 animTimer.Stop();
-                perchTimer?.Stop();
                 if (CustomPetImage != null) CustomPetImage.Source = null;
                 mcRenderer.ReleaseBitmap();
                 TrimSharedScratchToVisibleWindows();
@@ -553,7 +543,6 @@ namespace DesktopPet.Wpf
             config = next.Clone();
             config.Normalize();
             SyncPresenceTimer();
-            SyncPerchTimer();
 
             double size = config.SizePx;
             Width = Math.Max(220, size + 50);
@@ -579,6 +568,7 @@ namespace DesktopPet.Wpf
                     Left = work.Right - Width - 22;
                     Top = work.Bottom - Height - 8;
                 }
+                ClampToScreenBounds();
             }
 
             ApplyWindowStyles();
@@ -830,6 +820,7 @@ namespace DesktopPet.Wpf
             CustomPetImage.Height = nextSize;
             Left = oldCenterX - Width * 0.5;
             Top = oldCenterY - Height * 0.5;
+            ClampToScreenBounds();
             ScheduleWheelSizeCommit();
             e.Handled = true;
         }
@@ -1116,6 +1107,16 @@ namespace DesktopPet.Wpf
                     cachedHwnd = new WindowInteropHelper(this).Handle;
                 if (fg == IntPtr.Zero || fg == cachedHwnd) return;
 
+                if (IsShellOrWallpaperWindow(fg))
+                {
+                    if (hiddenByFullscreen)
+                    {
+                        hiddenByFullscreen = false;
+                        Visibility = Visibility.Visible;
+                    }
+                    return;
+                }
+
                 RECT rc;
                 if (!GetWindowRect(fg, out rc)) return;
                 int w = rc.Right - rc.Left;
@@ -1145,6 +1146,9 @@ namespace DesktopPet.Wpf
                            rc.Left <= 2 && rc.Top <= 2;
                 }
 
+                if (isFs && IsMaximizedWithCaption(fg))
+                    isFs = false;
+
                 if (isFs && !hiddenByFullscreen)
                 {
                     hiddenByFullscreen = true;
@@ -1157,6 +1161,76 @@ namespace DesktopPet.Wpf
                 }
             }
             catch { }
+        }
+
+        private static bool IsShellOrWallpaperWindow(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            try
+            {
+                var clsBuf = new StringBuilder(128);
+                int len = GetClassName(hwnd, clsBuf, clsBuf.Capacity);
+                string cls = len > 0 ? clsBuf.ToString() : "";
+                if (string.Equals(cls, "Progman", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cls, "WorkerW", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cls, "Shell_TrayWnd", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cls, "Shell_SecondaryTrayWnd", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cls, "Windows.UI.Core.CoreWindow", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                uint pid;
+                GetWindowThreadProcessId(hwnd, out pid);
+                return IsWallpaperEngineProcess(pid);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool IsWallpaperEngineProcess(uint pid)
+        {
+            if (pid == 0) return false;
+            DateTime now = DateTime.UtcNow;
+            if (pid == cachedWpPid && now < cachedWpExpiryUtc)
+                return cachedWpResult;
+
+            bool isWp = false;
+            try
+            {
+                using (Process proc = Process.GetProcessById((int)pid))
+                {
+                    string name = proc.ProcessName ?? "";
+                    isWp = string.Equals(name, "wallpaper32", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(name, "wallpaper64", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(name, "webwallpaper32", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(name, "ui32", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch
+            {
+                isWp = false;
+            }
+
+            cachedWpPid = pid;
+            cachedWpResult = isWp;
+            cachedWpExpiryUtc = now.AddSeconds(10.0);
+            return isWp;
+        }
+
+        private static bool IsMaximizedWithCaption(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            try
+            {
+                return IsZoomed(hwnd) && (GetWindowLong(hwnd, GWL_STYLE) & WS_CAPTION) == WS_CAPTION;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private void OnPetMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -1215,6 +1289,7 @@ namespace DesktopPet.Wpf
             if (stepX == 0 && stepY == 0) return;
             Left += stepX;
             Top += stepY;
+            ClampToScreenBounds();
         }
 
         /// <summary>把当前光标位置换算成窗口所在的 DIP 坐标系，供拖曳使用。</summary>
@@ -1237,11 +1312,6 @@ namespace DesktopPet.Wpf
             if (movedDuringDrag)
             {
                 springVelY -= 2.4;
-                if (config != null && config.WindowPerchEnabled)
-                {
-                    WindowPerchChanged?.Invoke(false);
-                    ShowLifeBubble("已解除窗沿停靠，可自由摆放", 2.4);
-                }
                 PositionCommitted?.Invoke(Left, Top);
                 DragFinished?.Invoke(Left + ActualWidth * 0.5, Top + ActualHeight * 0.5);
             }
@@ -1661,12 +1731,6 @@ namespace DesktopPet.Wpf
                 }
             }
 
-            list.Add(new PetQuickMenuWindow.QuickActionOption
-            {
-                Label = "停靠窗沿（空中露台）",
-                IsSelected = config != null && config.WindowPerchEnabled,
-                OnClick = () => WindowPerchChanged?.Invoke(!(config != null && config.WindowPerchEnabled))
-            });
             list.Add(new PetQuickMenuWindow.QuickActionOption
             {
                 Label = "重置 3D 视角与缩放",

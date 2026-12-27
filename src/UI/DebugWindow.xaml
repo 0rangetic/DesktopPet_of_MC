@@ -46,24 +46,6 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="窗沿露台诊断">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
-                    <StackPanel>
-                        <WrapPanel Margin="0,0,0,10">
-                            <CheckBox x:Name="PerchToggleCheck" Content="启用窗沿停靠（空中露台）"
-                                      Checked="OnPerchToggleChanged" Unchecked="OnPerchToggleChanged" VerticalAlignment="Center" />
-                            <Button Content="立即刷新诊断" Padding="10,4" Margin="16,0,0,0" Click="OnRefreshPerchClick" />
-                        </WrapPanel>
-                        <Border Background="{DynamicResource PetGlassCardBrush}"
-                                BorderBrush="{DynamicResource PetGlassCardBorderBrush}"
-                                BorderThickness="1" CornerRadius="8" Padding="12">
-                            <TextBlock x:Name="PerchDiagText" FontFamily="Consolas" FontSize="12.5"
-                                       Foreground="{DynamicResource PetTextPrimaryBrush}" TextWrapping="Wrap" />
-                        </Border>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-
             <TabItem Header="MC桥接 / 拓印 / 手信">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
                     <StackPanel>

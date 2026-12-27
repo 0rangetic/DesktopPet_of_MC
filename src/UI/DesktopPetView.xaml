@@ -576,7 +576,7 @@
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock Text="AI 陪听对话与人设" Style="{StaticResource SectionTitleStyle}" />
                                 <TextBlock Style="{StaticResource SectionHintStyle}"
-                                           Text="支持任意 OpenAI 兼容接口（本地加密保存于 %LOCALAPPDATA%\DesktopPet\ai-config.json）。右键桌宠可随时发起聊天或锐评当前正在听的歌曲。" />
+                                           Text="支持任意 OpenAI 兼容接口（本地加密保存于 %LOCALAPPDATA%\DesktopPet\ai-config.json）。右键桌宠可随时发起聊天，并自动感知本机正在播放的媒体。" />
                             </StackPanel>
                         </Grid>
 
