@@ -180,25 +180,6 @@ public final class PassportStorage {
             return Result.fail("这只女仆的主人不是你，无法转出。", List.of());
         }
 
-        List<String> blockers = new ArrayList<>();
-        checkAllowedItemList(maidInfo.getList("ArmorItems", Tag.TAG_COMPOUND), "盔甲栏", blockers);
-        checkAllowedItemList(maidInfo.getList("HandItems", Tag.TAG_COMPOUND), "主副手", blockers);
-        if (maidInfo.contains("MaidBaubleInventory", Tag.TAG_COMPOUND)) {
-            CompoundTag baubleInv = maidInfo.getCompound("MaidBaubleInventory");
-            checkAllowedItemList(baubleInv.getList("Items", Tag.TAG_COMPOUND), "饰品栏", blockers);
-        }
-
-        checkMustBeEmptyInv(maidInfo, "MaidInventory", "女仆物品栏", blockers);
-        checkMustBeEmptyInv(maidInfo, "MaidHideInventory", "女仆隐藏物品栏", blockers);
-        checkMustBeEmptyInv(maidInfo, "MaidTaskInventory", "女仆任务物品栏", blockers);
-        if (maidInfo.contains("MaidBackpackData")) {
-            checkRecursiveItemsEmpty(maidInfo.get("MaidBackpackData"), "女仆背包", blockers);
-        }
-
-        if (!blockers.isEmpty()) {
-            return Result.fail("转出被拒绝：检测到不可转出物品或女仆物品栏/背包未清空（请先清空后再试）", blockers);
-        }
-
         Item emptySlabItem = SLAB_EMPTY_ID != null ? ForgeRegistries.ITEMS.getValue(SLAB_EMPTY_ID) : null;
         if (emptySlabItem == null || emptySlabItem == Items.AIR) {
             return Result.fail("未能找到车万女仆空魂符注册项，无法转出。", List.of());
@@ -275,6 +256,12 @@ public final class PassportStorage {
         if (maidInfo.contains("MaidBaubleInventory", Tag.TAG_COMPOUND)) {
             checkRegistryExists(maidInfo.getCompound("MaidBaubleInventory").getList("Items", Tag.TAG_COMPOUND), "饰品栏", missingItems);
         }
+        checkRegistryExistsInv(maidInfo, "MaidInventory", "女仆物品栏", missingItems);
+        checkRegistryExistsInv(maidInfo, "MaidHideInventory", "女仆隐藏物品栏", missingItems);
+        checkRegistryExistsInv(maidInfo, "MaidTaskInventory", "女仆任务物品栏", missingItems);
+        if (maidInfo.contains("MaidBackpackData")) {
+            checkRecursiveRegistryExists(maidInfo.get("MaidBackpackData"), "女仆背包", missingItems);
+        }
         if (!missingItems.isEmpty()) {
             return Result.fail("转入被拒绝：当前环境缺少以下物品注册项", missingItems);
         }
@@ -284,6 +271,11 @@ public final class PassportStorage {
         maidInfo.remove("MaidRestrictCenter");
         maidInfo.remove("Leash");
         maidInfo.remove("Passengers");
+
+        boolean sealed = !MaidInventorySealManager.isPlayerUnlocked(player);
+        if (sealed) {
+            MaidInventorySealManager.sealMaidInfoNbt(maidInfo, player.getUUID());
+        }
 
         ItemStack slab = new ItemStack(hasMaidItem);
         slab.getOrCreateTag().put("MaidInfo", maidInfo);
@@ -313,6 +305,10 @@ public final class PassportStorage {
         String maidName = (data.maidName == null || data.maidName.isBlank()) ? "女仆" : data.maidName;
         player.sendSystemMessage(Component.literal(
                 "§d[DeskCraft] §f" + maidName + "回来啦，右键地面把她从魂符里放出来吧~（若新整合包缺少她的模型会显示默认外观）"));
+        if (sealed) {
+            player.sendSystemMessage(Component.literal(
+                    "§d[DeskCraft] §7新手期次元行李封印已生效：她仍会穿老档装备全力战斗，你也可以自由塞入和取回新补给；达成「与火共舞」或「召唤女仆」后老档行李自动解封。"));
+        }
         CrossDimDiaryStorage.spawnHeartRing(player);
         CrossDimDiaryStorage.appendFootprint("home", "在新世界迎回了" + maidName);
         return Result.success("已将「" + maidName + "」的魂符发放到你的背包，右键地面即可放出~");
@@ -416,6 +412,31 @@ public final class PassportStorage {
         } else if (tag instanceof ListTag list) {
             for (int i = 0; i < list.size(); i++) {
                 checkRecursiveItemsEmpty(list.get(i), path + "[" + i + "]", blockers);
+            }
+        }
+    }
+
+    private static void checkRegistryExistsInv(CompoundTag maidInfo, String key, String label, List<String> missing) {
+        if (!maidInfo.contains(key, Tag.TAG_COMPOUND)) return;
+        CompoundTag inv = maidInfo.getCompound(key);
+        if (inv.contains("Items", Tag.TAG_LIST)) {
+            checkRegistryExists(inv.getList("Items", Tag.TAG_COMPOUND), label, missing);
+        }
+    }
+
+    private static void checkRecursiveRegistryExists(Tag tag, String path, List<String> missing) {
+        if (tag instanceof CompoundTag compound) {
+            for (String key : compound.getAllKeys()) {
+                Tag child = compound.get(key);
+                if ("Items".equals(key) && child instanceof ListTag list) {
+                    checkRegistryExists(list, path, missing);
+                } else if (child != null) {
+                    checkRecursiveRegistryExists(child, path + "." + key, missing);
+                }
+            }
+        } else if (tag instanceof ListTag list) {
+            for (int i = 0; i < list.size(); i++) {
+                checkRecursiveRegistryExists(list.get(i), path + "[" + i + "]", missing);
             }
         }
     }

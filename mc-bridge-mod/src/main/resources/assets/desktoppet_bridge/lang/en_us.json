@@ -5,5 +5,10 @@
   "message.desktoppet_bridge.transferred": "Sent %s food item(s) to DesktopPet pantry!",
   "message.desktoppet_bridge.empty": "No food items found in the box.",
   "effect.desktoppet_bridge.homeward_bound": "Homeward Bound",
-  "effect.desktoppet_bridge.maid_blessing": "Maid's Blessing"
+  "effect.desktoppet_bridge.maid_blessing": "Maid's Blessing",
+  "tooltip.desktoppet_bridge.sealed_item": "[Dimensional Seal] Earn 'Into Fire' or 'Spawn Maid' to withdraw",
+  "message.desktoppet_bridge.sealed_reclaimed": "§d[DeskCraft] §7Sealed legacy item was safely returned to the maid's luggage.",
+  "message.desktoppet_bridge.seal_unlocked": "§d[DeskCraft] §fYou've settled into this new world—the dimensional luggage seal is permanently lifted!",
+  "message.desktoppet_bridge.vault_claimed": "§a[DeskCraft] Returned %s stack(s) from the dimensional vault.",
+  "message.desktoppet_bridge.vault_remaining": "§e[DeskCraft] Inventory full: %s stack(s) remain safely in the vault. Run /deskcraft claim after freeing space."
 }

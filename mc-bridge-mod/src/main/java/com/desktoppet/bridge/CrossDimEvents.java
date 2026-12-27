@@ -1,11 +1,13 @@
 package com.desktoppet.bridge;
 
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.goal.AvoidEntityGoal;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
@@ -13,6 +15,9 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.player.AdvancementEvent;
+import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
+import net.minecraftforge.event.entity.player.PlayerContainerEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
@@ -30,7 +35,8 @@ public final class CrossDimEvents {
     @SubscribeEvent
     public static void onEntityJoinLevel(EntityJoinLevelEvent event) {
         if (event.getLevel().isClientSide()) return;
-        if (event.getEntity() instanceof Creeper creeper) {
+        Entity entity = event.getEntity();
+        if (entity instanceof Creeper creeper) {
             creeper.goalSelector.addGoal(1, new AvoidEntityGoal<>(
                     creeper,
                     Player.class,
@@ -39,16 +45,60 @@ public final class CrossDimEvents {
                     1.3D,
                     player -> player.hasEffect(DesktopPetBridgeMod.MAID_BLESSING.get())
             ));
+        } else if (entity instanceof ItemEntity itemEntity) {
+            if (MaidInventorySealManager.handleDroppedItemJoin(itemEntity)) {
+                event.setCanceled(true);
+            }
+        } else if (MaidReflectionHelper.isMaid(entity)) {
+            MaidInventorySealManager.onMaidLoaded(entity);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onItemPickup(EntityItemPickupEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        if (MaidInventorySealManager.handleItemPickup(player, event.getItem())) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onContainerOpen(PlayerContainerEvent.Open event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        MaidInventorySealManager.handleContainerOpen(player, event.getContainer());
+    }
+
+    @SubscribeEvent
+    public static void onContainerClose(PlayerContainerEvent.Close event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        MinecraftServer server = player.getServer();
+        if (server != null && !MaidSealSavedData.get(server).isUnlocked(player.getUUID())) {
+            MaidInventorySealManager.reclaimFromPlayer(player, true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onAdvancementEarn(AdvancementEvent.AdvancementEarnEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        if (MaidInventorySealManager.isUnlockAdvancement(event.getAdvancement().getId())) {
+            MaidInventorySealManager.unlockPlayer(player, true);
         }
     }
 
     /**
      * 归心似箭：面朝家里（绑定女仆坐标）方向奔跑时获得移速与跳跃加成。
+     * 同时对未解封玩家每 5 秒（100 ticks）做一次轻量兜底回收。
      */
     @SubscribeEvent
     public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         if (!(event.player instanceof ServerPlayer player)) return;
+        if (player.tickCount % 100 == 0) {
+            MinecraftServer server = player.getServer();
+            if (server != null && !MaidSealSavedData.get(server).isUnlocked(player.getUUID())) {
+                MaidInventorySealManager.reclaimFromPlayer(player, true);
+            }
+        }
         if (player.tickCount % 4 != 0) return;
         if (!player.hasEffect(DesktopPetBridgeMod.HOMEWARD_BOUND.get())) return;
 
@@ -88,6 +138,12 @@ public final class CrossDimEvents {
         if (event.getEntity() instanceof ServerPlayer player) {
             CrossDimDiaryStorage.consumePendingForPlayer(player);
             CrossDimLetterStorage.deliverPendingToPlayer(player);
+            if (MaidInventorySealManager.isPlayerUnlocked(player)) {
+                MinecraftServer server = player.getServer();
+                if (server != null && MaidSealSavedData.get(server).hasVaultItems(player.getUUID())) {
+                    MaidInventorySealManager.claimVault(player, true);
+                }
+            }
         }
     }
 

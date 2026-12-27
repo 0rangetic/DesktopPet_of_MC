@@ -2,10 +2,20 @@ package com.desktoppet.bridge;
 
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.items.IItemHandlerModifiable;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * 反射访问车万女仆 (EntityMaid / FavorabilityManager)，避免硬编码编译期依赖。
@@ -122,6 +132,53 @@ public final class MaidReflectionHelper {
             }
         }
         return readMaidInfo(entity);
+    }
+
+    public static Entity getContainerMaid(AbstractContainerMenu menu) {
+        if (menu == null) return null;
+        String clsName = menu.getClass().getName();
+        if (!clsName.startsWith("com.github.tartaricacid.touhoulittlemaid.inventory.container.")) {
+            return null;
+        }
+        Object res = invokeObj(menu, "getMaid");
+        if (res instanceof Entity entity && isMaid(entity)) {
+            return entity;
+        }
+        return null;
+    }
+
+    public static List<IItemHandlerModifiable> getMaidItemHandlers(Entity maid) {
+        if (!isMaid(maid)) return List.of();
+        List<IItemHandlerModifiable> handlers = new ArrayList<>();
+        Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        String[] methods = {"getMaidInv", "getMaidBauble", "getHideInv", "getTaskInv", "getAvailableBackpackInv"};
+        for (String name : methods) {
+            Object obj = invokeObj(maid, name);
+            if (obj instanceof IItemHandlerModifiable mod && seen.add(mod)) {
+                handlers.add(mod);
+            }
+        }
+        return handlers;
+    }
+
+    public static IItemHandler getMaidInsertHandler(Entity maid) {
+        if (!isMaid(maid)) return null;
+        Object backpack = invokeObj(maid, "getAvailableBackpackInv");
+        if (backpack instanceof IItemHandler handler) {
+            return handler;
+        }
+        Object inv = invokeObj(maid, "getMaidInv");
+        if (inv instanceof IItemHandler handler) {
+            return handler;
+        }
+        return null;
+    }
+
+    public static UUID getMaidOwnerUuid(Entity maid) {
+        if (maid instanceof TamableAnimal tamable) {
+            return tamable.getOwnerUUID();
+        }
+        return null;
     }
 
     private static int computeLevel(int fav) {

@@ -4,14 +4,14 @@
 - **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.7.0.0`，`949,760 B`）
 - **最近备份**：`backups\DeskCraft_v2.6.0.1_20261227_1609.exe`、`backups\DeskCraft_v2.5.1.1_20261227_1552.exe`
 - **永久归档**：`archive\DeskCraft_v1.30.0.4.exe`（`FileVersion=1.30.0.4`，去播放器化前的最终版）
-- **桥接 Mod**：`desktoppet-bridge-1.2.0.jar`（已编译并安装至 `<MC 1.20.1 实例目录>\mods\`，旧版 `1.1.0` 已移至 `backups\desktoppet-bridge-1.1.0_old.jar`）
+- **桥接 Mod**：`desktoppet-bridge-1.3.0.jar`（已编译并安装至 `<MC 1.20.1 实例目录>\mods\`，旧版 `1.2.0` 已移至 `backups\desktoppet-bridge-1.2.0_old.jar`）
 - **版本控制**：git 仓库（基线 `c33ef96`，v2.2 留档 `508c631`，v2.3 留档 `716e3b1`，UI/动画合并 `fad1ef4`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
-- **下一步方向**：有空开 MC 1.20.1 时实机复测 `desktoppet-bridge-1.2.0.jar` 下的家园拓印（`/deskcraft snapshot`）、原版《成书》手信（`/deskcraft debug letter` / 讲台与雕纹书架）、跨次元魂符搬家与 Buff；后续规划：TNT/核弹炸生态箱整活彩蛋
+- **下一步方向**：有空开 MC 1.20.1 时实机复测 `desktoppet-bridge-1.3.0.jar` 下的家园拓印（`/deskcraft snapshot`）、原版《成书》手信（`/deskcraft debug letter` / 讲台与雕纹书架）、跨次元魂符新手期行李封印（与火共舞 / 召唤女仆解封 + `/deskcraft claim`）与 Buff；后续规划：TNT/核弹炸生态箱整活彩蛋
 - **待用户实测（游戏内，本机无 MC 进程无法替代）**：
-  1. MC 1.20.1 启动验证 `desktoppet-bridge-1.2.0.jar` 实时同步、`次元零食箱`、原创 Buff（「归心似箭」「女仆的祝福」）与跨次元日记
+  1. MC 1.20.1 启动验证 `desktoppet-bridge-1.3.0.jar` 实时同步、`次元零食箱`、原创 Buff（「归心似箭」「女仆的祝福」）与跨次元日记
   2. 存档家园微缩拓印：点击「拓印女仆小屋(9×7×9)」或执行 `/deskcraft snapshot`
   3. 双端《成书》手信：`/deskcraft debug letter` 发放测试成书放入讲台/雕纹书架；《书与笔》抄送寄回桌面
-  4. 跨次元魂符：背包未清空拒绝、正常转出/转入新存档与再次导入被拒
+  4. 跨次元魂符与新手期封印：满装转出/转入新档后老物品带紫色封印提示且女仆战力不受影响，新塞物品可自由存取，掉落/混入玩家背包自动回收不丢物，达成「与火共舞」或「召唤女仆」永久解封（含满包 `/deskcraft claim`）
 - **更新时间**：`2026-12-27`
 
 ---
@@ -29,6 +29,11 @@
 ---
 
 ## 近期版本日志（v1.22.0.0 ~ v2.7.0.0）
+
+### desktoppet-bridge 1.3.0 (2026-12-27) — 跨次元魂符「新手期行李封印」（antigravity）
+- **核心机制**：取消转出时清空背包限制，保留女仆全套装备与AI战力；新存档未达成 `minecraft:nether/obtain_blaze_rod`（与火共舞）或 `touhou_little_maid:base/spawn_maid`（召唤女仆）前，仅封印老档带入的物品（`DeskCraftSeal` NBT + 紫色 Tooltip），新塞物品自由存取。
+- **持久化与回收**：新增存档级 `SavedData`（[MaidSealSavedData.java](mc-bridge-mod/src/main/java/com/desktoppet/bridge/MaidSealSavedData.java)）存储 `unlockedPlayers` 与 `vaultByPlayer`；新增 [MaidInventorySealManager.java](mc-bridge-mod/src/main/java/com/desktoppet/bridge/MaidInventorySealManager.java) 实现 GUI 槽位代理、`EntityJoinLevelEvent`/`EntityItemPickupEvent` 掉落瞬间回收、`PlayerContainerEvent.Close` 与 5s 低频兜底收回、永久解封与延迟补解封，以及 `/deskcraft claim` 幂等领取命令。
+- **验证**：Gradle 8.8 `build --no-daemon` 通过（0 错误）；产出 `desktoppet-bridge-1.3.0.jar`（`115,100 B`），已部署至 `D:\PCLce\.minecraft\versions\1.20.1-Forge_47.4.20\mods\`，旧版 `1.2.0` 归档至 `backups\desktoppet-bridge-1.2.0_old.jar`。
 
 ### v2.7.0.0 (2026-12-27) — 移除窗沿停靠（空中露台）功能（antigravity）
 - **移除内容**：删除 `src/Companion/WindowPerchService.cs` 及 `DesktopPetConfig.cs`、`DesktopPetController.cs`、`DesktopPetWindow.xaml.cs`、`DebugWindow.xaml`、`DebugWindow.xaml.cs` 中的全部窗沿停靠逻辑、配置项、右键菜单项、诊断标签页与 `SetWinEventHook` 钩子。

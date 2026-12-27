@@ -5,5 +5,10 @@
   "message.desktoppet_bridge.transferred": "已将 %s 份食物传送到桌面零食袋！",
   "message.desktoppet_bridge.empty": "箱子里没有可传送的食物。",
   "effect.desktoppet_bridge.homeward_bound": "归心似箭",
-  "effect.desktoppet_bridge.maid_blessing": "女仆的祝福"
+  "effect.desktoppet_bridge.maid_blessing": "女仆的祝福",
+  "tooltip.desktoppet_bridge.sealed_item": "【次元行李封印中】达成「与火共舞」或「召唤女仆」后可取出",
+  "message.desktoppet_bridge.sealed_reclaimed": "§d[DeskCraft] §7已将封印中的老档物品自动收回女仆的次元行李中。",
+  "message.desktoppet_bridge.seal_unlocked": "§d[DeskCraft] §f你已经在新世界站稳脚跟啦，次元行李封印已永久解除！",
+  "message.desktoppet_bridge.vault_claimed": "§a[DeskCraft] 已从次元暂存区返还 %s 组物品。",
+  "message.desktoppet_bridge.vault_remaining": "§e[DeskCraft] 背包已满，仍有 %s 组物品安全留在次元暂存区，腾出空位后输入 /deskcraft claim 领取。"
 }

@@ -13,6 +13,7 @@ import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -21,6 +22,7 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.extensions.IForgeMenuType;
 import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.entity.player.ItemTooltipEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -150,6 +152,14 @@ public class DesktopPetBridgeMod {
                                     }
                                     return 1;
                                 })))
+                        .then(Commands.literal("claim").executes(ctx -> {
+                            if (!(ctx.getSource().getEntity() instanceof ServerPlayer player)) {
+                                ctx.getSource().sendFailure(Component.literal("该指令只能由在线玩家执行。"));
+                                return 0;
+                            }
+                            int count = MaidInventorySealManager.claimVault(player, true);
+                            return count > 0 ? 1 : 0;
+                        }))
                         .then(Commands.literal("snapshot").executes(ctx -> {
                             HomeSnapshotStorage.CaptureResult res = HomeSnapshotStorage.capture(ctx.getSource().getServer(), "", 4);
                             if (res.ok) {
@@ -175,7 +185,15 @@ public class DesktopPetBridgeMod {
                                     return 0;
                                 })))
                         .then(Commands.literal("debug")
-                                .then(Commands.literal("snapshot").executes(ctx -> {
+                                .then(Commands.literal("claim").executes(ctx -> {
+                            if (!(ctx.getSource().getEntity() instanceof ServerPlayer player)) {
+                                ctx.getSource().sendFailure(Component.literal("该指令只能由在线玩家执行。"));
+                                return 0;
+                            }
+                            int count = MaidInventorySealManager.claimVault(player, true);
+                            return count > 0 ? 1 : 0;
+                        }))
+                        .then(Commands.literal("snapshot").executes(ctx -> {
                                     HomeSnapshotStorage.CaptureResult res = HomeSnapshotStorage.capture(ctx.getSource().getServer(), "", 4);
                                     ctx.getSource().sendSuccess(() -> Component.literal("§b[DeskCraft Debug] ok=" + res.ok + " | blocks=" + res.blockCount + " | " + res.elapsedMs + "ms | " + res.message), false);
                                     return res.ok ? 1 : 0;
@@ -212,6 +230,17 @@ public class DesktopPetBridgeMod {
         @SubscribeEvent
         public static void onClientSetup(FMLClientSetupEvent event) {
             event.enqueueWork(() -> MenuScreens.register(SNACK_BOX_MENU.get(), SnackBoxScreen::new));
+        }
+    }
+
+    @Mod.EventBusSubscriber(modid = MODID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
+    public static class ClientForgeEvents {
+        @SubscribeEvent
+        public static void onItemTooltip(ItemTooltipEvent event) {
+            if (MaidInventorySealManager.isSealedItem(event.getItemStack())) {
+                event.getToolTip().add(Component.translatable("tooltip.desktoppet_bridge.sealed_item")
+                        .withStyle(ChatFormatting.LIGHT_PURPLE));
+            }
         }
     }
 }
