@@ -1,8 +1,8 @@
 # DeskCraft 研发交接与更新日志
 
-- **当前正式版本**：`2.7.0.1`（2026-12-29，系统性可靠性与数据安全修复：原子写入统一、McMaidSyncService队列竞态/TOCTOU/异步超时修复、日志轮转与音频线程无阻塞回收、SMTC自愈与BridgeHttpServer线程池修复）
-- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.7.0.1`，`952,320 B`）
-- **最近备份**：`backups\DeskCraft_v2.7.0.0_20261229_1159.exe`、`backups\DeskCraft_v2.6.0.1_20261227_1609.exe`
+- **当前正式版本**：`2.7.0.2`（2026-12-29，可维护性优化：4个超1500行核心类按职责`partial class`拆分 + 新增零依赖单元测试工程 `tests\DeskCraft.Tests`）
+- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.7.0.2`，`952,320 B`）
+- **最近备份**：`backups\DeskCraft_v2.7.0.1_20261229_1204.exe`、`backups\DeskCraft_v2.7.0.0_20261229_1159.exe`
 - **永久归档**：`archive\DeskCraft_v1.30.0.4.exe`（`FileVersion=1.30.0.4`，去播放器化前的最终版）
 - **桥接 Mod**：`desktoppet-bridge-1.3.0.jar`（已编译并安装至 `<MC 1.20.1 实例目录>\mods\`，旧版 `1.2.0` 已移至 `backups\desktoppet-bridge-1.2.0_old.jar`）
 - **版本控制**：git 仓库（基线 `c33ef96`，v2.2 留档 `508c631`，v2.3 留档 `716e3b1`，UI/动画合并 `fad1ef4`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
@@ -28,7 +28,16 @@
 
 ---
 
-## 近期版本日志（v1.22.0.0 ~ v2.7.0.1）
+## 近期版本日志（v1.22.0.0 ~ v2.7.0.2）
+
+### v2.7.0.2 (2026-12-29) — 四大核心类 partial 拆分与纯逻辑单元测试（antigravity）
+- **渐进拆分（零接口/逻辑改动，同目录前缀归组）**：
+  - `McMaidSyncService`（2384行 → 4文件）：主干、`NbtBackup`、`Assets`、`CrossDim`（均≤1087行）
+  - `DesktopPetWindow`（2474行 → 3文件）：主干、`Presence`、`Transitions`（均≤1430行）
+  - `DesktopPetView`（2102行 → 3文件）：主干、`PomodoroAndLife`、`McCard`（均≤1310行）
+  - `DesktopPetController`（1720行 → 3文件）：主干、`MultiPetMerge`、`McBridge`（均≤1097行）
+- **单元测试底座**：新增零 NuGet 依赖测试工程 `tests\DeskCraft.Tests`（`net48`/`x64`，已在 `DesktopPet.csproj` 排除），通过 `[assembly: InternalsVisibleTo("DeskCraft.Tests")]` 覆盖原子写无 BOM/备份、配置 `Normalize`/`Clone`、好感等级映射、Molang 预编译与热键格式化 6 组用例。
+- **验证**：`build.ps1` **0 警告 0 错误**；`DeskCraft.Tests` **PASS (6/6)**；`src\` 下全部 `.cs` 文件已降至 1500 行以内；`backups\` 仅保留最近两份（`2.7.0.1`、`2.7.0.0`）。
 
 ### v2.7.0.1 (2026-12-29) — 可靠性、并发安全与数据原子写入批量修复（antigravity）
 - **统一原子写入与去BOM**：在 `DesktopPetStore` 新增 `WriteAllTextAtomic`（无BOM UTF-8 + 唯一 `.tmp` + `File.Replace`/`File.Move`），替换 `DesktopPetConfig`、`PetBondService`、`DesktopPetAiService`、`DesktopPetLife`、`CrossDimLetterService` 与 `McMaidSyncService` 的全部直接覆盖或伪原子 `File.Copy` 写点，并在关键读写 `catch` 中补充 `DesktopPetLogger.Warn`。

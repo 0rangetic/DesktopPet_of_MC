@@ -11,10 +11,10 @@
     <StartupObject>DesktopPet.Wpf.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>2.7.0.1</Version>
-    <AssemblyVersion>2.7.0.1</AssemblyVersion>
-    <FileVersion>2.7.0.1</FileVersion>
-    <ProductVersion>2.7.0.1</ProductVersion>
+    <Version>2.7.0.2</Version>
+    <AssemblyVersion>2.7.0.2</AssemblyVersion>
+    <FileVersion>2.7.0.2</FileVersion>
+    <ProductVersion>2.7.0.2</ProductVersion>
     <Product>DeskCraft</Product>
     <Authors>0rangetic</Authors>
     <Company>DeskCraft Open Source</Company>
@@ -33,12 +33,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- __srctest 是源码包自检用的源代码副本，不属于主工程；不排除会被 SDK 默认通配符纳入编译，导致类型/特性重复定义 -->
-    <Compile Remove="__srctest\**" />
-    <Page Remove="__srctest\**" />
-    <ApplicationDefinition Remove="__srctest\**" />
-    <EmbeddedResource Remove="__srctest\**" />
-    <None Remove="__srctest\**" />
+    <!-- __srctest 是源码包自检用的源代码副本，tests 是独立单元测试工程，均不属于主工程 -->
+    <Compile Remove="__srctest\**;tests\**" />
+    <Page Remove="__srctest\**;tests\**" />
+    <ApplicationDefinition Remove="__srctest\**;tests\**" />
+    <EmbeddedResource Remove="__srctest\**;tests\**" />
+    <None Remove="__srctest\**;tests\**" />
   </ItemGroup>
 
   <ItemGroup>

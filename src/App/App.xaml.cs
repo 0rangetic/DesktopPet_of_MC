@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -11,6 +12,8 @@ using System.Windows.Threading;
 using ModernWpf;
 using Application = System.Windows.Application;
 using Color = System.Windows.Media.Color;
+
+[assembly: InternalsVisibleTo("DeskCraft.Tests")]
 
 namespace DesktopPet.Wpf
 {
