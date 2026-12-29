@@ -143,9 +143,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build-debug.ps1 -Run -Sandbo
 | 6 | MC 女仆联动 | 绑定女仆、跨次元魂符、家园一键拓印与双端《成书》手信 |
 
 几件容易卡住的事：
-- **方块材质**：仓库不含 Mojang 原版贴图。Release 包内已随附 `assets\block\`，源码运行可在设置页指定材质包目录；未配置时会退回内置像素色块。
+- **方块材质**：仓库不含 Mojang 原版贴图。Release 包内已随附 `assets\blocks.zip`，源码运行可在设置页指定材质包目录；未配置时会退回内置像素色块。
 - **投影站位**：建议在投影里放至少 1 个盔甲架，多只同框可用命名牌编号（如 `1`、`2`、`3`）区分站位。
-- **光影调参**：首次渲染后会在 `%LOCALAPPDATA%\DeskCraft\lighting-tune.json` 生成参数文件，修改保存后 1 秒内热重载。
+- **光影调参**：首次渲染后会在 `%LOCALAPPDATA%\DeskCraft\lighting-tune.json` 生成参数文件，修改保存后 5 秒内热重载。
 - **全局热键**：默认 `Ctrl+Alt+P` 隐藏/恢复，若被其他软件占用会在托盘提示；可在设置页点击热键框直接按新组合键修改。
 
 ---
@@ -163,7 +163,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build-debug.ps1 -Run -Sandbo
 <summary>技术实现（面向开发者）</summary>
 
 - **客户端**：C# / WPF / .NET Framework 4.8（`x64`），UI 采用 ModernWpf + 5 套自定义插画风主题引擎。
-- **3D 软件光栅器**：自研 2× SSAA 软件光栅器，支持透视背面剔除、Alpha 混合、3D BFS 体素光照传播、Voxel AO 角落阴影，以及 Blockbench `.bbmodel` 骨骼树 FK 与轻量 Molang 关键帧插值。
+- **3D 软件光栅器**：自研软件光栅器（默认 1.5× 超采样），支持透视背面剔除、Alpha 混合、3D BFS 体素光照传播、Voxel AO 角落阴影，以及 Blockbench `.bbmodel` 骨骼树 FK 与轻量 Molang 关键帧插值。
 - **投影与快照**：纯 C# 的 GZip + NBT `.litematic` 解析器，并兼容桥接 Mod 导出的 `home-snapshot.json`。
 - **音频捕获**：NAudio WASAPI Loopback 系统总音频捕获与实时节拍/6 频段频谱分析。
 - **MC 桥接**：Forge 1.20.1 Mod 在本地 `127.0.0.1:28945` 暴露 HTTP 服务，反射读写 `EntityMaid` / `FavorabilityManager`，并通过 `%LOCALAPPDATA%\DeskCraft\` 下的 JSON 状态文件与桌面端协同。

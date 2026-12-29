@@ -54,7 +54,8 @@ namespace DesktopPet.Wpf
 
         private async void OnSimPomodoroClick(object sender, RoutedEventArgs e)
         {
-            AppendOutput(await controller.DebugSimulatePomodoroCompleteAsync());
+            try { AppendOutput(await controller.DebugSimulatePomodoroCompleteAsync()); }
+            catch (Exception ex) { AppendOutput("错误 => " + ex.Message); }
         }
 
         private void OnAddDays7Click(object sender, RoutedEventArgs e)
@@ -74,28 +75,36 @@ namespace DesktopPet.Wpf
 
         private async void OnInjectNetherClick(object sender, RoutedEventArgs e)
         {
-            AppendOutput(await controller.DebugInjectFootprintAsync("outing", "和女仆一起踏入了下界探险"));
+            try { AppendOutput(await controller.DebugInjectFootprintAsync("outing", "和女仆一起踏入了下界探险")); }
+            catch (Exception ex) { AppendOutput("错误 => " + ex.Message); }
         }
 
         private async void OnInjectEndClick(object sender, RoutedEventArgs e)
         {
-            AppendOutput(await controller.DebugInjectFootprintAsync("home", "独自前往末地探险，女仆在家里留守等你"));
+            try { AppendOutput(await controller.DebugInjectFootprintAsync("home", "独自前往末地探险，女仆在家里留守等你")); }
+            catch (Exception ex) { AppendOutput("错误 => " + ex.Message); }
         }
 
         private async void OnInjectDeathClick(object sender, RoutedEventArgs e)
         {
-            AppendOutput(await controller.DebugInjectFootprintAsync("home", "在冒险中不小心阵亡了"));
+            try { AppendOutput(await controller.DebugInjectFootprintAsync("home", "在冒险中不小心阵亡了")); }
+            catch (Exception ex) { AppendOutput("错误 => " + ex.Message); }
         }
 
         private async void OnProbeMcClick(object sender, RoutedEventArgs e)
         {
-            AppendOutput("MC /status => " + await controller.DebugProbeMcStatusAsync());
+            try { AppendOutput("MC /status => " + await controller.DebugProbeMcStatusAsync()); }
+            catch (Exception ex) { AppendOutput("错误 => " + ex.Message); }
         }
 
         private async void OnCaptureHomeClick(object sender, RoutedEventArgs e)
         {
-            var res = await controller.CaptureAndApplyHomeSnapshotAsync("");
-            AppendOutput("家园拓印 => " + res.Item2);
+            try
+            {
+                var res = await controller.CaptureAndApplyHomeSnapshotAsync("");
+                AppendOutput("家园拓印 => " + res.Item2);
+            }
+            catch (Exception ex) { AppendOutput("错误 => " + ex.Message); }
         }
 
         private void OnLetterBoxToggleChanged(object sender, RoutedEventArgs e)
@@ -108,13 +117,18 @@ namespace DesktopPet.Wpf
 
         private async void OnSendTestLetterClick(object sender, RoutedEventArgs e)
         {
-            var res = await controller.SendManualLetterAsync("", "debug");
-            AppendOutput("测试手信 => " + res.Item2);
+            try
+            {
+                var res = await controller.SendManualLetterAsync("", "debug");
+                AppendOutput("测试手信 => " + res.Item2);
+            }
+            catch (Exception ex) { AppendOutput("错误 => " + ex.Message); }
         }
 
         private async void OnSyncLettersClick(object sender, RoutedEventArgs e)
         {
-            AppendOutput(await controller.SyncLettersNowAsync(quietOnEmpty: false));
+            try { AppendOutput(await controller.SyncLettersNowAsync(quietOnEmpty: false)); }
+            catch (Exception ex) { AppendOutput("错误 => " + ex.Message); }
         }
 
         private void OnOpenDataDirClick(object sender, RoutedEventArgs e)

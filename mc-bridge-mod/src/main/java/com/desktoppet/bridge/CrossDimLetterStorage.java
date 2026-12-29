@@ -76,6 +76,7 @@ public final class CrossDimLetterStorage {
         if (!Files.exists(file)) return data;
         try {
             String raw = Files.readString(file, StandardCharsets.UTF_8);
+            if (raw.startsWith("\uFEFF")) raw = raw.substring(1);
             JsonObject root = JsonParser.parseString(raw).getAsJsonObject();
             readArray(root, "pendingToMc", data.pendingToMc);
             readArray(root, "deliveredToMc", data.deliveredToMc);

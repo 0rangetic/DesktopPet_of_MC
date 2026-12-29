@@ -592,8 +592,9 @@ namespace DesktopPet
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                DesktopPetLogger.Warn("作息", "读取 pet-life.json 失败，已退回空状态", ex);
             }
         }
 
@@ -615,10 +616,11 @@ namespace DesktopPet
                         { "LastFired", fired }
                     };
                     string json = new JavaScriptSerializer().Serialize(payload);
-                    File.WriteAllText(StatePath, json, new UTF8Encoding(false));
+                    DesktopPetStore.WriteAllTextAtomic(StatePath, json);
                 }
-                catch
+                catch (Exception ex)
                 {
+                    DesktopPetLogger.Warn("作息", "保存 pet-life.json 失败", ex);
                 }
             }
         }

@@ -448,11 +448,7 @@ namespace DesktopPet.Wpf
                         { "version", 1 },
                         { "pets", pets }
                     };
-                    Directory.CreateDirectory(DesktopPetStore.ConfigFolder);
-                    string tmp = path + ".tmp";
-                    File.WriteAllText(tmp, serializer.Serialize(root), new UTF8Encoding(false));
-                    File.Copy(tmp, path, true);
-                    try { File.Delete(tmp); } catch { }
+                    DesktopPetStore.WriteAllTextAtomic(path, serializer.Serialize(root));
                 }
                 catch (Exception ex)
                 {

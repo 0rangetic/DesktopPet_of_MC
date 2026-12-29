@@ -126,9 +126,6 @@ namespace DesktopPet.Wpf
         {
             try
             {
-                string path = EnsureLogFile();
-                if (path == null) return;
-
                 var sb = new StringBuilder(256);
                 sb.Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff"));
                 sb.Append(" [").Append(LevelTag(level)).Append(']');
@@ -146,6 +143,8 @@ namespace DesktopPet.Wpf
 
                 lock (Sync)
                 {
+                    string path = EnsureLogFile();
+                    if (path == null) return;
                     File.AppendAllText(path, sb.ToString(), Utf8NoBom);
                 }
             }

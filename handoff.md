@@ -1,8 +1,8 @@
 # DeskCraft 研发交接与更新日志
 
-- **当前正式版本**：`2.7.0.0`（2026-12-27，移除「窗沿停靠（空中露台）」功能，保留切桌面防消失与放宽版屏幕边界兜底）
-- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.7.0.0`，`949,760 B`）
-- **最近备份**：`backups\DeskCraft_v2.6.0.1_20261227_1609.exe`、`backups\DeskCraft_v2.5.1.1_20261227_1552.exe`
+- **当前正式版本**：`2.7.0.1`（2026-12-29，系统性可靠性与数据安全修复：原子写入统一、McMaidSyncService队列竞态/TOCTOU/异步超时修复、日志轮转与音频线程无阻塞回收、SMTC自愈与BridgeHttpServer线程池修复）
+- **正式发布文件**：`DeskCraft.exe`（`FileVersion=2.7.0.1`，`952,320 B`）
+- **最近备份**：`backups\DeskCraft_v2.7.0.0_20261229_1159.exe`、`backups\DeskCraft_v2.6.0.1_20261227_1609.exe`
 - **永久归档**：`archive\DeskCraft_v1.30.0.4.exe`（`FileVersion=1.30.0.4`，去播放器化前的最终版）
 - **桥接 Mod**：`desktoppet-bridge-1.3.0.jar`（已编译并安装至 `<MC 1.20.1 实例目录>\mods\`，旧版 `1.2.0` 已移至 `backups\desktoppet-bridge-1.2.0_old.jar`）
 - **版本控制**：git 仓库（基线 `c33ef96`，v2.2 留档 `508c631`，v2.3 留档 `716e3b1`，UI/动画合并 `fad1ef4`）；完整历史交接记录已归档于 git 历史，可通过 `git show 0184739:handoff.md` 查阅
@@ -12,7 +12,7 @@
   2. 存档家园微缩拓印：点击「拓印女仆小屋(9×7×9)」或执行 `/deskcraft snapshot`
   3. 双端《成书》手信：`/deskcraft debug letter` 发放测试成书放入讲台/雕纹书架；《书与笔》抄送寄回桌面
   4. 跨次元魂符与新手期封印：满装转出/转入新档后老物品带紫色封印提示且女仆战力不受影响，新塞物品可自由存取，掉落/混入玩家背包自动回收不丢物，达成「与火共舞」或「召唤女仆」永久解封（含满包 `/deskcraft claim`）
-- **更新时间**：`2026-12-27`
+- **更新时间**：`2026-12-29`
 
 ---
 
@@ -28,7 +28,14 @@
 
 ---
 
-## 近期版本日志（v1.22.0.0 ~ v2.7.0.0）
+## 近期版本日志（v1.22.0.0 ~ v2.7.0.1）
+
+### v2.7.0.1 (2026-12-29) — 可靠性、并发安全与数据原子写入批量修复（antigravity）
+- **统一原子写入与去BOM**：在 `DesktopPetStore` 新增 `WriteAllTextAtomic`（无BOM UTF-8 + 唯一 `.tmp` + `File.Replace`/`File.Move`），替换 `DesktopPetConfig`、`PetBondService`、`DesktopPetAiService`、`DesktopPetLife`、`CrossDimLetterService` 与 `McMaidSyncService` 的全部直接覆盖或伪原子 `File.Copy` 写点，并在关键读写 `catch` 中补充 `DesktopPetLogger.Warn`。
+- **McMaidSyncService 并发与网络修复**：`FlushPendingToMcAsync` 增加 `SemaphoreSlim` 互斥、先内存移出（drain）再发送、失败条目合并回写（绝不 `Clear()`）及 5 次死信丢弃上限；`QueueFavorabilityDeltaAsync` 合并为单锁原子操作消除摸头冷却 TOCTOU；`HttpRequestAsync` 增加 `CancellationTokenSource` 注册 `req.Abort()` 使 800ms 异步超时真正生效；移除 `McMaidSyncService` 与 `CrossDimLetterService` 的共享 `JavaScriptSerializer` 实例字段。
+- **稳定性与P2收口**：`DesktopPetAudioMeter.SetEnabled` 改为后台线程池回收旧线程（避免 UI 线程 `Join(1500)`）；`DesktopPetLogger.Write` 将 `EnsureLogFile()` 移入锁内；`SystemMediaSessionReader` 异常时清空 `cachedManager` 实现自愈；`SettingsWindow` 补齐 `ConfigChanged` 解绑、`DebugWindow` 补齐 `async void` 异常捕获；`README.md` 同步修正 3 处过时描述。
+- **Java 桥接 Mod 源码修复（待本地有 Gradle 环境时重编 Jar）**：`BridgeHttpServer.java` 保存并关闭 daemon 线程池、将 `/status` 版本更新为 `1.3.0`；`CrossDimLetterStorage.java` 与 `CrossDimDiaryStorage.java` 防御性剥离前导 `\uFEFF`。
+- **验证**：`build.ps1` **0 警告 0 错误**；根目录 `DeskCraft.exe` 版本 `2.7.0.1`（`952,320 B`）；`backups\` 仅保留最近两份（`2.7.0.0`、`2.6.0.1`）。本机当前未找到 `gradlew.bat`/`gradle`，Java Mod 未在本轮重编。
 
 ### desktoppet-bridge 1.3.0 (2026-12-27) — 跨次元魂符「新手期行李封印」（antigravity）
 - **核心机制**：取消转出时清空背包限制，保留女仆全套装备与AI战力；新存档未达成 `minecraft:nether/obtain_blaze_rod`（与火共舞）或 `touhou_little_maid:base/spawn_maid`（召唤女仆）前，仅封印老档带入的物品（`DeskCraftSeal` NBT + 紫色 Tooltip），新塞物品自由存取。

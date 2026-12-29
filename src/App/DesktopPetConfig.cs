@@ -558,6 +558,38 @@ namespace DesktopPet
             }
         }
 
+        /// <summary>
+        /// 无 BOM UTF-8 原子写入：先写同目录临时文件，再用 File.Replace（或首次 File.Move）替换目标文件，
+        /// 避免强杀/断电造成 0 字节或半截 JSON。失败时清理临时文件并重抛异常供调用方记录日志。
+        /// </summary>
+        internal static void WriteAllTextAtomic(string path, string content, string backupPath = null)
+        {
+            string dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            string tmpPath = path + ".tmp." + Guid.NewGuid().ToString("N").Substring(0, 8);
+            try
+            {
+                File.WriteAllText(tmpPath, content ?? "", new UTF8Encoding(false));
+                if (File.Exists(path))
+                {
+                    File.Replace(tmpPath, path, backupPath, true);
+                }
+                else
+                {
+                    File.Move(tmpPath, path);
+                }
+            }
+            catch
+            {
+                try
+                {
+                    if (File.Exists(tmpPath)) File.Delete(tmpPath);
+                }
+                catch { }
+                throw;
+            }
+        }
+
         internal static string Save(DesktopPetConfig config)
         {
             if (config == null) return "配置为空。";
@@ -672,26 +704,11 @@ namespace DesktopPet
                             }).ToList() }
                     };
                     string json = new JavaScriptSerializer().Serialize(payload);
-                    string tmpPath = ConfigPath + ".tmp";
-                    File.WriteAllText(tmpPath, json, new UTF8Encoding(false));
-                    if (File.Exists(ConfigPath))
-                    {
-                        File.Replace(tmpPath, ConfigPath, BackupConfigPath, true);
-                    }
-                    else
-                    {
-                        File.Move(tmpPath, ConfigPath);
-                    }
+                    WriteAllTextAtomic(ConfigPath, json, BackupConfigPath);
                     return null;
                 }
                 catch (Exception ex)
                 {
-                    try
-                    {
-                        string tmpPath = ConfigPath + ".tmp";
-                        if (File.Exists(tmpPath)) File.Delete(tmpPath);
-                    }
-                    catch { }
                     return ex.Message;
                 }
             }

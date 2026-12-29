@@ -13,6 +13,7 @@ namespace DesktopPet.Wpf
     {
         private readonly DesktopPetController controller;
         private readonly DesktopPetView settingsView;
+        private readonly Action<DesktopPetConfig> onConfigChanged;
         private bool syncingThemeCombo;
         private bool syncingAccentCombo;
         private bool syncingDynamicBg;
@@ -35,7 +36,7 @@ namespace DesktopPet.Wpf
             UpdateThemeButtonText();
             UpdateLiquidBackdropState();
             ThemeEngine.ThemeChanged += OnThemeEngineChanged;
-            controller.ConfigChanged += cfg => Dispatcher.BeginInvoke(new Action(() =>
+            onConfigChanged = cfg => Dispatcher.BeginInvoke(new Action(() =>
             {
                 SyncThemePresetCombo(cfg.UiThemePreset);
                 SyncAccentCombo(cfg.UiAccentMode);
@@ -43,6 +44,7 @@ namespace DesktopPet.Wpf
                 UpdateThemeButtonText();
                 UpdateLiquidBackdropState();
             }));
+            controller.ConfigChanged += onConfigChanged;
             IsVisibleChanged += (s, e) =>
             {
                 settingsView?.SetActive(IsVisible);
@@ -55,6 +57,8 @@ namespace DesktopPet.Wpf
         protected override void OnClosed(EventArgs e)
         {
             ThemeEngine.ThemeChanged -= OnThemeEngineChanged;
+            if (controller != null && onConfigChanged != null)
+                controller.ConfigChanged -= onConfigChanged;
             base.OnClosed(e);
         }
 

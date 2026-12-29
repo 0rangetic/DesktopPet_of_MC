@@ -124,7 +124,7 @@ namespace DesktopPet
                 DetachWorkerLocked(out oldCts, out oldWorker);
             }
 
-            WaitAndDisposeWorker(oldCts, oldWorker);
+            ScheduleDisposeWorker(oldCts, oldWorker);
 
             if (!active) return;
 
@@ -138,7 +138,7 @@ namespace DesktopPet
             }
             if (oldCts != null || oldWorker != null)
             {
-                WaitAndDisposeWorker(oldCts, oldWorker);
+                ScheduleDisposeWorker(oldCts, oldWorker);
             }
 
             lock (lifecycle)
@@ -182,6 +182,12 @@ namespace DesktopPet
             sectionState = 0;
             netEaseActive = false;
             lock (bandsLock) { for (int i = 0; i < bands.Length; i++) bands[i] = 0f; }
+        }
+
+        private static void ScheduleDisposeWorker(CancellationTokenSource oldCts, Thread oldWorker)
+        {
+            if (oldCts == null && oldWorker == null) return;
+            ThreadPool.QueueUserWorkItem(_ => WaitAndDisposeWorker(oldCts, oldWorker));
         }
 
         private static void WaitAndDisposeWorker(CancellationTokenSource oldCts, Thread oldWorker)

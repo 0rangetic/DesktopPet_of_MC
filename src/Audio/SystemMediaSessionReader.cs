@@ -72,6 +72,7 @@ namespace DesktopPet
             }
             catch (Exception ex)
             {
+                lock (initLock) { cachedManager = null; }
                 LogOnce("读取本机媒体会话失败：" + ex.Message);
                 return null;
             }

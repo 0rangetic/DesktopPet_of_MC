@@ -41,7 +41,10 @@ namespace DesktopPet.Wpf
         private const uint SHCNE_ASSOCCHANGED = 0x08000000;
 
         private readonly object syncLock = new object();
-        private readonly JavaScriptSerializer serializer = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
+        private static JavaScriptSerializer CreateSerializer()
+        {
+            return new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
+        }
         private DateTime cachedLettersWriteUtc = DateTime.MinValue;
         private Dictionary<string, object> cachedLettersRoot;
         private DateTime cachedSyncStateWriteUtc = DateTime.MinValue;
@@ -532,7 +535,7 @@ namespace DesktopPet.Wpf
                 if (cachedLettersRoot != null && mtime == cachedLettersWriteUtc)
                     return cachedLettersRoot;
                 string raw = File.ReadAllText(SharedLettersJsonPath, Encoding.UTF8);
-                var parsed = serializer.Deserialize<Dictionary<string, object>>(raw);
+                var parsed = CreateSerializer().Deserialize<Dictionary<string, object>>(raw);
                 if (parsed != null)
                 {
                     cachedLettersRoot = parsed;
@@ -555,14 +558,8 @@ namespace DesktopPet.Wpf
 
         private void SaveSharedRootUnlocked(Dictionary<string, object> root)
         {
-            Directory.CreateDirectory(DesktopPetStore.ConfigFolder);
             root["updatedAt"] = DateTime.UtcNow.ToString("O");
-            string tmp = SharedLettersJsonPath + ".tmp";
-            File.WriteAllText(tmp, serializer.Serialize(root), Encoding.UTF8);
-            if (File.Exists(SharedLettersJsonPath))
-                File.Replace(tmp, SharedLettersJsonPath, null);
-            else
-                File.Move(tmp, SharedLettersJsonPath);
+            DesktopPetStore.WriteAllTextAtomic(SharedLettersJsonPath, CreateSerializer().Serialize(root));
             cachedLettersRoot = root;
             cachedLettersWriteUtc = File.GetLastWriteTimeUtc(SharedLettersJsonPath);
         }
@@ -625,7 +622,7 @@ namespace DesktopPet.Wpf
                     return cachedSyncState;
 
                 var state = new SyncStateData();
-                var dict = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(SyncStateJsonPath, Encoding.UTF8));
+                var dict = CreateSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(SyncStateJsonPath, Encoding.UTF8));
                 if (dict == null) return state;
                 if (dict.TryGetValue("lastAutoLetterUtc", out object lv)) state.LastAutoLetterUtc = Convert.ToString(lv) ?? "";
                 if (dict.TryGetValue("sentMilestones", out object mv) && mv is System.Collections.IEnumerable mseq)
@@ -647,7 +644,10 @@ namespace DesktopPet.Wpf
                 cachedSyncStateWriteUtc = mtime;
                 return state;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Warn("成书手信", "读取信箱同步状态失败", ex);
+            }
             return new SyncStateData();
         }
 
@@ -655,18 +655,20 @@ namespace DesktopPet.Wpf
         {
             try
             {
-                Directory.CreateDirectory(DesktopPetStore.ConfigFolder);
                 var payload = new Dictionary<string, object>
                 {
                     { "lastAutoLetterUtc", state.LastAutoLetterUtc ?? "" },
                     { "sentMilestones", state.SentMilestones },
                     { "processedReplies", state.ProcessedDesktopReplies }
                 };
-                File.WriteAllText(SyncStateJsonPath, serializer.Serialize(payload), Encoding.UTF8);
+                DesktopPetStore.WriteAllTextAtomic(SyncStateJsonPath, CreateSerializer().Serialize(payload));
                 cachedSyncState = state;
                 cachedSyncStateWriteUtc = File.GetLastWriteTimeUtc(SyncStateJsonPath);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Warn("成书手信", "保存信箱同步状态失败", ex);
+            }
         }
     }
 }

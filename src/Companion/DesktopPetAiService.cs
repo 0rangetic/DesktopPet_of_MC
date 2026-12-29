@@ -157,9 +157,7 @@ namespace DesktopPet.Wpf
                     { "version", 1 },
                     { "pets", pets }
                 };
-                string dir = Path.GetDirectoryName(LocalMemoryPath);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                File.WriteAllText(LocalMemoryPath, new JavaScriptSerializer().Serialize(root), new UTF8Encoding(false));
+                DesktopPetStore.WriteAllTextAtomic(LocalMemoryPath, new JavaScriptSerializer().Serialize(root));
             }
             catch (Exception ex)
             {
@@ -617,10 +615,7 @@ namespace DesktopPet.Wpf
                 }
 
                 string json = new JavaScriptSerializer().Serialize(dict);
-                string tmpPath = LocalAiConfigPath + ".tmp";
-                File.WriteAllText(tmpPath, json, new UTF8Encoding(false));
-                File.Copy(tmpPath, LocalAiConfigPath, true);
-                try { File.Delete(tmpPath); } catch { }
+                DesktopPetStore.WriteAllTextAtomic(LocalAiConfigPath, json);
             }
         }
 

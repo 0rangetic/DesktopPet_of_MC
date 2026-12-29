@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
@@ -36,6 +37,7 @@ public class BridgeHttpServer {
 
     private final MinecraftServer mcServer;
     private HttpServer httpServer;
+    private ExecutorService executor;
 
     public BridgeHttpServer(MinecraftServer mcServer) {
         this.mcServer = mcServer;
@@ -45,7 +47,12 @@ public class BridgeHttpServer {
         try {
             InetSocketAddress addr = new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT);
             httpServer = HttpServer.create(addr, 8);
-            httpServer.setExecutor(Executors.newFixedThreadPool(2));
+            executor = Executors.newFixedThreadPool(2, r -> {
+                Thread t = new Thread(r, "DeskCraft-Bridge-HTTP");
+                t.setDaemon(true);
+                return t;
+            });
+            httpServer.setExecutor(executor);
             httpServer.createContext("/status", this::handleStatus);
             httpServer.createContext("/maids", this::handleMaids);
             httpServer.createContext("/maid/favorability", this::handleFavorability);
@@ -71,6 +78,10 @@ public class BridgeHttpServer {
             httpServer = null;
             DesktopPetBridgeMod.LOGGER.info("DesktopPet Bridge HTTP stopped.");
         }
+        if (executor != null) {
+            executor.shutdownNow();
+            executor = null;
+        }
     }
 
     private void handleStatus(HttpExchange ex) throws IOException {
@@ -81,7 +92,7 @@ public class BridgeHttpServer {
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("online", true);
         resp.put("world", mcServer.getWorldData().getLevelName());
-        resp.put("version", "1.2.0");
+        resp.put("version", "1.3.0");
         sendJson(ex, 200, resp);
     }
 

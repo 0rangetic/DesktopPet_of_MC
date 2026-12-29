@@ -60,6 +60,7 @@ public final class CrossDimDiaryStorage {
         if (!Files.exists(file)) return snap;
         try {
             String raw = Files.readString(file, StandardCharsets.UTF_8);
+            if (raw.startsWith("\uFEFF")) raw = raw.substring(1);
             JsonObject root = JsonParser.parseString(raw).getAsJsonObject();
             if (root.has("pendingBlessings") && root.get("pendingBlessings").isJsonArray()) {
                 for (JsonElement el : root.getAsJsonArray("pendingBlessings")) {

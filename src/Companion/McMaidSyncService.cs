@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
@@ -63,6 +64,7 @@ namespace DesktopPet.Wpf
         public int FavDelta { get; set; }
         public int Nutrition { get; set; }
         public double Saturation { get; set; }
+        public int RetryCount { get; set; }
     }
 
     internal sealed class McFootprintItem
@@ -128,14 +130,20 @@ namespace DesktopPet.Wpf
         private const int DailyFavSyncCap = 12;
         private const int DailyPatFavCap = 3;
         private const int PatFavCooldownSec = 600;
+        private const int MaxPendingRetries = 5;
         private const string PendingFileName = "mc-pending-deltas.json";
         private const string PantryFileName = "mc-snack-pantry.json";
         private const string SyncQuotaFileName = "mc-sync-quota.json";
         private const string OfflineHungerFileName = "mc-offline-hunger.json";
         private const double OfflineHungerMinutesPerPoint = 45.0;
 
-        private readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
         private readonly object syncLock = new object();
+        private readonly SemaphoreSlim flushLock = new SemaphoreSlim(1, 1);
+
+        private static JavaScriptSerializer CreateSerializer()
+        {
+            return new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
+        }
         private readonly Dictionary<string, McMaidSnapshot> cachedMaids =
             new Dictionary<string, McMaidSnapshot>(StringComparer.OrdinalIgnoreCase);
         private readonly List<McPendingAction> pendingActions = new List<McPendingAction>();
@@ -321,7 +329,7 @@ namespace DesktopPet.Wpf
             try
             {
                 string json = File.ReadAllText(path, Encoding.UTF8);
-                var root = serializer.Deserialize<Dictionary<string, object>>(json);
+                var root = CreateSerializer().Deserialize<Dictionary<string, object>>(json);
                 if (root == null) return result;
                 object itemsObj;
                 if (!root.TryGetValue("items", out itemsObj)) return result;
@@ -483,11 +491,12 @@ namespace DesktopPet.Wpf
         {
             if (string.IsNullOrWhiteSpace(maidUuid) || delta <= 0) return 0;
 
-            if (isPat)
+            int allowed;
+            lock (syncLock)
             {
-                lock (syncLock)
+                ResetQuotaIfNewDayLocked();
+                if (isPat)
                 {
-                    ResetQuotaIfNewDayLocked();
                     DateTime now = DateTime.UtcNow;
                     DateTime lastPat;
                     if (lastPatFavUtc.TryGetValue(maidUuid, out lastPat) &&
@@ -501,14 +510,11 @@ namespace DesktopPet.Wpf
                     if (patAvail <= 0) return 0;
                     delta = Math.Min(delta, patAvail);
                 }
-            }
 
-            int allowed = ConsumeDailySyncQuota(maidUuid, delta);
-            if (allowed <= 0) return 0;
+                allowed = ConsumeDailySyncQuotaLocked(maidUuid, delta, saveImmediately: !isPat);
+                if (allowed <= 0) return 0;
 
-            if (isPat)
-            {
-                lock (syncLock)
+                if (isPat)
                 {
                     int patUsed;
                     dailyPatFavSent.TryGetValue(maidUuid, out patUsed);
@@ -592,7 +598,7 @@ namespace DesktopPet.Wpf
             {
                 string json = await HttpRequestAsync("GET", BridgeBaseUrl + "/maids", null).ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(json)) return null;
-                var root = serializer.Deserialize<Dictionary<string, object>>(json);
+                var root = CreateSerializer().Deserialize<Dictionary<string, object>>(json);
                 if (root == null) return null;
 
                 LiveWorldName = ReadStr(root, "world", "");
@@ -646,7 +652,7 @@ namespace DesktopPet.Wpf
         {
             try
             {
-                var payload = serializer.Serialize(new Dictionary<string, object>
+                var payload = CreateSerializer().Serialize(new Dictionary<string, object>
                 {
                     { "uuid", uuid },
                     { "delta", delta }
@@ -664,7 +670,7 @@ namespace DesktopPet.Wpf
         {
             try
             {
-                var payload = serializer.Serialize(new Dictionary<string, object>
+                var payload = CreateSerializer().Serialize(new Dictionary<string, object>
                 {
                     { "uuid", uuid },
                     { "nutrition", nutrition },
@@ -683,7 +689,7 @@ namespace DesktopPet.Wpf
         private McMaidSnapshot ParseSingleMaidResponse(string json)
         {
             if (string.IsNullOrWhiteSpace(json)) return null;
-            var root = serializer.Deserialize<Dictionary<string, object>>(json);
+            var root = CreateSerializer().Deserialize<Dictionary<string, object>>(json);
             if (root == null) return null;
             object maidObj;
             if (!root.TryGetValue("maid", out maidObj)) return null;
@@ -714,41 +720,82 @@ namespace DesktopPet.Wpf
 
         private async Task FlushPendingToMcAsync()
         {
-            List<McPendingAction> snapshot;
-            lock (pendingActions)
+            if (!await flushLock.WaitAsync(0).ConfigureAwait(false)) return;
+            List<McPendingAction> batch;
+            var failed = new List<McPendingAction>();
+            int sentIndex = 0;
+            try
             {
-                if (pendingActions.Count == 0) return;
-                snapshot = new List<McPendingAction>(pendingActions);
+                lock (pendingActions)
+                {
+                    if (pendingActions.Count == 0) return;
+                    batch = new List<McPendingAction>(pendingActions);
+                    // 先从内存队列移出，防止发送期间新入队的动作被覆盖或原地修改正在发送的对象；
+                    // 此时不写盘，若发送中途进程崩溃，磁盘账本仍保留原条目。
+                    pendingActions.Clear();
+                }
+
+                try
+                {
+                    for (; sentIndex < batch.Count; sentIndex++)
+                    {
+                        var act = batch[sentIndex];
+                        McMaidSnapshot res = act.Type == "feed"
+                            ? await PostFeedAsync(act.MaidUuid, act.Nutrition, act.Saturation, act.FavDelta).ConfigureAwait(false)
+                            : await PostFavorabilityAsync(act.MaidUuid, act.FavDelta).ConfigureAwait(false);
+
+                        if (res != null)
+                        {
+                            lock (syncLock) { cachedMaids[res.Uuid] = res; }
+                        }
+                        else
+                        {
+                            act.RetryCount++;
+                            if (act.RetryCount < MaxPendingRetries)
+                            {
+                                failed.Add(act);
+                            }
+                            else
+                            {
+                                DesktopPetLogger.Warn("MC同步",
+                                    "离线动作连续失败已达上限（" + MaxPendingRetries + "次），已丢弃死信："
+                                    + act.Type + " / " + act.MaidUuid + " / fav=" + act.FavDelta);
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    // 异常中断时，未尝试发送的后续条目原样放回（不增加重试计数）
+                    for (int i = sentIndex; i < batch.Count; i++)
+                    {
+                        failed.Add(batch[i]);
+                    }
+
+                    lock (pendingActions)
+                    {
+                        // 仅把失败/未发条目合并回当前队列，绝不 Clear() 抹掉发送期间新入队的动作
+                        foreach (var f in failed)
+                        {
+                            if (f.Type == "fav")
+                            {
+                                var existing = pendingActions.FirstOrDefault(a =>
+                                    a.Type == "fav" && string.Equals(a.MaidUuid, f.MaidUuid, StringComparison.OrdinalIgnoreCase));
+                                if (existing != null)
+                                {
+                                    existing.FavDelta += f.FavDelta;
+                                    continue;
+                                }
+                            }
+                            pendingActions.Add(f);
+                        }
+                        SavePendingActions();
+                    }
+                }
             }
-
-            var remaining = new List<McPendingAction>();
-            foreach (var act in snapshot)
+            finally
             {
-                McMaidSnapshot res = null;
-                if (act.Type == "feed")
-                {
-                    res = await PostFeedAsync(act.MaidUuid, act.Nutrition, act.Saturation, act.FavDelta).ConfigureAwait(false);
-                }
-                else
-                {
-                    res = await PostFavorabilityAsync(act.MaidUuid, act.FavDelta).ConfigureAwait(false);
-                }
-
-                if (res != null)
-                {
-                    lock (syncLock) { cachedMaids[res.Uuid] = res; }
-                }
-                else
-                {
-                    remaining.Add(act);
-                }
-            }
-
-            lock (pendingActions)
-            {
-                pendingActions.Clear();
-                pendingActions.AddRange(remaining);
-                SavePendingActions();
+                flushLock.Release();
             }
         }
 
@@ -787,18 +834,23 @@ namespace DesktopPet.Wpf
         {
             lock (syncLock)
             {
-                ResetQuotaIfNewDayLocked();
-                int used;
-                dailyFavSent.TryGetValue(maidUuid, out used);
-                int avail = Math.Max(0, DailyFavSyncCap - used);
-                int take = Math.Min(avail, requested);
-                if (take > 0)
-                {
-                    dailyFavSent[maidUuid] = used + take;
-                    SaveQuota();
-                }
-                return take;
+                return ConsumeDailySyncQuotaLocked(maidUuid, requested, saveImmediately: true);
             }
+        }
+
+        private int ConsumeDailySyncQuotaLocked(string maidUuid, int requested, bool saveImmediately)
+        {
+            ResetQuotaIfNewDayLocked();
+            int used;
+            dailyFavSent.TryGetValue(maidUuid, out used);
+            int avail = Math.Max(0, DailyFavSyncCap - used);
+            int take = Math.Min(avail, requested);
+            if (take > 0)
+            {
+                dailyFavSent[maidUuid] = used + take;
+                if (saveImmediately) SaveQuota();
+            }
+            return take;
         }
 
         private McSnackItem ConsumeOneSnack(string itemId)
@@ -811,7 +863,7 @@ namespace DesktopPet.Wpf
                 try
                 {
                     string json = File.ReadAllText(path, Encoding.UTF8);
-                    var root = serializer.Deserialize<Dictionary<string, object>>(json);
+                    var root = CreateSerializer().Deserialize<Dictionary<string, object>>(json);
                     if (root == null) return null;
                     object itemsObj;
                     if (!root.TryGetValue("items", out itemsObj)) return null;
@@ -851,7 +903,7 @@ namespace DesktopPet.Wpf
                     if (picked == null) return null;
                     root["items"] = list;
                     root["updatedAtUtc"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
-                    File.WriteAllText(path, serializer.Serialize(root), new UTF8Encoding(false));
+                    DesktopPetStore.WriteAllTextAtomic(path, CreateSerializer().Serialize(root));
                     return picked;
                 }
                 catch (Exception ex)
@@ -868,20 +920,26 @@ namespace DesktopPet.Wpf
             req.Method = method;
             req.Timeout = HttpTimeoutMs;
             req.ReadWriteTimeout = HttpTimeoutMs;
-            if (jsonBody != null)
+            // .NET Framework 4.8 中 HttpWebRequest.Timeout 对 GetRequestStreamAsync/GetResponseAsync 不生效，
+            // 必须配合 CancellationTokenSource 注册 req.Abort()，避免 MC 主线程卡顿时长期挂起锁死同步。
+            using (var cts = new CancellationTokenSource(HttpTimeoutMs))
+            using (cts.Token.Register(() => { try { req.Abort(); } catch { } }))
             {
-                byte[] bytes = Encoding.UTF8.GetBytes(jsonBody);
-                req.ContentType = "application/json; charset=utf-8";
-                req.ContentLength = bytes.Length;
-                using (var stream = await req.GetRequestStreamAsync().ConfigureAwait(false))
+                if (jsonBody != null)
                 {
-                    await stream.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
+                    byte[] bytes = Encoding.UTF8.GetBytes(jsonBody);
+                    req.ContentType = "application/json; charset=utf-8";
+                    req.ContentLength = bytes.Length;
+                    using (var stream = await req.GetRequestStreamAsync().ConfigureAwait(false))
+                    {
+                        await stream.WriteAsync(bytes, 0, bytes.Length, cts.Token).ConfigureAwait(false);
+                    }
                 }
-            }
-            using (var resp = (HttpWebResponse)await req.GetResponseAsync().ConfigureAwait(false))
-            using (var stream = resp.GetResponseStream())
-            {
-                return DesktopPetAiService.ReadTextBounded(stream, 2 * 1024 * 1024);
+                using (var resp = (HttpWebResponse)await req.GetResponseAsync().ConfigureAwait(false))
+                using (var stream = resp.GetResponseStream())
+                {
+                    return DesktopPetAiService.ReadTextBounded(stream, 2 * 1024 * 1024);
+                }
             }
         }
 
@@ -1160,21 +1218,26 @@ namespace DesktopPet.Wpf
                 string path = Path.Combine(DesktopPetStore.ConfigFolder, PendingFileName);
                 if (!File.Exists(path)) return;
                 string json = File.ReadAllText(path, Encoding.UTF8);
-                var list = serializer.Deserialize<List<McPendingAction>>(json);
+                var list = CreateSerializer().Deserialize<List<McPendingAction>>(json);
                 if (list != null) pendingActions.AddRange(list);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Warn("MC同步", "读取离线待同步队列失败", ex);
+            }
         }
 
         private void SavePendingActions()
         {
             try
             {
-                Directory.CreateDirectory(DesktopPetStore.ConfigFolder);
                 string path = Path.Combine(DesktopPetStore.ConfigFolder, PendingFileName);
-                File.WriteAllText(path, serializer.Serialize(pendingActions), new UTF8Encoding(false));
+                DesktopPetStore.WriteAllTextAtomic(path, CreateSerializer().Serialize(pendingActions));
             }
-            catch { }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Warn("MC同步", "保存离线待同步队列失败", ex);
+            }
         }
 
         private void LoadQuota()
@@ -1183,7 +1246,7 @@ namespace DesktopPet.Wpf
             {
                 string path = Path.Combine(DesktopPetStore.ConfigFolder, SyncQuotaFileName);
                 if (!File.Exists(path)) return;
-                var d = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(path, Encoding.UTF8));
+                var d = CreateSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(path, Encoding.UTF8));
                 if (d == null) return;
                 dailyQuotaDate = ReadStr(d, "date", "");
                 object sentObj;
@@ -1199,14 +1262,16 @@ namespace DesktopPet.Wpf
                         dailyPatFavSent[kv.Key] = Convert.ToInt32(kv.Value, CultureInfo.InvariantCulture);
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Warn("MC同步", "读取同步配额失败", ex);
+            }
         }
 
         private void SaveQuota()
         {
             try
             {
-                Directory.CreateDirectory(DesktopPetStore.ConfigFolder);
                 string path = Path.Combine(DesktopPetStore.ConfigFolder, SyncQuotaFileName);
                 var root = new Dictionary<string, object>
                 {
@@ -1214,9 +1279,12 @@ namespace DesktopPet.Wpf
                     { "sent", dailyFavSent },
                     { "patSent", dailyPatFavSent }
                 };
-                File.WriteAllText(path, serializer.Serialize(root), new UTF8Encoding(false));
+                DesktopPetStore.WriteAllTextAtomic(path, CreateSerializer().Serialize(root));
             }
-            catch { }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Warn("MC同步", "保存同步配额失败", ex);
+            }
         }
 
         private void LoadOfflineHunger()
@@ -1225,7 +1293,7 @@ namespace DesktopPet.Wpf
             {
                 string path = Path.Combine(DesktopPetStore.ConfigFolder, OfflineHungerFileName);
                 if (!File.Exists(path)) return;
-                var d = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(path, Encoding.UTF8));
+                var d = CreateSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(path, Encoding.UTF8));
                 if (d == null) return;
                 foreach (var kv in d)
                 {
@@ -1233,14 +1301,16 @@ namespace DesktopPet.Wpf
                     offlineHungerByUuid[kv.Key] = Math.Max(0.0, Math.Min(20.0, v));
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Warn("MC同步", "读取离线饱食度失败", ex);
+            }
         }
 
         private void SaveOfflineHunger()
         {
             try
             {
-                Directory.CreateDirectory(DesktopPetStore.ConfigFolder);
                 string path = Path.Combine(DesktopPetStore.ConfigFolder, OfflineHungerFileName);
                 var outDict = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
                 lastSavedOfflineHungerInt.Clear();
@@ -1251,9 +1321,12 @@ namespace DesktopPet.Wpf
                 }
                 offlineHungerDirty = false;
                 lastOfflineHungerSaveUtc = DateTime.UtcNow;
-                File.WriteAllText(path, serializer.Serialize(outDict), new UTF8Encoding(false));
+                DesktopPetStore.WriteAllTextAtomic(path, CreateSerializer().Serialize(outDict));
             }
-            catch { }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Warn("MC同步", "保存离线饱食度失败", ex);
+            }
         }
 
         private static int ReadInt(Dictionary<string, object> dict, string key, int fallback)
@@ -1576,7 +1649,7 @@ namespace DesktopPet.Wpf
                 try
                 {
                     string json = File.ReadAllText(manifestPath, Encoding.UTF8);
-                    var root = serializer.Deserialize<Dictionary<string, object>>(json);
+                    var root = CreateSerializer().Deserialize<Dictionary<string, object>>(json);
                     if (root == null) continue;
                     object listObj;
                     if (!root.TryGetValue("model_list", out listObj)) continue;
@@ -1841,7 +1914,7 @@ namespace DesktopPet.Wpf
             bool sentLive = false;
             try
             {
-                string payload = serializer.Serialize(new Dictionary<string, object>
+                string payload = CreateSerializer().Serialize(new Dictionary<string, object>
                 {
                     { "type", blessingType.Trim() },
                     { "durationSec", durationSec },
@@ -1899,7 +1972,7 @@ namespace DesktopPet.Wpf
                     string json = await HttpRequestAsync("GET", BridgeBaseUrl + "/diary", null).ConfigureAwait(false);
                     if (!string.IsNullOrEmpty(json))
                     {
-                        var obj = serializer.Deserialize<Dictionary<string, object>>(json);
+                        var obj = CreateSerializer().Deserialize<Dictionary<string, object>>(json);
                         if (obj != null && obj.TryGetValue("footprints", out object fpObj))
                         {
                             all = ParseFootprints(fpObj);
@@ -1990,7 +2063,7 @@ namespace DesktopPet.Wpf
                     if (cachedDiaryRoot != null && mtime == cachedDiaryWriteUtc)
                         return cachedDiaryRoot;
                     string raw = File.ReadAllText(CrossDiaryPath, Encoding.UTF8);
-                    var dict = serializer.Deserialize<Dictionary<string, object>>(raw);
+                    var dict = CreateSerializer().Deserialize<Dictionary<string, object>>(raw);
                     if (dict != null)
                     {
                         cachedDiaryRoot = dict;
@@ -2012,16 +2085,15 @@ namespace DesktopPet.Wpf
         {
             try
             {
-                Directory.CreateDirectory(CrossDiaryDir);
                 root["updatedAt"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
-                string tmp = CrossDiaryPath + ".tmp";
-                File.WriteAllText(tmp, serializer.Serialize(root), Encoding.UTF8);
-                if (File.Exists(CrossDiaryPath)) File.Delete(CrossDiaryPath);
-                File.Move(tmp, CrossDiaryPath);
+                DesktopPetStore.WriteAllTextAtomic(CrossDiaryPath, CreateSerializer().Serialize(root));
                 cachedDiaryRoot = root;
                 cachedDiaryWriteUtc = File.GetLastWriteTimeUtc(CrossDiaryPath);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                DesktopPetLogger.Warn("MC同步", "保存跨次元日记失败", ex);
+            }
         }
 
         private static System.Collections.ArrayList GetOrCreateList(Dictionary<string, object> root, string key)
@@ -2077,7 +2149,7 @@ namespace DesktopPet.Wpf
                 if (cachedPassportExists && mtime == cachedPassportWriteUtc)
                     return cachedPassportInfo;
                 string raw = File.ReadAllText(PassportPath, Encoding.UTF8);
-                var dict = serializer.Deserialize<Dictionary<string, object>>(raw);
+                var dict = CreateSerializer().Deserialize<Dictionary<string, object>>(raw);
                 if (dict == null) return null;
                 var info = new McPassportInfo
                 {
@@ -2122,7 +2194,7 @@ namespace DesktopPet.Wpf
             try
             {
                 string raw = await HttpRequestAsync("POST", BridgeBaseUrl + path, "{}").ConfigureAwait(false);
-                var dict = serializer.Deserialize<Dictionary<string, object>>(raw);
+                var dict = CreateSerializer().Deserialize<Dictionary<string, object>>(raw);
                 if (dict == null)
                 {
                     return new McPassportActionResult { Ok = false, Message = "桥接返回了空响应。" };
@@ -2188,8 +2260,8 @@ namespace DesktopPet.Wpf
                     { "maidUuid", maidUuid ?? "" },
                     { "radius", Math.Max(2, Math.Min(5, radius)) }
                 };
-                string raw = await HttpRequestAsync("POST", BridgeBaseUrl + "/home/snapshot", serializer.Serialize(body)).ConfigureAwait(false);
-                var dict = serializer.Deserialize<Dictionary<string, object>>(raw);
+                string raw = await HttpRequestAsync("POST", BridgeBaseUrl + "/home/snapshot", CreateSerializer().Serialize(body)).ConfigureAwait(false);
+                var dict = CreateSerializer().Deserialize<Dictionary<string, object>>(raw);
                 if (dict == null)
                 {
                     return new McHomeSnapshotResult { Ok = false, Message = "桥接返回空响应。" };
@@ -2299,8 +2371,8 @@ namespace DesktopPet.Wpf
                     { "pages", pages ?? new List<string>() },
                     { "reason", reason ?? "" }
                 };
-                string raw = await HttpRequestAsync("POST", BridgeBaseUrl + "/letters/send", serializer.Serialize(body)).ConfigureAwait(false);
-                var dict = serializer.Deserialize<Dictionary<string, object>>(raw);
+                string raw = await HttpRequestAsync("POST", BridgeBaseUrl + "/letters/send", CreateSerializer().Serialize(body)).ConfigureAwait(false);
+                var dict = CreateSerializer().Deserialize<Dictionary<string, object>>(raw);
                 return dict != null && ReadBool(dict, "ok", false);
             }
             catch
